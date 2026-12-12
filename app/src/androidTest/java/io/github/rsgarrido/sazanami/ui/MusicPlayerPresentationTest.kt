@@ -5903,6 +5903,96 @@ class MusicPlayerPresentationTest {
         composeRule.runOnIdle { assertTrue(fixture.calls.isEmpty() && fixture.seeks.isEmpty()) }
     }
 
+    @Test fun liveDefaultNonScrollableReversalAndCancellationKeepLyricsAndPlayerInputConsistent() {
+        val fixture = liveDefaultFixture().apply {
+            viewport.value = DpSize(412.dp, 940.dp)
+            provideLyricsForCurrentSong = true
+        }
+        composeRule.setContent { fixture.Content() }
+        val expanded = awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        composeRule.runOnIdle {
+            assertEquals(DefaultPlayerArrangement.Vertical, expanded.arrangement)
+            assertFalse(requireNotNull(fixture.liveDefault).usesVerticalScroll)
+        }
+        val root = composeRule.onRoot()
+        val host = expanded.frame.boundsInRoot
+        val center = host.center - root.fetchSemanticsNode().positionInRoot
+        val play = composeRule.onNodeWithContentDescription(text(R.string.player_play))
+
+        fun assertLyricsClosed(expectedRequests: Int) {
+            composeRule.runOnIdle {
+                assertEquals(expectedRequests, fixture.lyricsOpeningRequests)
+                assertEquals(PlayerSurfaceState.EXPANDED, fixture.lyrics.settledSurface)
+                assertEquals(0f, fixture.lyrics.progress, 0f)
+                assertFalse(fixture.lyrics.isDragging)
+                assertFalse(fixture.lyrics.lyricsOwnsInput)
+                assertFalse(fixture.lyricsVisible.value)
+            }
+            composeRule.onNodeWithTag(LyricsScreenTag).assertDoesNotExist()
+        }
+
+        root.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, host.height * .14f))
+        }
+        composeRule.runOnIdle {
+            assertTrue(fixture.morph.isDragging)
+            assertTrue(fixture.morph.progress > 0f && fixture.morph.progress < 1f)
+        }
+        root.performTouchInput { moveBy(Offset(0f, -host.height * .22f)) }
+        composeRule.runOnIdle {
+            assertTrue(fixture.morph.isDragging)
+            assertEquals(1f, fixture.morph.progress, 0f)
+        }
+        // Deliver another upward sample after the morph has visibly returned to full expansion.
+        root.performTouchInput { moveBy(Offset(0f, -host.height * .08f)) }
+        assertLyricsClosed(expectedRequests = 0)
+        root.performTouchInput { advanceEventTime(150); up() }
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        assertLyricsClosed(expectedRequests = 0)
+        play.assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+        composeRule.runOnIdle { assertEquals(listOf("play-pause"), fixture.calls) }
+
+        root.performTouchInput {
+            down(center - Offset(0f, host.height * .15f))
+            moveBy(Offset(0f, host.height * .36f))
+        }
+        composeRule.runOnIdle {
+            assertTrue(fixture.morph.isDragging)
+            assertTrue(fixture.morph.progress < 1f)
+        }
+        root.performTouchInput { cancel() }
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        assertLyricsClosed(expectedRequests = 0)
+
+        root.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -host.height * .28f))
+        }
+        composeRule.runOnIdle {
+            assertTrue(fixture.lyrics.isDragging)
+            assertTrue(fixture.lyrics.progress >= PlayerLyricsTransitionState.OPEN_THRESHOLD)
+            assertEquals(1, fixture.lyricsOpeningRequests)
+        }
+        root.performTouchInput { cancel() }
+        composeRule.waitUntil("cancelled lyrics drag returns to the expanded player", 5_000) {
+            fixture.lyrics.progress == 0f && !fixture.lyricsVisible.value
+        }
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        assertLyricsClosed(expectedRequests = 1)
+        play.assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+
+        root.performTouchInput {
+            swipe(center, center - Offset(0f, host.height * .40f))
+        }
+        awaitGestureLyricsAndReturn(fixture, requireArtwork = true)
+        assertLyricsClosed(expectedRequests = 2)
+        composeRule.runOnIdle {
+            assertEquals(listOf("play-pause", "play-pause"), fixture.calls)
+            assertTrue(fixture.seeks.isEmpty())
+        }
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test fun ordinaryImmersiveFittingKeepsRealControlsStationaryAndBothVerticalGesturesWork() {
         val fixture = liveDefaultFixture { song ->
