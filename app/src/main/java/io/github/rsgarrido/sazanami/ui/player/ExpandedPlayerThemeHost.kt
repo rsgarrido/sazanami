@@ -175,7 +175,8 @@ internal fun ExpandedPlayerThemeHost(
     artistSortState: LibrarySortState = LibrarySortState(LibrarySortOption.NAME, LibrarySortDirection.ASCENDING),
     albumSortState: LibrarySortState = LibrarySortState(LibrarySortOption.TITLE, LibrarySortDirection.ASCENDING),
     liveDefault: LiveDefaultPlayerConfiguration? = null,
-    defaultPlayerScrollState: ScrollState? = null
+    defaultPlayerScrollState: ScrollState? = null,
+    hostOwnsDefaultVerticalDrag: Boolean = false
 ) {
     val selectedPlayerTheme = when (val identity = playerPresentation.identity) {
         is PlayerPresentationIdentity.Existing -> identity.theme
@@ -350,7 +351,8 @@ internal fun ExpandedPlayerThemeHost(
                     val appliedLayout = liveDefault?.layout ?: defaultPlayerLayout
                     val runtimePlan = liveDefault?.plan
                     val usesVerticalScroll = liveDefault?.usesVerticalScroll == true
-                    val hostOwnsVerticalDrag = usesVerticalScroll && defaultPlayerScrollState != null
+                    val hostOwnsVerticalDrag = hostOwnsDefaultVerticalDrag ||
+                        (usesVerticalScroll && defaultPlayerScrollState != null)
                     val geometry = resolveDefaultPlayerMorphGeometry(
                         progress = playerMorphState.progress,
                         endpointBounds = endpointBounds,

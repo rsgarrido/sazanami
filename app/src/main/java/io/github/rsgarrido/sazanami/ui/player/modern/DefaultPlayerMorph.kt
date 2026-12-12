@@ -328,6 +328,7 @@ private fun DefaultMorphTitleArtist(
 ) {
     val useCenteredAlignment =
         layoutAppearance.metadataAlignment == ModernMetadataAlignment.CENTER && progress >= 0.72f
+    val titleLines = if (progress < 0.55f) 1 else DefaultPlayerTitleLineCount
     val typography = MaterialTheme.typography
     val expandedText = resolveModernMetadataTextStyles(typography, metadataAppearance)
     val titleStyle = lerp(
@@ -395,7 +396,7 @@ private fun DefaultMorphTitleArtist(
                             style.contentColor,
                             progress
                         ),
-                        maxLines = if (progress < 0.55f) 1 else 2,
+                        maxLines = titleLines,
                         textAlign = if (useCenteredAlignment) TextAlign.Center else TextAlign.Start,
                         modifier = Modifier.fillMaxWidth()
                             .fadeMetadataChild(titleAlpha)

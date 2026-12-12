@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -83,6 +84,7 @@ class DefaultPlayerVerticalLayoutTest {
                                 Slot(DefaultPlayerSection.METADATA) {
                                     ModernPlayerMetadataContent(displayedSong.value, quality.value, style,
                                         current.appearance.layout, runtimePlan = plan,
+                                        metadataAppearance = current.appearance.metadata,
                                         onPersistentContentSizeChanged = { sizes += it },
                                         onOpenArtistClick = { calls += "artist" },
                                         onOpenAlbumClick = { calls += "album" },
@@ -203,18 +205,21 @@ class DefaultPlayerVerticalLayoutTest {
     }
 
     @Test fun metadataChildrenActuallyDisappearAndAbsentDestinationsPublishNoFakeSizes() {
-        compose.runOnIdle { snapshot.value = configuration(badge = false) }
+        // Use both title lines so the size checks isolate the fields removed by customization.
+        val track = song().copy(title = "Title first line\nTitle second line")
+        displayedSong.value = track
+        snapshot.value = configuration(badge = false)
         content()
         val fullHeight = compose.runOnIdle { bounds.getValue(DefaultPlayerSection.METADATA).height }
         val cases = listOf(listOf(TITLE), listOf(ARTIST), listOf(ALBUM), listOf(TITLE, ARTIST),
             listOf(ARTIST, ALBUM), listOf(TITLE, ALBUM), listOf(TITLE, ARTIST, ALBUM))
         for (hidden in cases) {
             compose.runOnIdle { sizes.clear(); snapshot.value = configuration(hidden = hidden, badge = false) }
-            for ((element, text) in listOf(TITLE to song().title, ARTIST to song().artist, ALBUM to song().album)) {
+            for ((element, text) in listOf(TITLE to track.title, ARTIST to track.artist, ALBUM to track.album)) {
                 if (element in hidden) compose.onNodeWithText(text).assertDoesNotExist()
                 else compose.onNodeWithText(text).assertExists()
             }
-            val textHeight = listOf(TITLE to song().title, ARTIST to song().artist, ALBUM to song().album)
+            val textHeight = listOf(TITLE to track.title, ARTIST to track.artist, ALBUM to track.album)
                 .filter { it.first !in hidden }
                 .sumOf { compose.onNodeWithText(it.second).fetchSemanticsNode().boundsInRoot.height.toDouble() }.toFloat()
             val internalGaps = (if (TITLE !in hidden && ARTIST !in hidden) 3f else 0f) +
@@ -262,6 +267,120 @@ class DefaultPlayerVerticalLayoutTest {
         compose.runOnIdle { snapshot.value = configuration(hidden = listOf(TITLE, ARTIST, ALBUM), badge = false) }
         compose.onNodeWithTag(DefaultPlayerSection.METADATA.id).assertDoesNotExist()
         badge.assertDoesNotExist()
+    }
+
+    @Test fun qualityResultsKeepDownstreamBoundsInEveryDensityAndWithHiddenTitle() {
+        content()
+        val badge = compose.onNodeWithText("16 bit  44.1 kHz  830 kbps  FLAC")
+        val sections = listOf(DefaultPlayerSection.METADATA, DefaultPlayerSection.UTILITY_ACTIONS,
+            DefaultPlayerSection.PROGRESS, DefaultPlayerSection.PLAYBACK_CONTROLS)
+        val loadedQuality = AudioQualityInfo("FLAC", 16, 44_100, 830)
+        val unavailableQuality = AudioQualityInfo(null, null, null, null)
+
+        for (density in ModernLayoutDensity.entries) for (hideTitle in listOf(false, true)) {
+            compose.runOnIdle {
+                val appearance = ModernPlayerAppearance.Default
+                quality.value = null
+                // Exercise a fitting legacy recipe and a customized overflow viewport.
+                height.value = if (hideTitle) 330 else 850
+                fontScale.value = if (hideTitle) 1.6f else 1f
+                snapshot.value = configuration(
+                    hidden = if (hideTitle) listOf(TITLE) else emptyList(),
+                    appearance = appearance.copy(
+                        layout = appearance.layout.copy(density = density),
+                        metadata = appearance.metadata.copy(
+                            size = if (hideTitle) ModernMetadataSize.LARGE else ModernMetadataSize.STANDARD
+                        )
+                    )
+                )
+            }
+            badge.assertDoesNotExist()
+            if (hideTitle) compose.onNodeWithText(song().title).assertDoesNotExist()
+            else compose.onNodeWithText(song().title).assertExists()
+            val expected = compose.runOnIdle { sections.associateWith { bounds.getValue(it) } }
+            val scrollRange = if (hideTitle) compose.runOnIdle { scroll.maxValue } else null
+            if (scrollRange != null) assertTrue(scrollRange in 1 until Int.MAX_VALUE)
+            fun assertStableBounds() {
+                compose.runOnIdle {
+                    expected.forEach { (section, rect) ->
+                        assertRectEquals(rect, bounds.getValue(section), "$density hideTitle=$hideTitle $section")
+                    }
+                    if (scrollRange != null) assertEquals(scrollRange, scroll.maxValue)
+                }
+            }
+
+            // Publish results after the loading layout has been measured.
+            compose.runOnIdle { quality.value = loadedQuality }
+            badge.assertExists()
+            assertStableBounds()
+            compose.runOnIdle { quality.value = unavailableQuality }
+            badge.assertDoesNotExist()
+            assertStableBounds()
+        }
+    }
+
+    @Test fun spareTitleHeightFollowsMetadataAtEachDensityAndFontScale() {
+        val short = song()
+        val long = short.copy(title = "Title first line\nTitle second line")
+        val badge = compose.onNodeWithText("16 bit  44.1 kHz  830 kbps  FLAC")
+        quality.value = AudioQualityInfo("FLAC", 16, 44_100, 830)
+        content()
+
+        val sections = listOf(DefaultPlayerSection.METADATA, DefaultPlayerSection.UTILITY_ACTIONS,
+            DefaultPlayerSection.PROGRESS, DefaultPlayerSection.PLAYBACK_CONTROLS)
+        for (density in ModernLayoutDensity.entries) for (scale in listOf(1f, 1.6f)) {
+            val largeText = scale > 1f
+            val base = ModernPlayerAppearance.Default
+            val metadata = if (largeText) {
+                ModernMetadataAppearance(size = ModernMetadataSize.LARGE, spacing = ModernMetadataSpacing.SPACIOUS)
+            } else ModernMetadataAppearance(spacing = ModernMetadataSpacing.COMPACT)
+            val appearance = base.copy(layout = base.layout.copy(density = density), metadata = metadata)
+            compose.runOnIdle {
+                fontScale.value = scale
+                height.value = if (largeText) 450 else 850
+                displayedSong.value = short
+                snapshot.value = configuration(appearance = appearance)
+            }
+            fun assertVisibleSpacing(track: Song, lines: Int) {
+                val title = compose.onNodeWithText(track.title)
+                val layouts = mutableListOf<TextLayoutResult>()
+                title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+                val text = layouts.single()
+                assertEquals(lines, text.lineCount)
+                val titleBottom = title.fetchSemanticsNode().boundsInRoot.top + text.getLineBottom(lines - 1)
+                val artist = compose.onNodeWithText(track.artist).fetchSemanticsNode().boundsInRoot
+                val album = compose.onNodeWithText(track.album).fetchSemanticsNode().boundsInRoot
+                val badgeTop = badge.fetchSemanticsNode().boundsInRoot.top
+                with(Density(0.5f, scale)) {
+                    assertEquals("Artist spacing after a $lines-line title",
+                        metadata.spacing.titleArtistGapDp.dp.roundToPx().toFloat(), artist.top - titleBottom, 1f)
+                    assertEquals("Album spacing", metadata.spacing.albumGapDp.dp.roundToPx().toFloat(),
+                        album.top - artist.bottom, 1f)
+                    assertEquals("Badge spacing", 12.dp.roundToPx().toFloat(), badgeTop - album.bottom, 1f)
+                }
+            }
+
+            assertVisibleSpacing(short, lines = 1)
+            val baseline = compose.runOnIdle { sections.associateWith { bounds.getValue(it) } }
+            val scrollRange = if (largeText) compose.runOnIdle { scroll.maxValue } else null
+            if (scrollRange != null) assertTrue(scrollRange in 1 until Int.MAX_VALUE)
+            compose.runOnIdle { displayedSong.value = long }
+            assertVisibleSpacing(long, lines = 2)
+            compose.runOnIdle {
+                baseline.forEach { (section, expected) ->
+                    assertRectEquals(expected, bounds.getValue(section), "$density fontScale=$scale $section")
+                }
+                if (scrollRange != null) assertEquals(scrollRange, scroll.maxValue)
+                snapshot.value = configuration(hidden = listOf(TITLE), appearance = appearance)
+            }
+            compose.onNodeWithText(long.title).assertDoesNotExist()
+            val artistTop = compose.onNodeWithText(long.artist).fetchSemanticsNode().boundsInRoot.top
+            compose.runOnIdle {
+                val hiddenTitle = bounds.getValue(DefaultPlayerSection.METADATA)
+                assertEquals(hiddenTitle.top, artistTop, 1f)
+                assertTrue(hiddenTitle.height < baseline.getValue(DefaultPlayerSection.METADATA).height)
+            }
+        }
     }
 
     @Test fun partialMetadataKeepsItsConfiguredAlignmentAndOnlyVisibleNavigationActions() {
@@ -409,9 +528,11 @@ class DefaultPlayerVerticalLayoutTest {
         }
     }
 
-    private fun assertRectEquals(expected: Rect, actual: Rect) {
-        assertEquals(expected.left, actual.left, 1f); assertEquals(expected.top, actual.top, 1f)
-        assertEquals(expected.right, actual.right, 1f); assertEquals(expected.bottom, actual.bottom, 1f)
+    private fun assertRectEquals(expected: Rect, actual: Rect, label: String = "bounds") {
+        assertEquals("$label left", expected.left, actual.left, 1f)
+        assertEquals("$label top", expected.top, actual.top, 1f)
+        assertEquals("$label right", expected.right, actual.right, 1f)
+        assertEquals("$label bottom", expected.bottom, actual.bottom, 1f)
     }
 
     companion object {

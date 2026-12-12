@@ -208,6 +208,7 @@ import io.github.rsgarrido.sazanami.ui.player.modern.ModernImmersiveArtworkCover
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernImmersiveArtworkFade
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernImmersiveTrackDetailsPlacement
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkTransitionStyle
+import io.github.rsgarrido.sazanami.ui.player.modern.ModernCarouselSongs
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernGradientDirection
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernPlayerAppearance
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernAppearancePreset
@@ -2915,6 +2916,110 @@ class MusicPlayerPresentationTest {
         composeRule.runOnIdle { assertEquals(listOf("next", "previous"), fixture.calls) }
     }
 
+    @Test fun liveDefaultKeepsDownstreamBoundsAcrossNeighborAndTitleChanges() {
+        val fixture = liveDefaultFixture { song ->
+            if (song.id == 2L) song else song.copy(
+                title = "Track ${song.id} has a long title that wraps into the second line ".repeat(3).trim()
+            )
+        }.apply {
+            val base = appearance.value
+            appearance.value = base.copy(
+                layout = base.layout.copy(density = ModernLayoutDensity.COMPACT, showAudioQualityBadge = false),
+                seekbar = base.seekbar.copy(style = ModernSeekbarStyle.WAVEFORM_PREVIEW)
+            )
+            progress.value = PlaybackProgressUiState(currentPosition = 20_000, duration = 180_000)
+        }
+        val (longPrevious, shortCurrent, longNext) = fixture.songs
+        val shortPrevious = longPrevious.copy(id = 4L, title = "Short previous")
+        val shortNext = longNext.copy(id = 5L, title = "Short next")
+        composeRule.setContent { fixture.Content() }
+
+        val titleArtistGapPx = with(Density(0.25f)) {
+            fixture.appearance.value.metadata.spacing.titleArtistGapDp.dp.roundToPx().toFloat()
+        }
+        fun assertNaturalTitleSpacing(song: Song, titleLines: Int) {
+            val title = renderedDefaultMetadataNode(song.title)
+            val layout = metadataTextLayout(title)
+            assertEquals(titleLines, layout.lineCount)
+            val titleBottom = title.fetchSemanticsNode().boundsInRoot.top + layout.getLineBottom(titleLines - 1)
+            val artistTop = renderedDefaultMetadataNode(song.artist).fetchSemanticsNode().boundsInRoot.top
+            assertEquals("Artist spacing after a $titleLines-line title", titleArtistGapPx, artistTop - titleBottom, 1f)
+        }
+
+        fun downstreamBounds(): Map<String, Rect> {
+            fun actionBounds(label: Int) = composeRule.onNodeWithContentDescription(text(label))
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            fun timeBounds(position: Int) = composeRule.onNodeWithText(formatDuration(position), useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            return mapOf(
+                "utility actions" to actionBounds(R.string.player_open_queues),
+                "waveform seek control" to placedProgressBounds(),
+                "elapsed time" to timeBounds(20_000),
+                "total time" to timeBounds(180_000),
+                "play/pause" to actionBounds(R.string.player_play),
+                "previous" to actionBounds(R.string.player_previous_song),
+                "next" to actionBounds(R.string.player_next_song)
+            )
+        }
+
+        val layouts = listOf(
+            Triple(DpSize(412.dp, 940.dp), ModernLandscapeLayout.BALANCED, DefaultPlayerArrangement.Vertical),
+            Triple(DpSize(1200.dp, 720.dp), ModernLandscapeLayout.BALANCED, DefaultPlayerArrangement.Balanced),
+            Triple(DpSize(1200.dp, 720.dp), ModernLandscapeLayout.WIDE_WAVEFORM, DefaultPlayerArrangement.WideWaveform)
+        )
+        for ((viewport, preference, arrangement) in layouts) {
+            composeRule.runOnIdle {
+                fixture.viewport.value = viewport
+                fixture.landscapeLayout.value = preference
+                fixture.current.value = shortCurrent
+                fixture.previous.value = longPrevious
+                fixture.next.value = longNext
+                fixture.shuffle.value = false
+            }
+            val expanded = awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+            assertEquals(arrangement, expanded.arrangement)
+            composeRule.runOnIdle { assertFalse(requireNotNull(fixture.liveDefault).usesVerticalScroll) }
+            assertNaturalTitleSpacing(shortCurrent, titleLines = 1)
+            val baseline = downstreamBounds()
+            baseline.values.forEach { assertInside(expanded.frame.boundsInRoot, it) }
+
+            fun assertStable(current: Song, previous: Song, next: Song, titleLines: Int) {
+                val rendered = awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+                assertRectNear(expanded.expanded.artwork, rendered.expanded.artwork)
+                assertRectNear(expanded.expanded.text, rendered.expanded.text)
+                composeRule.runOnIdle {
+                    assertEquals(ModernCarouselSongs(current, previous, next), fixture.liveDefault?.carousel?.songs)
+                }
+                assertNaturalTitleSpacing(current, titleLines)
+                for ((name, bounds) in downstreamBounds()) {
+                    val before = baseline.getValue(name)
+                    assertEquals("$arrangement $name top", before.top, bounds.top, 1f)
+                    assertEquals("$arrangement $name height", before.height, bounds.height, 1f)
+                }
+            }
+
+            // Simulate the UI projection of a shuffle reorder while keeping the current song.
+            composeRule.runOnIdle {
+                fixture.shuffle.value = true
+                fixture.previous.value = shortPrevious
+                fixture.next.value = shortNext
+            }
+            assertStable(shortCurrent, shortPrevious, shortNext, titleLines = 1)
+
+            composeRule.runOnIdle { fixture.current.value = longNext }
+            assertStable(longNext, shortPrevious, shortNext, titleLines = 2)
+            composeRule.runOnIdle { fixture.current.value = shortCurrent }
+            assertStable(shortCurrent, shortPrevious, shortNext, titleLines = 1)
+
+            composeRule.runOnIdle {
+                fixture.shuffle.value = false
+                fixture.previous.value = longPrevious
+                fixture.next.value = longNext
+            }
+            assertStable(shortCurrent, longPrevious, longNext, titleLines = 1)
+        }
+    }
+
     @Test
     fun defaultMorphAnchorsFollowAnInsetHostWithoutReplacingPresentationOwners() {
         val fixture = Fixture(PlayerPresentation.Expanded).apply { miniVisible.value = true }
@@ -5089,20 +5194,23 @@ class MusicPlayerPresentationTest {
     }
 
     private fun renderedDefaultMetadataLayout(expectedText: String): TextLayoutResult {
+        val layout = metadataTextLayout(renderedDefaultMetadataNode(expectedText))
+        assertEquals("The layout action must measure the requested metadata", expectedText, layout.layoutInput.text.text)
+        return layout
+    }
+
+    private fun renderedDefaultMetadataNode(expectedText: String): SemanticsNodeInteraction {
         // The clickable player container merges labels and can expose the seekbar clock's text action.
         // Find the text leaf while honoring the semantics cleared on hidden morph and carousel copies.
         val clearsSemantics = SemanticsMatcher("clears semantics") { it.config.isClearingSemantics }
         val exactText = SemanticsMatcher("renders only '$expectedText'") {
             it.config.getOrNull(SemanticsProperties.Text)?.singleOrNull()?.text == expectedText
         }
-        val node = composeRule.onNode(
+        return composeRule.onNode(
             exactText and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult) and
                 !clearsSemantics and !hasAnyAncestor(clearsSemantics),
             useUnmergedTree = true
         ).assertIsDisplayed()
-        val layout = metadataTextLayout(node)
-        assertEquals("The layout action must measure the requested metadata", expectedText, layout.layoutInput.text.text)
-        return layout
     }
 
     private fun metadataTextLayout(node: SemanticsNodeInteraction): TextLayoutResult {
@@ -5547,6 +5655,8 @@ class MusicPlayerPresentationTest {
                 .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val previewTitle = composeRule.onNodeWithText(requireNotNull(fixture.current.value).title, useUnmergedTree = true)
                 .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val previewArtist = composeRule.onNodeWithText(requireNotNull(fixture.current.value).artist, useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val previewOffsets = transportOffsets(preview = true)
             composeRule.runOnIdle { showingPreview.value = false }
             val live = awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
@@ -5557,6 +5667,11 @@ class MusicPlayerPresentationTest {
             }
             val renderedArtwork = composeRule.onNodeWithTag(ArtworkViewerEntryTag)
                 .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val song = requireNotNull(fixture.current.value)
+            val liveTitle = renderedDefaultMetadataNode(song.title).fetchSemanticsNode().boundsInRoot
+            val liveArtist = renderedDefaultMetadataNode(song.artist).fetchSemanticsNode().boundsInRoot
+            assertEquals("$choice title-to-artist spacing", previewArtist.top - previewTitle.bottom,
+                liveArtist.top - liveTitle.bottom, 1f)
             assertEquals("$choice artwork width in pixels", previewArtwork.width, live.expanded.artwork.width, 1f)
             assertEquals("$choice rendered artwork width in pixels", previewArtwork.width, renderedArtwork.width, 1f)
             assertEquals("$choice artwork height in pixels", previewArtwork.height, live.expanded.artwork.height, 1f)
@@ -5901,6 +6016,96 @@ class MusicPlayerPresentationTest {
             awaitDragCollapseAndReopen(fixture, host.height, requireArtwork = hasArtwork)
         }
         composeRule.runOnIdle { assertTrue(fixture.calls.isEmpty() && fixture.seeks.isEmpty()) }
+    }
+
+    @Test fun liveDefaultNonScrollableReversalAndCancellationKeepLyricsAndPlayerInputConsistent() {
+        val fixture = liveDefaultFixture().apply {
+            viewport.value = DpSize(412.dp, 940.dp)
+            provideLyricsForCurrentSong = true
+        }
+        composeRule.setContent { fixture.Content() }
+        val expanded = awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        composeRule.runOnIdle {
+            assertEquals(DefaultPlayerArrangement.Vertical, expanded.arrangement)
+            assertFalse(requireNotNull(fixture.liveDefault).usesVerticalScroll)
+        }
+        val root = composeRule.onRoot()
+        val host = expanded.frame.boundsInRoot
+        val center = host.center - root.fetchSemanticsNode().positionInRoot
+        val play = composeRule.onNodeWithContentDescription(text(R.string.player_play))
+
+        fun assertLyricsClosed(expectedRequests: Int) {
+            composeRule.runOnIdle {
+                assertEquals(expectedRequests, fixture.lyricsOpeningRequests)
+                assertEquals(PlayerSurfaceState.EXPANDED, fixture.lyrics.settledSurface)
+                assertEquals(0f, fixture.lyrics.progress, 0f)
+                assertFalse(fixture.lyrics.isDragging)
+                assertFalse(fixture.lyrics.lyricsOwnsInput)
+                assertFalse(fixture.lyricsVisible.value)
+            }
+            composeRule.onNodeWithTag(LyricsScreenTag).assertDoesNotExist()
+        }
+
+        root.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, host.height * .14f))
+        }
+        composeRule.runOnIdle {
+            assertTrue(fixture.morph.isDragging)
+            assertTrue(fixture.morph.progress > 0f && fixture.morph.progress < 1f)
+        }
+        root.performTouchInput { moveBy(Offset(0f, -host.height * .22f)) }
+        composeRule.runOnIdle {
+            assertTrue(fixture.morph.isDragging)
+            assertEquals(1f, fixture.morph.progress, 0f)
+        }
+        // Deliver another upward sample after the morph has visibly returned to full expansion.
+        root.performTouchInput { moveBy(Offset(0f, -host.height * .08f)) }
+        assertLyricsClosed(expectedRequests = 0)
+        root.performTouchInput { advanceEventTime(150); up() }
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        assertLyricsClosed(expectedRequests = 0)
+        play.assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+        composeRule.runOnIdle { assertEquals(listOf("play-pause"), fixture.calls) }
+
+        root.performTouchInput {
+            down(center - Offset(0f, host.height * .15f))
+            moveBy(Offset(0f, host.height * .36f))
+        }
+        composeRule.runOnIdle {
+            assertTrue(fixture.morph.isDragging)
+            assertTrue(fixture.morph.progress < 1f)
+        }
+        root.performTouchInput { cancel() }
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        assertLyricsClosed(expectedRequests = 0)
+
+        root.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -host.height * .28f))
+        }
+        composeRule.runOnIdle {
+            assertTrue(fixture.lyrics.isDragging)
+            assertTrue(fixture.lyrics.progress >= PlayerLyricsTransitionState.OPEN_THRESHOLD)
+            assertEquals(1, fixture.lyricsOpeningRequests)
+        }
+        root.performTouchInput { cancel() }
+        composeRule.waitUntil("cancelled lyrics drag returns to the expanded player", 5_000) {
+            fixture.lyrics.progress == 0f && !fixture.lyricsVisible.value
+        }
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        assertLyricsClosed(expectedRequests = 1)
+        play.assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+
+        root.performTouchInput {
+            swipe(center, center - Offset(0f, host.height * .40f))
+        }
+        awaitGestureLyricsAndReturn(fixture, requireArtwork = true)
+        assertLyricsClosed(expectedRequests = 2)
+        composeRule.runOnIdle {
+            assertEquals(listOf("play-pause", "play-pause"), fixture.calls)
+            assertTrue(fixture.seeks.isEmpty())
+        }
     }
 
     @OptIn(ExperimentalTestApi::class)

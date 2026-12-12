@@ -182,8 +182,7 @@ internal fun resolveDefaultPlayerLayout(
         else 0.dp
     val verticalReserved = if (immersive) defaultPlayerContentBudget(
         verticalPlan, metadataBudget, wideSeekHeight, controlHeight(usableWidth), appearance
-    ) else if (useLegacySizing) verticalDefaultReservedHeight(appearance)
-        else contentHeight(DefaultPlayerArrangement.Vertical)
+    ) else contentHeight(DefaultPlayerArrangement.Vertical)
     val immersiveWidth = (width - insets.left - insets.right).coerceAtLeast(0.dp)
     val immersiveComposition = if (immersive) resolveImmersiveArtworkComposition(
         width = immersiveWidth,
@@ -198,6 +197,12 @@ internal fun resolveDefaultPlayerLayout(
             appearance.artwork.immersiveTrackDetailsPlacement == ModernImmersiveTrackDetailsPlacement.OVER_FADE,
         fittedArtworkAspect = fittedArtworkAspect
     ) else null
+    val minimumVerticalHeight = verticalReserved + (if (hasArtwork) 112.dp else 0.dp)
+    val legacyScrollMinimum = if (useLegacySizing) {
+        maxOf(verticalDefaultReservedHeight(appearance) + 112.dp, minimumDetailsHeight + 136.dp)
+    } else 0.dp
+    val scrollVertical = immersiveComposition?.scrolls
+        ?: (!horizontal && usableHeight < maxOf(minimumVerticalHeight, legacyScrollMinimum))
     val artwork = if (!hasArtwork) 0.dp else if (horizontal) {
         minOf(albumArtSize * appearance.artwork.size.maximumScale,
             if (wideWaveform) upperHeight else usableHeight,
@@ -205,7 +210,9 @@ internal fun resolveDefaultPlayerLayout(
     } else if (immersive) {
         immersiveWidth
     } else if (useLegacySizing) {
-        verticalDefaultArtworkSize(width, height, appearance, albumArtSize)
+        val preferred = verticalDefaultArtworkSize(width, height, appearance, albumArtSize)
+        // Keep the legacy artwork preference where it leaves room for the reserved text and controls.
+        if (scrollVertical) preferred else minOf(preferred, usableHeight - verticalReserved)
     } else {
         // Keep the artwork preference's height basis. The plan already reserves the actual
         // control width's resolved height and the visible timing/metadata budget below.
@@ -229,9 +236,7 @@ internal fun resolveDefaultPlayerLayout(
             else -> minimumDetailsHeight
         },
         density = appearance.layout.density,
-        scrollVertical = immersiveComposition?.scrolls ?: (!horizontal && usableHeight < (if (useLegacySizing) {
-            maxOf(verticalReserved + 112.dp, minimumDetailsHeight + 136.dp)
-        } else verticalReserved + (if (hasArtwork) 112.dp else 0.dp))),
+        scrollVertical = scrollVertical,
         progressRegionHeight = if (wideWaveform) wideSeekHeight else 0.dp,
         immersiveArtworkHeight = immersiveComposition?.artworkHeight,
         immersiveTrackDetailsInset = immersiveComposition?.trackDetailsInset ?: 0.dp
@@ -239,8 +244,7 @@ internal fun resolveDefaultPlayerLayout(
 }
 
 /** Default Material line heights used by the existing leaves: two title lines, artist, album.
- * Budgets are independent of song contents and asynchronous badge data. Full legacy arithmetic
- * remains above, including its historic Compact gap and portrait pre-inset calculation.
+ * Budgets are independent of song contents and asynchronous badge data.
  */
 internal fun defaultPlayerMetadataBudget(
     plan: DefaultPlayerRuntimePlan,
@@ -253,7 +257,7 @@ internal fun defaultPlayerMetadataBudget(
     val artist = plan.isVisible(DefaultPlayerElement.ARTIST)
     val album = plan.isVisible(DefaultPlayerElement.ALBUM)
     val text = title || artist || album
-    return (if (title) 64.dp * textScale else 0.dp) +
+    return (if (title) 32.dp * DefaultPlayerTitleLineCount * textScale else 0.dp) +
         (if (artist) 24.dp * textScale else 0.dp) +
         (if (album) 20.dp * textScale else 0.dp) +
         (if (title && artist) appearance.spacing.titleArtistGapDp.dp else 0.dp) +

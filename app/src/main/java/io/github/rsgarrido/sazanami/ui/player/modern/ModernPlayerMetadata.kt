@@ -6,13 +6,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalDensity
 import io.github.rsgarrido.sazanami.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,14 +29,23 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.HorizontalAlignmentLine
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.player.audioquality.AudioQualityInfo
 import io.github.rsgarrido.sazanami.player.audioquality.AudioQualityRepository
 import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerElement
+
+internal const val DefaultPlayerTitleLineCount = 2
+
+private val MetadataTitleBottom = HorizontalAlignmentLine(::maxOf)
 
 @Composable
 internal fun ModernPlayerMetadataCarousel(
@@ -94,9 +101,10 @@ internal fun ModernPlayerMetadataCarousel(
     ) {
         carouselSongs.items().forEach { item ->
             key(item.song.id) {
+                // Graphics transforms run after measurement. Only the current page sizes the slot.
+                val pageSize = if (item.isCurrent) Modifier.fillMaxWidth() else Modifier.matchParentSize()
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
+                    modifier = pageSize
                         .graphicsLayer {
                             val gestureOffset = normalizedModernCarouselOffset(
                                 offsetX = carouselState.offsetX,
@@ -211,8 +219,7 @@ private fun ModernPlayerMetadataPage(
 
 /**
  * Visual metadata/badge assembly. Loading and carousel ownership stay in the live page above.
- * An opt-in [runtimePlan] supplies text visibility; [layoutAppearance] from that same snapshot
- * remains the badge authority. Null preserves the production inventory and loading geometry.
+ * [runtimePlan] supplies text visibility, and [layoutAppearance] controls the badge reservation.
  */
 @Composable
 internal fun ModernPlayerMetadataContent(
@@ -233,12 +240,13 @@ internal fun ModernPlayerMetadataContent(
     val showAlbum = runtimePlan?.isVisible(DefaultPlayerElement.ALBUM) ?: true
     val hasText = metadataVisibility.hasDestination || showAlbum
     if (!hasText && !layoutAppearance.showAudioQualityBadge) return
-    // Preserve legacy badge loading/padding when the original text inventory is unchanged.
-    // Partial metadata reserves a badge line even while loading, without leading top padding
-    // for a badge-only section. Data arrival doesn't choose section presence or arrangement.
-    val partialMetadata = !metadataVisibility.title || !metadataVisibility.artist || !showAlbum
-    val badgeHeight = with(LocalDensity.current) { MaterialTheme.typography.labelSmall.lineHeight.toDp() } + 10.dp
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val titleCapacityPx = if (metadataVisibility.title) {
+        val titleStyle = resolveModernMetadataTextStyles(MaterialTheme.typography, metadataAppearance).title
+        rememberTextMeasurer().measure("H\nH", style = titleStyle, maxLines = DefaultPlayerTitleLineCount).size.height
+    } else 0
+    Column(
+        modifier = Modifier.fillMaxWidth().reserveMetadataTitleSpace(titleCapacityPx)
+    ) {
         if (hasText) ModernPlayerMetadata(
             currentSong = song,
             style = style,
@@ -251,29 +259,25 @@ internal fun ModernPlayerMetadataContent(
             visibility = metadataVisibility,
             showAlbum = showAlbum,
             refreshPersistentSizeOnPlacement = runtimePlan != null,
-            metadataAppearance = metadataAppearance
+            metadataAppearance = metadataAppearance,
+            titleCapacityPx = titleCapacityPx
         )
 
         if (layoutAppearance.showAudioQualityBadge) {
-            val badgeModifier = Modifier
-                .align(
-                    if (layoutAppearance.metadataAlignment == ModernMetadataAlignment.CENTER) {
-                        Alignment.CenterHorizontally
-                    } else {
-                        Alignment.Start
-                    }
-                )
-                .padding(top = if (hasText) 12.dp else 0.dp)
-                .graphicsLayer { alpha = expandedContentAlpha }
-            if (partialMetadata) {
-                Box(modifier = badgeModifier.heightIn(min = badgeHeight)) {
-                    ModernPlayerAudioQualityBadge(audioQualityInfo, style, onTrackInfoClick = onTrackInfoClick)
-                }
-            } else ModernPlayerAudioQualityBadge(
+            ModernPlayerAudioQualityBadge(
                 audioQualityInfo = audioQualityInfo,
                 style = style,
                 onTrackInfoClick = onTrackInfoClick,
-                modifier = badgeModifier
+                modifier = Modifier
+                    .align(
+                        if (layoutAppearance.metadataAlignment == ModernMetadataAlignment.CENTER) {
+                            Alignment.CenterHorizontally
+                        } else {
+                            Alignment.Start
+                        }
+                    )
+                    .padding(top = if (hasText) 12.dp else 0.dp)
+                    .graphicsLayer { alpha = expandedContentAlpha }
             )
         }
     }
@@ -292,7 +296,8 @@ internal fun ModernPlayerMetadata(
     visibility: DefaultMorphMetadataVisibility = DefaultMorphMetadataVisibility(),
     showAlbum: Boolean = true,
     refreshPersistentSizeOnPlacement: Boolean = false,
-    metadataAppearance: ModernMetadataAppearance = ModernMetadataAppearance()
+    metadataAppearance: ModernMetadataAppearance = ModernMetadataAppearance(),
+    titleCapacityPx: Int = 0
 ) {
     if (!visibility.hasDestination && !showAlbum) return
     val textStyles = resolveModernMetadataTextStyles(MaterialTheme.typography, metadataAppearance)
@@ -308,9 +313,14 @@ internal fun ModernPlayerMetadata(
         if (visibility.hasDestination) Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (refreshPersistentSizeOnPlacement) {
+                .then(if (refreshPersistentSizeOnPlacement || titleCapacityPx > 0) {
                     // A host boundary can invalidate the cached size without resizing this group.
-                    Modifier.onGloballyPositioned { onPersistentContentSizeChanged(it.size) }
+                    Modifier.onGloballyPositioned { coordinates ->
+                        // Give the floating carousel room for a two-line neighbor without changing
+                        // where the actual album and badge are placed.
+                        val spare = unusedMetadataTitleHeight(titleCapacityPx, coordinates[MetadataTitleBottom])
+                        onPersistentContentSizeChanged(IntSize(coordinates.size.width, coordinates.size.height + spare))
+                    }
                 } else Modifier.onSizeChanged(onPersistentContentSizeChanged))
                 .hiddenFromDefaultMorph(hidePersistentContent)
         ) {
@@ -318,9 +328,9 @@ internal fun ModernPlayerMetadata(
                 text = currentSong.title.ifBlank { stringResource(R.string.player_unknown_title) },
                 style = textStyles.title,
                 color = style.contentColor,
-                maxLines = 2,
+                maxLines = DefaultPlayerTitleLineCount,
                 textAlign = alignment.textAlign(),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().reportMetadataTitleBottom(titleCapacityPx)
             )
 
             if (visibility.title && visibility.artist) {
@@ -365,6 +375,27 @@ internal fun ModernPlayerMetadata(
         )
     }
 }
+
+private fun Modifier.reportMetadataTitleBottom(titleCapacityPx: Int): Modifier =
+    if (titleCapacityPx == 0) this else layout { measurable, constraints ->
+        val title = measurable.measure(constraints)
+        layout(title.width, title.height, mapOf(MetadataTitleBottom to title.height)) {
+            title.placeRelative(0, 0)
+        }
+    }
+
+private fun Modifier.reserveMetadataTitleSpace(titleCapacityPx: Int): Modifier =
+    if (titleCapacityPx == 0) this else layout { measurable, constraints ->
+        val metadata = measurable.measure(constraints)
+        // The title is the first row. Append its unused height after all visible metadata.
+        val spare = unusedMetadataTitleHeight(titleCapacityPx, metadata[MetadataTitleBottom])
+        layout(metadata.width, constraints.constrainHeight(metadata.height + spare)) {
+            metadata.placeRelative(0, 0)
+        }
+    }
+
+private fun unusedMetadataTitleHeight(titleCapacityPx: Int, titleBottom: Int): Int =
+    if (titleBottom == AlignmentLine.Unspecified) 0 else (titleCapacityPx - titleBottom).coerceAtLeast(0)
 
 private fun ModernMetadataAlignment.textAlign(): TextAlign = when (this) {
     ModernMetadataAlignment.LEFT -> TextAlign.Start
