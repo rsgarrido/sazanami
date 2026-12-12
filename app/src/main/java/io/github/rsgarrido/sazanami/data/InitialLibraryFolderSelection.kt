@@ -2,6 +2,14 @@ package io.github.rsgarrido.sazanami.data
 
 import java.util.Locale
 
+/** A successful empty index is authoritative. A missing index can use a nonempty local cache. */
+internal suspend fun resolveInitialFolderDiscoveryRows(
+    indexedSongs: List<Song>?,
+    cachedSongs: suspend () -> List<Song>
+): List<Song> = indexedSongs ?: cachedSongs().ifEmpty {
+    error("MediaStore did not return a music index and no cached rows are available.")
+}
+
 /**
  * Creates the conservative first-run default. Only conventional top-level Music roots are
  * included automatically; other roots remain opt-in even when MediaStore reports audio there.

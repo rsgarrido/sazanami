@@ -1020,6 +1020,10 @@ class MusicViewModel(
         libraryController.loadSongs()
     }
 
+    fun retryLibraryStartup() {
+        libraryController.retryLibraryStartup()
+    }
+
     fun onMediaAccessGranted() {
         if (libraryController.setMediaAccessGranted(true)) {
             libraryController.loadSongs()

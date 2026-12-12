@@ -251,7 +251,6 @@
     <string name="folder_selection_artwork_optional">Folder artwork (optional)</string>
     <string name="folder_selection_change_artwork">Change artwork folder</string>
     <string name="folder_selection_allow_artwork">Allow folder artwork access</string>
-    <string name="folder_selection_not_now">Not now</string>
     <string name="folder_selection_included_excluded">%1$d included • %2$d excluded</string>
     <string name="folder_selection_no_folders">No music folders found. Run Scan library after adding music to the device.</string>
     <string name="folder_selection_collapse">Collapse %1$s</string>
@@ -276,14 +275,15 @@
     <string name="startup_audio_explanation">Allow access so Sazanami can find your songs.</string>
     <string name="startup_audio_privacy">Your music stays on this device.</string>
     <string name="startup_audio_denied">Music access was denied. You can try again.</string>
+    <string name="startup_audio_revoked">Music access is off. Allow access to find your songs again.</string>
     <string name="startup_audio_settings">Allow music access in Android settings to find your songs.</string>
     <string name="startup_grant_music_access">Find my music</string>
-    <string name="startup_retry_music_access">Try again</string>
     <string name="startup_finding_music">Finding your music…</string>
     <string name="startup_index_explanation">Songs will appear as soon as the device music index is ready. Artwork can continue loading afterward.</string>
-    <string name="startup_optional_folder_artwork">Optional folder artwork</string>
-    <string name="startup_folder_artwork_explanation">If your music folders contain files such as cover.jpg, folder.jpg, or front.png, choose your Music folder and Sazanami can use them. Embedded album artwork works without this access.</string>
-    <string name="startup_allow_folder_artwork">Allow folder artwork access</string>
+    <string name="startup_getting_music_ready">Getting your music ready</string>
+    <string name="startup_discovery_failed">We couldn’t check your music folders.</string>
+    <string name="startup_preparation_failed">We couldn’t prepare your library.</string>
+    <string name="startup_try_again">Try again</string>
     <string name="media_access_audio_needed">Audio access needed</string>
     <string name="media_access_audio_still_needed">Sazanami still needs access to audio files to build your music library.</string>
     <string name="media_access_audio_explanation">Sazanami needs access to audio files on this device to build your music library.</string>

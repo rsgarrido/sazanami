@@ -249,7 +249,6 @@
     <string name="folder_selection_artwork_optional">Portadas de carpetas (opcional)</string>
     <string name="folder_selection_change_artwork">Cambiar carpeta de portadas</string>
     <string name="folder_selection_allow_artwork">Permitir acceso a portadas de carpetas</string>
-    <string name="folder_selection_not_now">Ahora no</string>
     <string name="folder_selection_included_excluded">%1$d incluidas • %2$d excluidas</string>
     <string name="folder_selection_no_folders">No se encontraron carpetas de música. Después de agregar música al dispositivo, selecciona Actualizar biblioteca.</string>
     <string name="folder_selection_collapse">Contraer %1$s</string>
@@ -274,14 +273,15 @@
     <string name="startup_audio_explanation">Permite el acceso para que Sazanami pueda encontrar tus canciones.</string>
     <string name="startup_audio_privacy">Tu música se queda en este dispositivo.</string>
     <string name="startup_audio_denied">Se denegó el acceso a la música. Puedes volver a intentarlo.</string>
+    <string name="startup_audio_revoked">El acceso a la música está desactivado. Permítelo para volver a encontrar tus canciones.</string>
     <string name="startup_audio_settings">Permite el acceso a la música en la configuración de Android para encontrar tus canciones.</string>
     <string name="startup_grant_music_access">Encontrar mi música</string>
-    <string name="startup_retry_music_access">Volver a intentar</string>
     <string name="startup_finding_music">Buscando tu música…</string>
     <string name="startup_index_explanation">Las canciones aparecerán cuando el índice de música del dispositivo esté listo. Las portadas pueden seguir cargándose después.</string>
-    <string name="startup_optional_folder_artwork">Portadas de carpetas opcionales</string>
-    <string name="startup_folder_artwork_explanation">Si tus carpetas de música contienen archivos como cover.jpg, folder.jpg o front.png, elige tu carpeta Música para que Sazanami pueda usarlos. Las portadas integradas de los álbumes funcionan sin este acceso.</string>
-    <string name="startup_allow_folder_artwork">Permitir acceso a portadas de carpetas</string>
+    <string name="startup_getting_music_ready">Preparando tu música</string>
+    <string name="startup_discovery_failed">No se pudieron revisar tus carpetas de música.</string>
+    <string name="startup_preparation_failed">No se pudo preparar tu biblioteca.</string>
+    <string name="startup_try_again">Volver a intentar</string>
     <string name="media_access_audio_needed">Se necesita acceso al audio</string>
     <string name="media_access_audio_still_needed">Sazanami aún necesita acceso a los archivos de audio para crear tu biblioteca de música.</string>
     <string name="media_access_audio_explanation">Sazanami necesita acceso a los archivos de audio de este dispositivo para crear tu biblioteca de música.</string>

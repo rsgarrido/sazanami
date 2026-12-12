@@ -310,6 +310,37 @@ class FolderSelectionOnboardingTest {
     }
 
     @Test
+    fun rowCountsUseTheSummaryGroupingAndSelectionAlignsWithOrWithoutDisclosure() {
+        val parent = music.copy(songCount = 1179, directSongCount = 179, hasChildren = true)
+        val child = LibraryFolder(
+            path = "${parent.path}/Albums", name = "Albums", songCount = 1000,
+            parentPath = parent.path, depth = 1
+        )
+        val leaf = LibraryFolder(path = "/Other", name = "Other", songCount = 3)
+        composeRule.setContent {
+            SazanamiTheme {
+                Onboarding(folders = listOf(parent, child, leaf))
+            }
+        }
+
+        val resources = composeRule.activity.resources
+        val count = parent.songCount
+        val rowCount = resources.getQuantityString(R.plurals.onboarding_folder_song_count, count, count)
+        val summary = resources.getQuantityString(R.plurals.onboarding_music_selected_songs, count, count)
+        val number = String.format(resources.configuration.locales[0], "%,d", count)
+        assertTrue(rowCount.contains(number))
+        assertTrue(summary.contains(number))
+        val parentSelection = composeRule.onNodeWithTag(rowTag(parent)).assert(hasText(rowCount))
+        val leafSelection = composeRule.onNodeWithTag(rowTag(leaf)).assertIsDisplayed()
+        composeRule.onNodeWithText(summary).assertIsDisplayed()
+        assertEquals(
+            parentSelection.fetchSemanticsNode().boundsInRoot.right,
+            leafSelection.fetchSemanticsNode().boundsInRoot.right,
+            0.5f
+        )
+    }
+
+    @Test
     fun largeTextAndCompactHeightKeepFooterVisibleWhileFoldersScroll() {
         val folders = List(30) { index ->
             LibraryFolder(

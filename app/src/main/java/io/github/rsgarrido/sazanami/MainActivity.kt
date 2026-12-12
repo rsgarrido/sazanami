@@ -57,7 +57,8 @@ import io.github.rsgarrido.sazanami.mediaaccess.MediaPermissionCoordinator
 import io.github.rsgarrido.sazanami.mediaaccess.MediaPermissionRequest
 import io.github.rsgarrido.sazanami.mediaaccess.FolderArtworkAccessState
 import io.github.rsgarrido.sazanami.mediaaccess.FolderArtworkAccessStore
-import io.github.rsgarrido.sazanami.mediaaccess.MediaPermissions
+import io.github.rsgarrido.sazanami.mediaaccess.InstallationPermissionHistory
+import io.github.rsgarrido.sazanami.mediaaccess.PermissionOutcome
 import io.github.rsgarrido.sazanami.mediaaccess.PermissionAccess
 import io.github.rsgarrido.sazanami.ui.MusicRoute
 import io.github.rsgarrido.sazanami.ui.LocalSystemBarSurfaceSetter
@@ -148,18 +149,26 @@ class MainActivity : ComponentActivity() {
 
     private val musicViewModel: MusicViewModel by viewModels()
     private val permissionCoordinator = MediaPermissionCoordinator()
+    private val permissionHistory by lazy { InstallationPermissionHistory(this) }
     private var splashExitReason: SplashExitReason? = null
     private var returningFromAppSettings = false
     private val folderArtworkAccessStore by lazy { FolderArtworkAccessStore(this) }
     private var folderArtworkAccessState by mutableStateOf(FolderArtworkAccessState())
 
     private val audioPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        updatePermanentDenial(
-            permission = mediaAccessState.requirements.requiredAudioPermissions.singleOrNull(),
-            granted = granted
-        )
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        // Request a single audio permission. An empty result is a dismissal, not a denial.
+        val requiredAudio = mediaAccessState.requirements.requiredAudioPermissions
+        for ((permission, granted) in results) {
+            if (permission !in requiredAudio) continue
+            val outcome = when {
+                granted -> PermissionOutcome.GRANTED
+                shouldShowRequestPermissionRationale(permission) -> PermissionOutcome.DENIED
+                else -> PermissionOutcome.PERMANENTLY_DENIED
+            }
+            permissionHistory.record(permission, outcome)
+        }
         permissionCoordinator.finishRequest(MediaPermissionRequest.AUDIO)
         evaluateMediaAccess()
     }
@@ -360,7 +369,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (returningFromAppSettings) {
             returningFromAppSettings = false
-            clearPermanentDenials()
+            mediaAccessState.requirements.requiredAudioPermissions.forEach(permissionHistory::allowRetryAfterSettings)
         }
         evaluateMediaAccess()
     }
@@ -377,32 +386,23 @@ class MainActivity : ComponentActivity() {
         val permission = mediaAccessState.requirements.requiredAudioPermissions.singleOrNull()
             ?: return
         if (!permissionCoordinator.beginRequest(MediaPermissionRequest.AUDIO)) return
-        markPermissionRequested(permission)
-        audioPermissionLauncher.launch(permission)
+        audioPermissionLauncher.launch(arrayOf(permission))
     }
 
 
     private fun evaluateMediaAccess() {
-        val knownPermissions = setOf(
-            MediaPermissions.READ_EXTERNAL_STORAGE,
-            MediaPermissions.READ_MEDIA_AUDIO
-        )
-        val granted = knownPermissions.filterTo(mutableSetOf()) { permission ->
+        val audioPermissions = mediaAccessState.requirements.requiredAudioPermissions
+        val granted = audioPermissions.filterTo(mutableSetOf()) { permission ->
             ContextCompat.checkSelfPermission(this, permission) ==
                     PackageManager.PERMISSION_GRANTED
         }
-        val requested = knownPermissions.filterTo(mutableSetOf(), ::wasPermissionRequested)
-        val withRationale = knownPermissions.filterTo(mutableSetOf()) { permission ->
+        val withRationale = audioPermissions.filterTo(mutableSetOf()) { permission ->
             shouldShowRequestPermissionRationale(permission)
         }
-        val permanentlyDenied =
-            knownPermissions.filterTo(mutableSetOf(), ::wasPermanentlyDenied)
-        val evaluated = MediaAccessPolicy.evaluate(
+        val evaluated = permissionHistory.evaluate(
             sdkInt = Build.VERSION.SDK_INT,
             grantedPermissions = granted,
-            requestedPermissions = requested,
-            permissionsWithRationale = withRationale,
-            permanentlyDeniedPermissions = permanentlyDenied
+            permissionsWithRationale = withRationale
         )
         mediaAccessState = evaluated
         permissionCoordinator.onStateEvaluated(evaluated).forEach { effect ->
@@ -444,43 +444,6 @@ class MainActivity : ComponentActivity() {
         folderArtworkAccessState = folderArtworkAccessStore.readState()
         musicViewModel.setFolderArtworkTreeUri(null)
         musicViewModel.refreshFolderArtwork()
-    }
-
-    private fun markPermissionRequested(permission: String) {
-        permissionPreferences.edit().putBoolean(permission, true).apply()
-    }
-
-    private fun wasPermissionRequested(permission: String): Boolean {
-        return permissionPreferences.getBoolean(permission, false)
-    }
-
-    private fun updatePermanentDenial(permission: String?, granted: Boolean) {
-        if (permission == null) return
-        val permanentlyDenied = !granted && !shouldShowRequestPermissionRationale(permission)
-        permissionPreferences.edit()
-            .putBoolean(permanentDenialKey(permission), permanentlyDenied)
-            .apply()
-    }
-
-    private fun wasPermanentlyDenied(permission: String): Boolean {
-        return permissionPreferences.getBoolean(permanentDenialKey(permission), false)
-    }
-
-    private fun clearPermanentDenials() {
-        val editor = permissionPreferences.edit()
-        setOf(
-            MediaPermissions.READ_EXTERNAL_STORAGE,
-            MediaPermissions.READ_MEDIA_AUDIO
-        ).forEach { permission ->
-            editor.putBoolean(permanentDenialKey(permission), false)
-        }
-        editor.apply()
-    }
-
-    private fun permanentDenialKey(permission: String) = "permanently_denied:$permission"
-
-    private val permissionPreferences by lazy {
-        getSharedPreferences("media_access_permissions", MODE_PRIVATE)
     }
 
     private fun openAppSettings() {

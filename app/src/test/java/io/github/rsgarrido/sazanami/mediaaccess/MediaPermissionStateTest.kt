@@ -33,6 +33,21 @@ class MediaPermissionStateTest {
     }
 
     @Test
+    fun osRationaleWithoutALocalOutcomeDoesNotImplyDenialOnThisInstallation() {
+        val state = evaluate(rationale = setOf(MediaPermissions.READ_MEDIA_AUDIO))
+        assertEquals(PermissionAccess.REQUESTABLE, state.audioAccess)
+        assertFalse(state.audioPermissionRequested)
+    }
+
+    @Test
+    fun missingPreviouslyGrantedPermissionIsRequestableWithoutInventingDenial() {
+        val state = evaluate(previouslyGranted = setOf(MediaPermissions.READ_MEDIA_AUDIO))
+        assertEquals(PermissionAccess.REQUESTABLE, state.audioAccess)
+        assertTrue(state.audioPermissionWasGranted)
+        assertFalse(state.audioPermissionRequested)
+    }
+
+    @Test
     fun artworkPermissionIsNotRequiredWhenAudioIsGranted() {
         val state = evaluate(granted = setOf(MediaPermissions.READ_MEDIA_AUDIO))
         assertTrue(state.hasAudioAccess)
@@ -44,12 +59,14 @@ class MediaPermissionStateTest {
         granted: Set<String> = emptySet(),
         requested: Set<String> = emptySet(),
         rationale: Set<String> = emptySet(),
-        permanentlyDenied: Set<String> = emptySet()
+        permanentlyDenied: Set<String> = emptySet(),
+        previouslyGranted: Set<String> = emptySet()
     ) = MediaAccessPolicy.evaluate(
         sdkInt = 33,
         grantedPermissions = granted,
         requestedPermissions = requested,
         permissionsWithRationale = rationale,
-        permanentlyDeniedPermissions = permanentlyDenied
+        permanentlyDeniedPermissions = permanentlyDenied,
+        previouslyGrantedPermissions = previouslyGranted
     )
 }

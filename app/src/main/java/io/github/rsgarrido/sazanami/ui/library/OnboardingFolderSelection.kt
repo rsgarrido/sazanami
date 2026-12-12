@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -235,7 +237,9 @@ private fun OnboardingFolderRow(
             Column(Modifier.weight(1f)) {
                 Text(text = folder.name, style = MaterialTheme.typography.titleMedium)
                 OnboardingSupportingText(
-                    text = pluralStringResource(R.plurals.song_count, folder.songCount, folder.songCount)
+                    text = pluralStringResource(
+                        R.plurals.onboarding_folder_song_count, folder.songCount, folder.songCount
+                    )
                 )
                 if (location != null) {
                     OnboardingSupportingText(text = location)
@@ -254,6 +258,7 @@ private fun OnboardingFolderRow(
                 onClick = onExpand,
                 enabled = enabled,
                 modifier = Modifier
+                    .size(FolderDisclosureSize)
                     .testTag("onboarding_folder_expand:${folder.path}")
                     .semantics { stateDescription = disclosureState }
             ) {
@@ -265,9 +270,13 @@ private fun OnboardingFolderRow(
                     )
                 )
             }
+        } else {
+            Spacer(Modifier.width(FolderDisclosureSize))
         }
     }
 }
+
+private val FolderDisclosureSize = 48.dp
 
 @Composable
 private fun OnboardingFolderLocationHint.displayLabel(): String? {

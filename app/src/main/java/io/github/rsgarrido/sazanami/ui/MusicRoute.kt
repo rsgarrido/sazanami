@@ -167,9 +167,7 @@ internal fun MusicRoute(
 
     val startupStage = resolveLibraryStartupStage(
         hasAudioAccess = mediaAccessState.hasAudioAccess,
-        initialFolderSelectionCompleted = libraryUiState.initialFolderSelectionCompleted,
-        initialLibraryReady = libraryUiState.hasPublishedInitialLibraryState,
-        folderArtworkOnboardingComplete = folderArtworkAccessState.onboardingComplete
+        library = libraryUiState
     )
     if (startupStage == LibraryStartupStage.FOLDER_SELECTION) {
         OnboardingFolderSelectionScreen(
@@ -198,13 +196,11 @@ internal fun MusicRoute(
     }
     if (startupStage != LibraryStartupStage.COMPLETE) {
         LibraryStartupScreen(
+            stage = startupStage,
             mediaAccessState = mediaAccessState,
-            initialLibraryReady = libraryUiState.hasPublishedInitialLibraryState,
-            folderArtworkOnboardingComplete = folderArtworkAccessState.onboardingComplete,
             onRequestAudioAccess = onRequestAudioAccess,
             onOpenAppSettings = onOpenAppSettings,
-            onChooseFolderArtwork = onChooseFolderArtwork,
-            onSkipFolderArtwork = onSkipFolderArtwork,
+            onRetry = musicViewModel::retryLibraryStartup,
             modifier = modifier
         )
         return

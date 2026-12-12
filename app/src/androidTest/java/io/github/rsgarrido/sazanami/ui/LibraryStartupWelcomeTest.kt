@@ -65,7 +65,7 @@ class LibraryStartupWelcomeTest {
         }
 
         node(R.string.startup_audio_denied).performScrollTo().assertIsDisplayed()
-        node(R.string.startup_retry_music_access).performScrollTo().performClick()
+        node(R.string.startup_try_again).performScrollTo().performClick()
         composeRule.runOnIdle {
             assertEquals(1, requests)
             assertEquals(0, settingsOpens)
@@ -94,6 +94,21 @@ class LibraryStartupWelcomeTest {
         }
     }
 
+    @Test
+    fun revokedPermissionShowsRecoveryCopyWithoutClaimingDenial() {
+        var requests = 0
+        composeRule.setContent {
+            SazanamiTheme {
+                Welcome(state = audioAccessState(previouslyGranted = true), onRequest = { requests++ })
+            }
+        }
+
+        node(R.string.startup_audio_revoked).performScrollTo().assertIsDisplayed()
+        node(R.string.startup_audio_denied).assertDoesNotExist()
+        node(R.string.startup_grant_music_access).performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(1, requests) }
+    }
+
     @Composable
     private fun Welcome(
         state: MediaAccessState = audioAccessState(),
@@ -101,13 +116,11 @@ class LibraryStartupWelcomeTest {
         onOpenSettings: () -> Unit = {}
     ) {
         LibraryStartupScreen(
+            stage = LibraryStartupStage.PERMISSION,
             mediaAccessState = state,
-            initialLibraryReady = false,
-            folderArtworkOnboardingComplete = false,
             onRequestAudioAccess = onRequest,
             onOpenAppSettings = onOpenSettings,
-            onChooseFolderArtwork = {},
-            onSkipFolderArtwork = {}
+            onRetry = {}
         )
     }
 
@@ -115,7 +128,8 @@ class LibraryStartupWelcomeTest {
 
     private fun audioAccessState(
         requested: Boolean = false,
-        permanentlyDenied: Boolean = false
+        permanentlyDenied: Boolean = false,
+        previouslyGranted: Boolean = false
     ): MediaAccessState {
         val audioPermission = setOf(MediaPermissions.READ_MEDIA_AUDIO)
         return MediaAccessPolicy.evaluate(
@@ -123,7 +137,8 @@ class LibraryStartupWelcomeTest {
             grantedPermissions = emptySet(),
             requestedPermissions = if (requested) audioPermission else emptySet(),
             permissionsWithRationale = if (requested && !permanentlyDenied) audioPermission else emptySet(),
-            permanentlyDeniedPermissions = if (permanentlyDenied) audioPermission else emptySet()
+            permanentlyDeniedPermissions = if (permanentlyDenied) audioPermission else emptySet(),
+            previouslyGrantedPermissions = if (previouslyGranted) audioPermission else emptySet()
         )
     }
 }

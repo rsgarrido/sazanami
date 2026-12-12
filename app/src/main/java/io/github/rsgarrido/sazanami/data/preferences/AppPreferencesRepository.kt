@@ -578,11 +578,14 @@ class AppPreferencesRepository internal constructor(
         it[Keys.selectedLibraryFolders] = selection.toStoredFolders()
     }
 
-    /** Removes the retired restorable marker and reports whether it had been completed. */
-    suspend fun consumeLegacyInitialLibraryFolderSelectionCompletion(): Boolean {
+    /** Consume the restorable marker only after its replacement, if needed, is persisted. */
+    suspend fun consumeLegacyInitialLibraryFolderSelectionCompletion(
+        beforeRemoving: (Boolean) -> Unit = {}
+    ): Boolean {
         var completed = false
         dataStore.edit { preferences ->
             completed = preferences[Keys.legacyInitialLibraryFolderSelectionCompleted] == true
+            beforeRemoving(completed)
             preferences.remove(Keys.legacyInitialLibraryFolderSelectionCompleted)
         }
         return completed

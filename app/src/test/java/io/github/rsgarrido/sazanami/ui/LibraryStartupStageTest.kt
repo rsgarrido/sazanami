@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.ui
 
+import io.github.rsgarrido.sazanami.ui.state.LibraryUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,9 +13,7 @@ class LibraryStartupStageTest {
             LibraryStartupStage.FOLDER_SELECTION,
             resolveLibraryStartupStage(
                 hasAudioAccess = true,
-                initialFolderSelectionCompleted = false,
-                initialLibraryReady = false,
-                folderArtworkOnboardingComplete = false
+                library = LibraryUiState()
             )
         )
     }
@@ -25,9 +24,7 @@ class LibraryStartupStageTest {
             LibraryStartupStage.FOLDER_SELECTION,
             resolveLibraryStartupStage(
                 hasAudioAccess = true,
-                initialFolderSelectionCompleted = false,
-                initialLibraryReady = true,
-                folderArtworkOnboardingComplete = true
+                library = LibraryUiState(hasPublishedInitialLibraryState = true)
             )
         )
     }
@@ -38,9 +35,7 @@ class LibraryStartupStageTest {
             LibraryStartupStage.LIBRARY_LOADING,
             resolveLibraryStartupStage(
                 hasAudioAccess = true,
-                initialFolderSelectionCompleted = true,
-                initialLibraryReady = false,
-                folderArtworkOnboardingComplete = false
+                library = LibraryUiState(initialFolderSelectionCompleted = true)
             )
         )
     }
@@ -48,14 +43,56 @@ class LibraryStartupStageTest {
     @Test
     fun completedEmptySelectionDoesNotRestartFolderOnboarding() {
         assertEquals(
-            LibraryStartupStage.FOLDER_ARTWORK,
+            LibraryStartupStage.COMPLETE,
             resolveLibraryStartupStage(
                 hasAudioAccess = true,
-                initialFolderSelectionCompleted = true,
-                initialLibraryReady = true,
-                folderArtworkOnboardingComplete = false
+                library = LibraryUiState(
+                    initialFolderSelectionCompleted = true,
+                    hasPublishedInitialLibraryState = true
+                )
             )
         )
+    }
+
+    @Test
+    fun initialPublicationOpensAppEvenWhileEnrichmentIsLoading() {
+        val preparing = LibraryUiState(
+            initialFolderSelectionCompleted = true,
+            isPreparingInitialLibrary = true,
+            isLoading = true
+        )
+        assertEquals(LibraryStartupStage.PREPARING_LIBRARY, resolveLibraryStartupStage(true, preparing))
+        assertEquals(
+            LibraryStartupStage.COMPLETE,
+            resolveLibraryStartupStage(true, preparing.copy(hasPublishedInitialLibraryState = true))
+        )
+    }
+
+    @Test
+    fun discoveryErrorGivesWayToEmptyFolderPickerAfterRetry() {
+        val error = LibraryUiState(errorMessage = "Failed")
+        assertEquals(LibraryStartupStage.FOLDER_DISCOVERY_ERROR, resolveLibraryStartupStage(true, error))
+        val emptyDiscovery = error.copy(initialFolderDiscoveryCompleted = true, errorMessage = null)
+        assertEquals(LibraryStartupStage.FOLDER_SELECTION, resolveLibraryStartupStage(true, emptyDiscovery))
+        assertTrue(emptyDiscovery.folders.isEmpty())
+    }
+
+    @Test
+    fun confirmationFailuresBeforeOrAfterTheMarkerHavePreparationRecovery() {
+        for (confirmed in listOf(false, true)) {
+            val error = LibraryUiState(
+                initialFolderDiscoveryCompleted = true,
+                initialFolderSelectionCompleted = confirmed,
+                isPreparingInitialLibrary = true,
+                errorMessage = "Failed"
+            )
+            assertEquals(LibraryStartupStage.LIBRARY_ERROR, resolveLibraryStartupStage(true, error))
+            val retrying = error.copy(isLoading = true, errorMessage = null)
+            assertEquals(LibraryStartupStage.PREPARING_LIBRARY, resolveLibraryStartupStage(true, retrying))
+            val published = retrying.copy(initialFolderSelectionCompleted = true, hasPublishedInitialLibraryState = true)
+            assertEquals(LibraryStartupStage.COMPLETE, resolveLibraryStartupStage(true, published))
+            assertEquals(LibraryStartupStage.PERMISSION, resolveLibraryStartupStage(false, published))
+        }
     }
 
     @Test

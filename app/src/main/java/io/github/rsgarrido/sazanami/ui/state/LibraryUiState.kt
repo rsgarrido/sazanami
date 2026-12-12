@@ -19,6 +19,7 @@ data class LibraryUiState(
     val excludedFolders: Set<String> = emptySet(),
     val initialFolderSelectionCompleted: Boolean = false,
     val initialFolderDiscoveryCompleted: Boolean = false,
+    val isPreparingInitialLibrary: Boolean = false,
     val favoriteMembershipKeys: Set<String> = emptySet(),
     val artistPictureAssignments: Map<String, ArtistPictureAssignment> = emptyMap(),
     val localArtistArtwork: Map<String, LocalArtistArtwork> = emptyMap(),

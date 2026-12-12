@@ -76,6 +76,10 @@
         <item quantity="one">%1$,d song selected</item>
         <item quantity="other">%1$,d songs selected</item>
     </plurals>
+    <plurals name="onboarding_folder_song_count">
+        <item quantity="one">%1$,d song</item>
+        <item quantity="other">%1$,d songs</item>
+    </plurals>
     <plurals name="folder_selection_exclusions">
         <item quantity="one">All folder trees are included except %1$d exclusion.</item>
         <item quantity="other">All folder trees are included except %1$d exclusions.</item>

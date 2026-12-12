@@ -6,6 +6,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.rsgarrido.sazanami.data.LocalArtistArtwork
 import io.github.rsgarrido.sazanami.data.LocalArtistArtworkStore
+import io.github.rsgarrido.sazanami.ui.LibraryStartupStage
+import io.github.rsgarrido.sazanami.ui.resolveLibraryStartupStage
+import io.github.rsgarrido.sazanami.ui.state.LibraryUiState
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,6 +81,24 @@ class FolderArtworkAccessStoreTest {
         assertTrue(validated.hasFolderAccess)
         assertTrue(validated.onboardingComplete)
         assertEquals(restoredTree, validated.treeUri)
+    }
+
+    @Test
+    fun returningLibraryCanOpenAfterArtworkRevocationAndConfigureAReplacementInSettings() {
+        val store = FolderArtworkAccessStore(context)
+        val originalTree = Uri.parse("content://documents/tree/primary%3AMusic")
+        val replacementTree = Uri.parse("content://documents/tree/primary%3AAlbums")
+        val ready = LibraryUiState(initialFolderSelectionCompleted = true, hasPublishedInitialLibraryState = true)
+
+        assertFalse(store.readState().hasFolderAccess)
+        assertEquals(LibraryStartupStage.COMPLETE, resolveLibraryStartupStage(true, ready))
+        store.setTreeUri(originalTree)
+        assertEquals(originalTree, store.readValidatedState { it == originalTree }.treeUri)
+
+        assertFalse(store.readValidatedState { false }.hasFolderAccess)
+        assertEquals(LibraryStartupStage.COMPLETE, resolveLibraryStartupStage(true, ready))
+        store.setTreeUri(replacementTree)
+        assertEquals(replacementTree, store.readValidatedState { it == replacementTree }.treeUri)
     }
 
     @Test

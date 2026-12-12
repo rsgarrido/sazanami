@@ -315,6 +315,13 @@ class AppPreferencesMigrationTest {
         assertEquals(ReplayGainMode.TRACK, migrated.replayGainMode)
         assertEquals(AudioOffloadPreference.DISABLED, migrated.audioOffloadPreference)
         assertEquals(setOf("Music", "Podcasts"), migrated.selectedLibraryFolders)
+        val failedMarkerWrite = runCatching {
+            repository.consumeLegacyInitialLibraryFolderSelectionCompletion { hadLegacyCompletion ->
+                assertTrue(hadLegacyCompletion)
+                error("Simulated failure to write the installation marker")
+            }
+        }
+        assertTrue(failedMarkerWrite.exceptionOrNull() is IllegalStateException)
         assertTrue(repository.consumeLegacyInitialLibraryFolderSelectionCompletion())
         assertFalse(repository.consumeLegacyInitialLibraryFolderSelectionCompletion())
         assertEquals(LibraryViewMode.GRID, migrated.songsViewMode)
