@@ -2,6 +2,7 @@ package io.github.rsgarrido.sazanami.ui.player.modern
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,6 +25,23 @@ class DefaultPlayerLayoutTest {
             appearance = appearance(artworkSize = ModernArtworkSize.COMPACT)
         )
         assertDp(289.dp, compactArtwork.artworkSize)
+    }
+
+    @Test
+    fun largeFontFittingPortraitLeavesRoomForReservedMetadataAndTransport() {
+        val height = 740.dp
+        val insets = DefaultPlayerInsets(top = 12.dp, bottom = 8.dp)
+        val layout = resolveDefaultPlayerLayout(412.dp, height, insets, fontScale = 2f)
+
+        assertEquals(DefaultPlayerArrangement.Vertical, layout.arrangement)
+        assertFalse(layout.scrollVertical)
+        assertTrue(layout.artworkSize >= 112.dp)
+        val usableHeight = height - insets.top - insets.bottom - ModernPlayerDefaults.ContentVerticalPadding * 2
+        val artworkGap = playerSectionGapDp(
+            DefaultPlayerSection.ARTWORK, DefaultPlayerSection.METADATA,
+            layout.arrangement, layout.density
+        )
+        assertTrue(layout.artworkSize + artworkGap + layout.minimumDetailsHeight <= usableHeight)
     }
 
     @Test
