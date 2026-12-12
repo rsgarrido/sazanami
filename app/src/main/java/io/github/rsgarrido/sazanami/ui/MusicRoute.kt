@@ -55,7 +55,7 @@ import io.github.rsgarrido.sazanami.ui.home.LocalHomePinUi
 import io.github.rsgarrido.sazanami.ui.home.rememberResolvedHomePins
 import io.github.rsgarrido.sazanami.ui.library.ArtistPictureUiEnvironment
 import io.github.rsgarrido.sazanami.ui.library.LocalArtistPictureUi
-import io.github.rsgarrido.sazanami.ui.library.FolderSelectionScreen
+import io.github.rsgarrido.sazanami.ui.library.OnboardingFolderSelectionScreen
 import io.github.rsgarrido.sazanami.ui.library.AddToAnotherQueueDialog
 import io.github.rsgarrido.sazanami.ui.library.LibraryQueueUiEnvironment
 import io.github.rsgarrido.sazanami.ui.library.LocalLibraryQueueUi
@@ -172,22 +172,17 @@ internal fun MusicRoute(
         folderArtworkOnboardingComplete = folderArtworkAccessState.onboardingComplete
     )
     if (startupStage == LibraryStartupStage.FOLDER_SELECTION) {
-        FolderSelectionScreen(
+        OnboardingFolderSelectionScreen(
             libraryFolders = libraryUiState.folders,
             folderSelectionMode = libraryUiState.folderSelectionMode,
             selectedLibraryFolders = libraryUiState.selectedFolders,
             excludedLibraryFolders = libraryUiState.excludedFolders,
-            onBackClick = {},
             onFolderToggle = musicViewModel::toggleInitialLibraryFolder,
-            onSelectAllClick = {},
             onClearSelectionClick = musicViewModel::clearInitialLibraryFolders,
             folderArtworkTreeUri = folderArtworkAccessState.treeUri,
-            folderArtworkOnboardingComplete = folderArtworkAccessState.onboardingComplete,
             onChooseFolderArtwork = onChooseFolderArtwork,
-            onSkipFolderArtwork = onSkipFolderArtwork,
-            isInitialOnboarding = true,
             isDiscoveryLoading = !libraryUiState.initialFolderDiscoveryCompleted,
-            isSaving = libraryUiState.isLoading,
+            isSaving = libraryUiState.initialFolderDiscoveryCompleted && libraryUiState.isLoading,
             onContinueClick = {
                 confirmInitialFolderOnboarding(
                     folderArtworkOnboardingComplete =

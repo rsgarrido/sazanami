@@ -1,14 +1,11 @@
 package io.github.rsgarrido.sazanami.ui.library
 
-import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,12 +14,10 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
@@ -33,7 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.state.ToggleableState
@@ -43,7 +37,6 @@ import io.github.rsgarrido.sazanami.data.FolderSelection
 import io.github.rsgarrido.sazanami.data.FolderSelectionMode
 import io.github.rsgarrido.sazanami.data.FolderSelectionState
 import io.github.rsgarrido.sazanami.data.LibraryFolder
-import io.github.rsgarrido.sazanami.mediaaccess.folderArtworkLocationLabel
 
 @Composable
 fun FolderSelectionScreen(
@@ -55,14 +48,6 @@ fun FolderSelectionScreen(
     onFolderToggle: (String) -> Unit,
     onSelectAllClick: () -> Unit,
     onClearSelectionClick: () -> Unit,
-    folderArtworkTreeUri: Uri? = null,
-    folderArtworkOnboardingComplete: Boolean = false,
-    onChooseFolderArtwork: () -> Unit = {},
-    onSkipFolderArtwork: () -> Unit = {},
-    isInitialOnboarding: Boolean = false,
-    isDiscoveryLoading: Boolean = false,
-    isSaving: Boolean = false,
-    onContinueClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val selection = remember(
@@ -94,53 +79,29 @@ fun FolderSelectionScreen(
         }
     }
 
-    val screenModifier = if (isInitialOnboarding) {
-        modifier.statusBarsPadding().navigationBarsPadding()
-    } else {
-        modifier
-    }
-    Column(modifier = screenModifier.fillMaxSize()) {
+    Column(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!isInitialOnboarding) {
-                IconButton(onClick = onBackClick) {
-                    Icon(
-                        imageVector = Icons.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.folder_selection_back)
-                    )
-                }
+            IconButton(onClick = onBackClick) {
+                Icon(
+                    imageVector = Icons.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.folder_selection_back)
+                )
             }
 
             Text(
-                text = if (isInitialOnboarding) {
-                    stringResource(R.string.folder_selection_choose_title)
-                } else {
-                    stringResource(R.string.folder_selection_title)
-                },
+                text = stringResource(R.string.folder_selection_title),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(start = if (isInitialOnboarding) 0.dp else 8.dp)
-            )
-        }
-
-        if (isInitialOnboarding) {
-            Text(
-                text = stringResource(R.string.folder_selection_intro),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                modifier = Modifier.padding(start = 8.dp)
             )
         }
 
         Text(
             text = when {
-                isInitialOnboarding && selectedLibraryFolders.isEmpty() ->
-                    stringResource(R.string.folder_selection_empty_onboarding)
-                isInitialOnboarding ->
-                    pluralStringResource(R.plurals.folder_selection_selected_count, selectedLibraryFolders.size, selectedLibraryFolders.size)
                 folderSelectionMode == FolderSelectionMode.ALL &&
                         excludedLibraryFolders.isEmpty() ->
                     stringResource(R.string.folder_selection_all_included)
@@ -167,197 +128,100 @@ fun FolderSelectionScreen(
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            if (!isInitialOnboarding) {
-                Button(
-                    onClick = onSelectAllClick,
-                    modifier = Modifier.padding(end = 8.dp)
-                ) {
-                    Text(text = stringResource(R.string.folder_selection_include_all))
-                }
+            Button(
+                onClick = onSelectAllClick,
+                modifier = Modifier.padding(end = 8.dp)
+            ) {
+                Text(text = stringResource(R.string.folder_selection_include_all))
             }
 
             Button(
                 onClick = onClearSelectionClick,
-                enabled = !isSaving,
                 modifier = Modifier.padding(end = 8.dp)
             ) {
                 Text(text = stringResource(R.string.folder_selection_clear))
             }
-
-            if (isInitialOnboarding) {
-                Button(
-                    onClick = onContinueClick,
-                    enabled = !isDiscoveryLoading && !isSaving
-                ) {
-                    Text(text = stringResource(if (isSaving) R.string.folder_selection_saving else R.string.folder_selection_continue))
-                }
-            }
         }
 
-        if (isDiscoveryLoading) {
-            CircularProgressIndicator(modifier = Modifier.padding(24.dp))
-            Text(
-                text = stringResource(R.string.folder_selection_finding),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-        } else {
-            LazyColumn {
-                if (isInitialOnboarding) {
-                    item {
-                        FolderArtworkOnboardingSection(
-                            treeUri = folderArtworkTreeUri,
-                            onboardingComplete = folderArtworkOnboardingComplete,
-                            isSaving = isSaving,
-                            onChooseFolderArtwork = onChooseFolderArtwork,
-                            onSkipFolderArtwork = onSkipFolderArtwork
-                        )
-                    }
-                }
-                if (libraryFolders.isEmpty()) {
-                    item {
-                        Text(
-                            text = if (isInitialOnboarding) {
-                                stringResource(R.string.folder_selection_no_folders_onboarding)
-                            } else {
-                                stringResource(R.string.folder_selection_no_folders)
-                            },
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                }
-                items(
-                    items = visibleFolders,
-                    key = { folder -> folder.path }
-                ) { folder ->
-                    val folderState = selection.stateFor(folder.path, allPaths)
-                    val toggleableState = when (folderState) {
-                        FolderSelectionState.SELECTED -> ToggleableState.On
-                        FolderSelectionState.PARTIAL -> ToggleableState.Indeterminate
-                        FolderSelectionState.UNSELECTED -> ToggleableState.Off
-                    }
-                    val isExpanded = folder.path in expandedSet
-
-                    ListItem(
-                        modifier = Modifier.padding(start = (folder.depth * 18).dp),
-                        leadingContent = {
-                            if (folder.hasChildren) {
-                                IconButton(
-                                    onClick = {
-                                        expandedFolders = if (isExpanded) {
-                                            expandedFolders - folder.path
-                                        } else {
-                                            expandedFolders + folder.path
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = if (isExpanded) {
-                                            Icons.Filled.ExpandMore
-                                        } else {
-                                            Icons.Filled.ChevronRight
-                                        },
-                                        contentDescription = if (isExpanded) {
-                                            stringResource(R.string.folder_selection_collapse, folder.name)
-                                        } else {
-                                            stringResource(R.string.folder_selection_expand, folder.name)
-                                        }
-                                    )
-                                }
-                            } else {
-                                Spacer(modifier = Modifier.width(48.dp))
-                            }
-                        },
-                        headlineContent = {
-                            Text(text = folder.name)
-                        },
-                        supportingContent = {
-                            val songCountText = pluralStringResource(
-                                R.plurals.song_count,
-                                folder.songCount,
-                                folder.songCount
-                            )
-                            val countDescription = if (folder.hasChildren) {
-                                pluralStringResource(R.plurals.folder_selection_songs_in_tree, folder.songCount, folder.songCount)
-                            } else {
-                                songCountText
-                            }
-                            Text(
-                                text = stringResource(R.string.folder_selection_song_count_and_path, countDescription, folder.path),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        },
-                        trailingContent = {
-                            TriStateCheckbox(
-                                state = toggleableState,
-                                onClick = { onFolderToggle(folder.path) }
-                            )
-                        }
+        LazyColumn {
+            if (libraryFolders.isEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.folder_selection_no_folders),
+                        modifier = Modifier.padding(16.dp)
                     )
                 }
+            }
+            items(
+                items = visibleFolders,
+                key = { folder -> folder.path }
+            ) { folder ->
+                val toggleableState = selection.stateFor(folder.path, allPaths).toToggleableState()
+                val isExpanded = folder.path in expandedSet
+
+                ListItem(
+                    modifier = Modifier.padding(start = (folder.depth * 18).dp),
+                    leadingContent = {
+                        if (folder.hasChildren) {
+                            IconButton(
+                                onClick = {
+                                    expandedFolders = if (isExpanded) {
+                                        expandedFolders - folder.path
+                                    } else {
+                                        expandedFolders + folder.path
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (isExpanded) {
+                                        Icons.Filled.ExpandMore
+                                    } else {
+                                        Icons.Filled.ChevronRight
+                                    },
+                                    contentDescription = if (isExpanded) {
+                                        stringResource(R.string.folder_selection_collapse, folder.name)
+                                    } else {
+                                        stringResource(R.string.folder_selection_expand, folder.name)
+                                    }
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.width(48.dp))
+                        }
+                    },
+                    headlineContent = {
+                        Text(text = folder.name)
+                    },
+                    supportingContent = {
+                        val songCountText = pluralStringResource(
+                            R.plurals.song_count,
+                            folder.songCount,
+                            folder.songCount
+                        )
+                        val countDescription = if (folder.hasChildren) {
+                            pluralStringResource(R.plurals.folder_selection_songs_in_tree, folder.songCount, folder.songCount)
+                        } else {
+                            songCountText
+                        }
+                        Text(
+                            text = stringResource(R.string.folder_selection_song_count_and_path, countDescription, folder.path),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
+                    trailingContent = {
+                        TriStateCheckbox(
+                            state = toggleableState,
+                            onClick = { onFolderToggle(folder.path) }
+                        )
+                    }
+                )
             }
         }
     }
 }
 
-@Composable
-private fun FolderArtworkOnboardingSection(
-    treeUri: Uri?,
-    onboardingComplete: Boolean,
-    isSaving: Boolean,
-    onChooseFolderArtwork: () -> Unit,
-    onSkipFolderArtwork: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.folder_selection_artwork_optional),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Text(
-            text = stringResource(R.string.folder_selection_artwork_explanation),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-        Text(
-            text = when {
-                treeUri != null -> folderArtworkLocationLabel(LocalResources.current, treeUri)
-                onboardingComplete ->
-                    stringResource(R.string.folder_selection_artwork_skipped)
-                else -> stringResource(R.string.folder_selection_artwork_no_access)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp)
-        )
-        OutlinedButton(
-            onClick = onChooseFolderArtwork,
-            enabled = !isSaving,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp)
-        ) {
-            Text(
-                if (treeUri != null) {
-                    stringResource(R.string.folder_selection_change_artwork)
-                } else {
-                    stringResource(R.string.folder_selection_allow_artwork)
-                }
-            )
-        }
-        if (!onboardingComplete) {
-            OutlinedButton(
-                onClick = onSkipFolderArtwork,
-                enabled = !isSaving,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-            ) {
-                Text(stringResource(R.string.folder_selection_not_now))
-            }
-        }
-    }
+internal fun FolderSelectionState.toToggleableState(): ToggleableState = when (this) {
+    FolderSelectionState.SELECTED -> ToggleableState.On
+    FolderSelectionState.PARTIAL -> ToggleableState.Indeterminate
+    FolderSelectionState.UNSELECTED -> ToggleableState.Off
 }

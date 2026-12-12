@@ -560,7 +560,7 @@ class LibraryController(
     }
 
     fun toggleInitialLibraryFolder(folderPath: String) {
-        if (_uiState.value.initialFolderSelectionCompleted) return
+        if (!canEditInitialLibraryFolders()) return
         folderSelection = folderSelection.toggle(
             folderPath = folderPath,
             availableFolders = libraryFolders.map(LibraryFolder::path)
@@ -568,12 +568,12 @@ class LibraryController(
     }
 
     fun clearInitialLibraryFolders() {
-        if (_uiState.value.initialFolderSelectionCompleted) return
+        if (!canEditInitialLibraryFolders()) return
         folderSelection = FolderSelection(FolderSelectionMode.CUSTOM, emptySet())
     }
 
     fun confirmInitialLibraryFolderSelection() {
-        if (_uiState.value.initialFolderSelectionCompleted || _uiState.value.isLoading) return
+        if (!canEditInitialLibraryFolders()) return
         val confirmedSelection = folderSelection
         val continueStartedAt = SystemClock.elapsedRealtime()
         debugLibraryTiming(
@@ -610,6 +610,10 @@ class LibraryController(
                 )
             }
         }
+    }
+
+    private fun canEditInitialLibraryFolders(): Boolean = _uiState.value.let { state ->
+        state.initialFolderDiscoveryCompleted && !state.initialFolderSelectionCompleted && !state.isLoading
     }
 
     fun toggleLibraryFolder(folderPath: String) {
