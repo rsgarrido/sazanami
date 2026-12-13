@@ -93,6 +93,7 @@ class PlaybackController(
             _uiState.update { state -> state.copy(isShuffleEnabled = value.isEnabled) }
             PlaybackLibraryBridge.notifyPlaybackPolicyChanged(value.isEnabled, repeatMode)
         }
+    private var useServiceQueueOnStartup = false
     private val isShuffleEnabled: Boolean
         get() = shuffleMode.isEnabled
     private var repeatMode: RepeatMode
@@ -692,31 +693,12 @@ class PlaybackController(
 
     fun cycleRepeatMode() {
         if (IntegratedDirectPlaybackBridge.directSelected) {
-            val repeat=when(IntegratedDirectPlaybackBridge.state.value.queueRepeat) {
-                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                else -> Player.REPEAT_MODE_OFF
-            }
-            IntegratedDirectPlaybackBridge.repeat(repeat);return
+            val repeat = IntegratedDirectPlaybackBridge.state.value.queueRepeat
+            val next = repeat?.let { RepeatMode.fromMedia3(it).next() } ?: RepeatMode.OFF
+            IntegratedDirectPlaybackBridge.repeat(next.toMedia3())
+            return
         }
-        setRepeatModeFromExternalController(
-            when (repeatMode) {
-                RepeatMode.OFF -> RepeatMode.ALL
-                RepeatMode.ALL -> RepeatMode.ONE
-                RepeatMode.ONE -> RepeatMode.OFF
-            }
-        )
-    }
-
-    fun setRepeatModeFromExternalController(mode: RepeatMode) {
-        if(IntegratedDirectPlaybackBridge.directSelected) {
-            IntegratedDirectPlaybackBridge.repeat(when(mode) {
-                RepeatMode.OFF -> Player.REPEAT_MODE_OFF
-                RepeatMode.ONE -> Player.REPEAT_MODE_ONE
-                RepeatMode.ALL -> Player.REPEAT_MODE_ALL
-            });return
-        }
-        if (repeatMode == mode) return
+        val mode = repeatMode.next()
         repeatMode = mode
         musicPlayer.synchronizeNavigationPolicy(
             shuffleEnabled = shuffleMode.usesDynamicSongShuffle,
@@ -724,6 +706,18 @@ class PlaybackController(
             origin = ControllerSynchronizationOrigin.EXTERNAL
         )
         savePlayerState()
+    }
+
+    internal fun adoptServiceSongShuffleMode(mode: PlaybackShuffleMode) {
+        if (shuffleMode == mode) return
+        shuffleMode = mode
+        playbackNavigationHistory.clearForwardHistory()
+        reconcileLogicalStateWithActiveQueue()
+        publishDerivedPlaybackState()
+    }
+
+    internal fun adoptServiceRepeatMode(mode: RepeatMode) {
+        _uiState.update { it.copy(repeatMode = mode) }
     }
 
     fun addSongToQueue(song: Song) {
@@ -870,6 +864,10 @@ class PlaybackController(
         PlaybackLibraryBridge.unregister(this)
     }
 
+    internal fun useServiceQueueForWidgetLaunch() {
+        if (currentSong == null) useServiceQueueOnStartup = true
+    }
+
     private fun restoreOrAdoptPlayerState() {
         val direct = IntegratedDirectPlaybackBridge.state.value
         if (direct.enabled) {
@@ -879,7 +877,11 @@ class PlaybackController(
         // Android Auto, Assistant, notifications, or Bluetooth may have started the service before
         // the phone UI exists. In that case the live Media3 session is authoritative; restoring the
         // persisted snapshot over it would rebuild the active decoder and briefly interrupt audio.
-        if (adoptLivePlayerState()) return
+        if (adoptLivePlayerState()) {
+            useServiceQueueOnStartup = false
+            return
+        }
+        if (useServiceQueueOnStartup) return
 
         musicPlayer.setShuffleEnabled(shuffleMode.usesDynamicSongShuffle)
         musicPlayer.setRepeatMode(repeatMode)
@@ -1147,6 +1149,10 @@ class PlaybackController(
         }
         if (pendingPersistentQueueSwitch) {
             adoptPersistentQueueSwitch(expectTimelineCallback = false)
+            return
+        }
+        if (useServiceQueueOnStartup) {
+            if (adoptLivePlayerState()) useServiceQueueOnStartup = false
             return
         }
 

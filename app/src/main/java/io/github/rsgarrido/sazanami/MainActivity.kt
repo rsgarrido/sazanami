@@ -65,6 +65,8 @@ import io.github.rsgarrido.sazanami.ui.LocalSystemBarSurfaceSetter
 import io.github.rsgarrido.sazanami.ui.rememberSystemBarSurfaceSetter
 import io.github.rsgarrido.sazanami.ui.theme.SazanamiTheme
 import io.github.rsgarrido.sazanami.viewmodel.MusicViewModel
+import io.github.rsgarrido.sazanami.widget.WidgetPlayerLaunch
+import io.github.rsgarrido.sazanami.widget.consumeWidgetNowPlayingAction
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -95,7 +97,10 @@ class MainActivity : ComponentActivity() {
         appLocaleDelegate.onPostResume()
     }
 
+    private var pendingWidgetPlayerLaunch by mutableStateOf<WidgetPlayerLaunch?>(null)
+
     override fun onStop() {
+        pendingWidgetPlayerLaunch = null
         super.onStop()
         appLocaleDelegate.onStop()
     }
@@ -203,7 +208,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // attachBaseContext2 has synchronized compatibility storage before background reads.
         AppLocalePresentationRefresh.request(this)
-        if (savedInstanceState == null) handleVoiceIntent(intent)
+        if (savedInstanceState == null) handleLaunchIntent(intent)
 
         // Resolve persisted access and start cache restoration before the first draw. This keeps
         // the splash handoff tied to the same state MusicRoute needs rather than an arbitrary
@@ -315,7 +320,11 @@ class MainActivity : ComponentActivity() {
                             onSkipFolderArtwork = ::skipFolderArtwork,
                             onClearFolderArtwork = ::clearFolderArtwork,
                             snackbarHostState = snackbarHostState,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            widgetPlayerLaunch = pendingWidgetPlayerLaunch,
+                            onWidgetPlayerLaunchHandled = { request ->
+                                if (pendingWidgetPlayerLaunch === request) pendingWidgetPlayerLaunch = null
+                            }
                         )
 
                         LyricsEditorHost(musicViewModel.lyricsEditor)
@@ -334,7 +343,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleVoiceIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent) {
+        if (intent.consumeWidgetNowPlayingAction()) {
+            // The MediaController's connection callback runs on the main executor after this event.
+            musicViewModel.useServiceQueueForWidgetLaunch()
+            pendingWidgetPlayerLaunch = WidgetPlayerLaunch()
+        } else {
+            pendingWidgetPlayerLaunch = null
+            handleVoiceIntent(intent)
+        }
     }
 
     private fun handleVoiceIntent(intent: Intent) {

@@ -244,6 +244,16 @@ class NowPlayingWidgetFoundationTest {
     }
 
     @Test
+    fun endedPlaybackWithPlayIntentDispatchesPlayToMatchTheWidgetIcon() {
+        val target = FakeCommandTarget(playWhenReady = true, playbackState = Player.STATE_ENDED)
+
+        assertFalse(shouldWidgetShowPause(false, true, Player.STATE_ENDED))
+        assertTrue(dispatchWidgetCommand(target, WidgetPlaybackCommand.PLAY_PAUSE))
+        assertEquals(1, target.playCalls)
+        assertEquals(0, target.pauseCalls)
+    }
+
+    @Test
     fun previousAndNext_routeOnlyThroughSessionCommandTarget() {
         val target = FakeCommandTarget(playWhenReady = false)
 
@@ -401,7 +411,8 @@ class NowPlayingWidgetFoundationTest {
     private class FakeCommandTarget(
         override var playWhenReady: Boolean,
         override val hasUsableCurrentItem: Boolean = true,
-        private val commandsAvailable: Boolean = true
+        private val commandsAvailable: Boolean = true,
+        override val playbackState: Int = Player.STATE_READY
     ) : WidgetCommandTarget {
         var playCalls = 0
         var pauseCalls = 0

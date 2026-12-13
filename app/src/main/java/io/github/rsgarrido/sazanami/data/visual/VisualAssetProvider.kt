@@ -14,6 +14,9 @@ class VisualAssetProvider : ContentProvider() {
 
     override fun getType(uri: Uri): String? {
         val providerContext = context
+        if (providerContext != null && WidgetArtworkCache.isProviderUri(providerContext.packageName, uri)) {
+            return "image/*"
+        }
         if (providerContext != null &&
             AndroidAutoArtworkCache.isProviderUri(providerContext.packageName, uri)
         ) {
@@ -28,6 +31,20 @@ class VisualAssetProvider : ContentProvider() {
         val expectedAuthority = "${providerContext.packageName}.$AUTHORITY_SUFFIX"
         if (uri.authority != expectedAuthority) {
             throw FileNotFoundException("Unexpected visual asset authority")
+        }
+
+        if (WidgetArtworkCache.isProviderUri(providerContext.packageName, uri)) {
+            val cached = WidgetArtworkCache.providerFile(providerContext, uri)
+            if (cached != null) {
+                try {
+                    return ParcelFileDescriptor.open(cached, ParcelFileDescriptor.MODE_READ_ONLY)
+                } catch (_: FileNotFoundException) {
+                    // The cache may be trimmed after finding the file and before opening it.
+                }
+            }
+            val file = WidgetArtworkCache.evictedArtworkPlaceholder(providerContext)
+                ?: throw FileNotFoundException("Widget artwork is unavailable")
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         }
 
         AndroidAutoArtworkCache.resolveProviderFile(providerContext, uri)?.let { file ->

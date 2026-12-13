@@ -7,7 +7,6 @@ import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.background
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.layout.Alignment
@@ -26,7 +25,6 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import io.github.rsgarrido.sazanami.MainActivity
 import java.util.Locale
 
 @Composable
@@ -513,7 +511,7 @@ private fun PocketCassetteLabelMetadata(
         standardTitleMaxLines = 3
     )
     Column(
-        modifier = modifier.clickable(actionStartActivity<MainActivity>()),
+        modifier = modifier.clickable(openWidgetNowPlaying(context)),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -639,7 +637,7 @@ private fun RetroMetadata(
         if (compact) NowPlayingWidgetLayout.COMPACT else NowPlayingWidgetLayout.STANDARD
     )
     Column(
-        modifier = modifier.clickable(actionStartActivity<MainActivity>()),
+        modifier = modifier.clickable(openWidgetNowPlaying(context)),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

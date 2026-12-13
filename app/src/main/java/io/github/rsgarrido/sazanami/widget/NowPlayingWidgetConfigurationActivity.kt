@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.widget
 
 import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Intent
 import android.content.Context
 import android.content.res.Configuration
@@ -11,6 +10,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import io.github.rsgarrido.sazanami.localization.AppLocalePresentationRefresh
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -29,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
@@ -136,10 +139,11 @@ class NowPlayingWidgetConfigurationActivity : ComponentActivity() {
             return
         }
         val appWidgetId = glanceManager.getAppWidgetId(glanceId)
-        val provider = AppWidgetManager.getInstance(this)
-            .getAppWidgetInfo(appWidgetId)
-            ?.provider
-        if (provider != ComponentName(this, NowPlayingWidgetReceiver::class.java)) {
+        val provider = PlaybackWidgetProvider.forComponent(
+            this,
+            AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)?.provider
+        )
+        if (provider == null) {
             finish()
             return
         }
@@ -161,30 +165,43 @@ class NowPlayingWidgetConfigurationActivity : ComponentActivity() {
             SazanamiTheme(darkTheme = shellIsDark) {
                 var isSaving by remember { mutableStateOf(false) }
                 var saveFailed by remember { mutableStateOf(false) }
+                BackHandler(enabled = isSaving) {}
                 WidgetConfigurationScreen(
-                    initialMode = preferences.load(appWidgetId),
+                    initialMode = provider.compatibleAppearance(preferences.load(appWidgetId, provider)),
+                    provider = provider,
+                    initialShowAlbum = !provider.supportsAlbum || preferences.showAlbum(appWidgetId, provider),
                     isSaving = isSaving,
                     saveFailed = saveFailed,
                     onCancel = ::finish,
-                    onSave = { mode ->
+                    onSave = { mode, showAlbum ->
                         if (!isSaving) {
                             isSaving = true
                             saveFailed = false
                             lifecycleScope.launch {
+                                var previous: StoredWidgetConfiguration? = null
                                 val updated = saveAndRefreshWidgetAppearance(
                                     appWidgetId = appWidgetId,
                                     mode = mode,
                                     persist = { targetId, targetMode ->
                                         withContext(Dispatchers.IO) {
-                                            preferences.save(targetId, targetMode)
+                                            previous = preferences.storedConfiguration(targetId)
+                                            preferences.save(targetId, targetMode, showAlbum, provider)
                                         }
                                     },
                                     refresh = { targetId ->
                                         check(targetId == appWidgetId)
                                         invalidateNowPlayingWidgetPresentation(
                                             this@NowPlayingWidgetConfigurationActivity,
-                                            glanceId
+                                            glanceId,
+                                            provider
                                         )
+                                    },
+                                    rollback = {
+                                        withContext(Dispatchers.IO) {
+                                            previous?.let {
+                                                preferences.restoreConfiguration(appWidgetId, it, mode, showAlbum)
+                                            }
+                                        }
                                     }
                                 )
                                 if (updated) {
@@ -217,12 +234,16 @@ internal fun widgetConfigurationResultIntent(appWidgetId: Int): Intent =
 @Composable
 private fun WidgetConfigurationScreen(
     initialMode: WidgetAppearanceMode,
+    provider: PlaybackWidgetProvider,
+    initialShowAlbum: Boolean,
     isSaving: Boolean,
     saveFailed: Boolean,
     onCancel: () -> Unit,
-    onSave: (WidgetAppearanceMode) -> Unit
+    onSave: (WidgetAppearanceMode, Boolean?) -> Unit
 ) {
     var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
+    var showAlbum by remember(initialShowAlbum) { mutableStateOf(initialShowAlbum) }
+    val albumSwitchLabel = stringResource(R.string.widget_show_album)
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -234,7 +255,7 @@ private fun WidgetConfigurationScreen(
                 .padding(24.dp)
         ) {
             Text(
-                text = stringResource(R.string.widget_configure_title),
+                text = stringResource(R.string.widget_configure_appearance_for, stringResource(provider.label)),
                 style = MaterialTheme.typography.headlineSmall
             )
             Spacer(Modifier.height(8.dp))
@@ -245,13 +266,36 @@ private fun WidgetConfigurationScreen(
             )
             Spacer(Modifier.height(20.dp))
 
-            WidgetAppearanceMode.entries.forEach { mode ->
+            provider.appearanceModes.forEach { mode ->
                 WidgetAppearanceOption(
                     mode = mode,
                     selected = mode == selectedMode,
                     enabled = !isSaving,
                     onSelect = { selectedMode = mode }
                 )
+            }
+
+            if (provider.supportsAlbum) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = albumSwitchLabel,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Switch(
+                        checked = showAlbum,
+                        onCheckedChange = { showAlbum = it },
+                        enabled = !isSaving,
+                        modifier = Modifier.semantics {
+                            contentDescription = albumSwitchLabel
+                        }
+                    )
+                }
             }
 
             if (saveFailed) {
@@ -274,7 +318,7 @@ private fun WidgetConfigurationScreen(
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(
-                    onClick = { onSave(selectedMode) },
+                    onClick = { onSave(selectedMode, showAlbum.takeIf { provider.supportsAlbum }) },
                     enabled = !isSaving
                 ) {
                     Text(stringResource(R.string.widget_configure_save))

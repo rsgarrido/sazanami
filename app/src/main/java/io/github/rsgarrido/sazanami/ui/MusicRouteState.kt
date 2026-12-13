@@ -340,6 +340,13 @@ class MusicOverlayState internal constructor(
     private fun transientState(target: MusicOverlayDestination) =
         destinationState(transientDestination, target, ::dismissNowPlayingDetails)
 
+    internal fun openPlayerFromWidget() {
+        primaryDestination.value = null
+        transientDestination.value = null
+        dismissNowPlayingDetails()
+        playerMorphState.expand()
+    }
+
     fun openNowPlayingMore(song: Song) {
         dismissArtworkViewer()
         dismissTrackInformation()

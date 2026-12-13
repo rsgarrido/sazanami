@@ -34,6 +34,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -157,9 +158,16 @@ import io.github.rsgarrido.sazanami.ui.settings.SpotifyImportUiActions
 import io.github.rsgarrido.sazanami.ui.settings.ListeningHistoryReconciliationUiActions
 import io.github.rsgarrido.sazanami.controller.ListeningHistoryReconciliationUiState
 import io.github.rsgarrido.sazanami.controller.PlaybackQueueHubUiState
+import io.github.rsgarrido.sazanami.widget.WidgetPlayerLaunch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
+import io.github.rsgarrido.sazanami.widget.NowPlayingWidgetLiveState
+import io.github.rsgarrido.sazanami.widget.WidgetPlayerDestination
+import io.github.rsgarrido.sazanami.widget.widgetPlayerDestination
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import io.github.rsgarrido.sazanami.mediaaccess.MediaAccessState
 import io.github.rsgarrido.sazanami.lyrics.LyricsPlaybackUiState
@@ -179,6 +187,8 @@ internal fun MusicScreen(
     onRequestArtworkAccess: () -> Unit,
     onOpenAppSettings: () -> Unit,
     currentSong: Song?,
+    widgetPlayerLaunch: WidgetPlayerLaunch? = null,
+    onWidgetPlayerLaunchHandled: (WidgetPlayerLaunch) -> Unit = {},
     isPlayerConnected: Boolean,
     previousHistoryCount: Int,
     forwardHistoryCount: Int,
@@ -438,6 +448,20 @@ internal fun MusicScreen(
         initiallyLyricsVisible = isLyricsVisible,
         onCompositionVisibilityChanged = { isLyricsVisible = it }
     )
+    val hasCurrentWidgetSong by rememberUpdatedState(currentSong != null)
+    LaunchedEffect(widgetPlayerLaunch) {
+        val request = widgetPlayerLaunch ?: return@LaunchedEffect
+        val destination = withTimeoutOrNull(request.remainingMillis()) {
+            combine(snapshotFlow { hasCurrentWidgetSong }, NowPlayingWidgetLiveState.updates) {
+                hasCurrentSong, snapshot -> widgetPlayerDestination(hasCurrentSong, snapshot)
+            }.first { it != WidgetPlayerDestination.WAIT }
+        }
+        onWidgetPlayerLaunchHandled(request)
+        if (destination == WidgetPlayerDestination.PLAYER) {
+            lyricsTransitionState.snapToExpanded()
+            overlayState.openPlayerFromWidget()
+        }
+    }
     var isFolderScreenVisible by overlayState.isFolderScreenVisible
     var isSettingsScreenVisible by overlayState.isSettingsScreenVisible
     val seekEnvironment = LocalDirectSeekGestureEnvironment.current

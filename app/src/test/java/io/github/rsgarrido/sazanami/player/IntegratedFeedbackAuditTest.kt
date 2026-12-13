@@ -17,14 +17,35 @@ class IntegratedFeedbackAuditTest {
     }
 
     @Test fun modePreferencesAreNotResentByCompletedFrameUpdates() {
-        val service=source("java/io/github/rsgarrido/sazanami/player/PlaybackService.kt")
-        val collector=service.substringAfter("IntegratedDirectPlaybackBridge.state.collect { direct ->")
-            .substringBefore("wasDirect=direct.enabled")
-        assertTrue("Both preference paths must be inside the mode-change block",Regex(
-            "if\\(direct.enabled!=wasDirect\\)\\s*\\{[\\s\\S]*setMediaButtonPreferences\\(emptyList\\(\\)\\)[\\s\\S]*updateAndroidAutoMediaButtonPreferences[\\s\\S]*}\\s*$"
-        ).containsMatchIn(collector))
-        assertEquals(1,Regex("setMediaButtonPreferences\\(").findAll(collector).count())
-        assertTrue(collector.contains("updateDirectControllerCommands(direct.enabled)"))
+        val service = source("java/io/github/rsgarrido/sazanami/player/PlaybackService.kt")
+        val collector = section(
+            service, "IntegratedDirectPlaybackBridge.state", "nowPlayingWidgetPublisher = NowPlayingWidgetPublisher("
+        ).replace(Regex("\\s+"), "")
+        assertTrue(
+            "Completed-frame changes must be filtered before the collector",
+            collector.startsWith(
+                "IntegratedDirectPlaybackBridge.state.map{it.enabledtoit.switching}" +
+                    ".distinctUntilChanged().collect{(enabled,_)->"
+            )
+        )
+
+        val modeChange = Regex("""if\(enabled!=wasDirect\)\{([^{}]*)\}wasDirect=enabled""").find(collector)
+        assertNotNull("Mode preferences must be guarded by a backend change", modeChange)
+        val body = requireNotNull(modeChange).groupValues[1]
+        assertTrue(
+            "Entering Direct must clear media button preferences and leaving Direct must restore them",
+            body.contains(
+                "if(enabled)mediaSession?.setMediaButtonPreferences(emptyList())" +
+                    "elseupdateAndroidAutoMediaButtonPreferences("
+            )
+        )
+        assertTrue("Controller commands must also be guarded by a backend change", body.contains("updateDirectControllerCommands(enabled)"))
+        val guardedCalls = listOf(
+            "setMediaButtonPreferences(", "updateAndroidAutoMediaButtonPreferences(", "updateDirectControllerCommands("
+        )
+        for (call in guardedCalls) {
+            assertEquals("$call must occur exactly once in the collector", 1, Regex(Regex.escape(call)).findAll(collector).count())
+        }
     }
 
     @Test fun bothFullClientsUseTheSameEngineAndProgressCannotScheduleOrConsumeFeedback() {

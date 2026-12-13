@@ -2,6 +2,7 @@ package io.github.rsgarrido.sazanami.widget
 
 import android.net.Uri
 import androidx.media3.common.Player
+import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.player.ListeningMediaItemMetadata
 import java.net.URI
 
@@ -14,7 +15,12 @@ data class NowPlayingWidgetSnapshot(
     val isPlaying: Boolean,
     val canPrevious: Boolean,
     val canPlayPause: Boolean,
-    val canNext: Boolean
+    val canNext: Boolean,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
+    val canShuffle: Boolean = false,
+    val canRepeat: Boolean = false,
+    val album: String = ""
 ) {
     val hasMedia: Boolean get() = mediaIdentity.isNotBlank()
 
@@ -44,7 +50,12 @@ internal data class WidgetPlayerState(
     val previousCommandAvailable: Boolean,
     val nextCommandAvailable: Boolean,
     val playPauseCommandAvailable: Boolean,
-    val hasNextItem: Boolean
+    val hasNextItem: Boolean,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
+    val shuffleCommandAvailable: Boolean = false,
+    val repeatCommandAvailable: Boolean = false,
+    val album: String? = null
 )
 
 internal fun WidgetPlayerState.toSnapshot(): NowPlayingWidgetSnapshot {
@@ -61,7 +72,12 @@ internal fun WidgetPlayerState.toSnapshot(): NowPlayingWidgetSnapshot {
         // Previous remains actionable on the first item: the session owns its restart threshold.
         canPrevious = previousCommandAvailable,
         canPlayPause = playPauseCommandAvailable,
-        canNext = nextCommandAvailable && hasNextItem
+        canNext = nextCommandAvailable && hasNextItem,
+        shuffleEnabled = shuffleEnabled,
+        repeatMode = repeatMode,
+        canShuffle = shuffleCommandAvailable,
+        canRepeat = repeatCommandAvailable,
+        album = album?.trim().orEmpty()
     )
 }
 
@@ -98,7 +114,9 @@ internal fun isWidgetHostArtworkUri(packageName: String, rawUri: String?): Boole
         uri.authority == "$packageName.visualassets"
 }
 
-internal fun Player.toNowPlayingWidgetSnapshot(): NowPlayingWidgetSnapshot {
+internal fun Player.toNowPlayingWidgetSnapshot(
+    canApplyPolicy: (Int) -> Boolean = this::isCommandAvailable
+): NowPlayingWidgetSnapshot {
     val item = currentMediaItem ?: return NowPlayingWidgetSnapshot.EMPTY
     val metadata = item.mediaMetadata
     return WidgetPlayerState(
@@ -106,6 +124,8 @@ internal fun Player.toNowPlayingWidgetSnapshot(): NowPlayingWidgetSnapshot {
         itemInstanceId = metadata.extras?.getString(ListeningMediaItemMetadata.ITEM_INSTANCE_ID),
         title = metadata.title?.toString(),
         artist = metadata.artist?.toString(),
+        album = metadata.albumTitle?.toString()?.takeIf(String::isNotBlank)
+            ?: mediaMetadata.albumTitle?.toString(),
         artworkUri = resolveWidgetArtworkUri(
             mediaItemArtworkUri = metadata.artworkUri?.toString(),
             // SmoothPlaybackPlayer publishes the service-normalized, asynchronously enriched
@@ -121,6 +141,10 @@ internal fun Player.toNowPlayingWidgetSnapshot(): NowPlayingWidgetSnapshot {
         previousCommandAvailable = isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS),
         nextCommandAvailable = isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM),
         playPauseCommandAvailable = isCommandAvailable(Player.COMMAND_PLAY_PAUSE),
-        hasNextItem = hasNextMediaItem()
+        hasNextItem = hasNextMediaItem(),
+        shuffleEnabled = shuffleModeEnabled,
+        repeatMode = RepeatMode.fromMedia3(repeatMode),
+        shuffleCommandAvailable = canApplyPolicy(Player.COMMAND_SET_SHUFFLE_MODE),
+        repeatCommandAvailable = canApplyPolicy(Player.COMMAND_SET_REPEAT_MODE)
     ).toSnapshot()
 }

@@ -57,6 +57,7 @@ internal sealed interface WidgetColorToken {
     data object SystemSurface : WidgetColorToken
     data object SystemPrimaryText : WidgetColorToken
     data object SystemSecondaryText : WidgetColorToken
+    data object SystemOnAccent : WidgetColorToken
     data object SystemAccent : WidgetColorToken
     data object SystemDisabled : WidgetColorToken
 }
@@ -409,6 +410,7 @@ internal fun WidgetColorToken.asGlanceColorProvider(): GlanceColorProvider = whe
     WidgetColorToken.SystemSurface -> GlanceTheme.colors.surfaceVariant
     WidgetColorToken.SystemPrimaryText -> GlanceTheme.colors.onSurface
     WidgetColorToken.SystemSecondaryText -> GlanceTheme.colors.onSurfaceVariant
+    WidgetColorToken.SystemOnAccent -> GlanceTheme.colors.onPrimary
     WidgetColorToken.SystemAccent -> GlanceTheme.colors.primary
     WidgetColorToken.SystemDisabled -> GlanceTheme.colors.outline
 }

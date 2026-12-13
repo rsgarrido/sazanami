@@ -68,6 +68,7 @@ import io.github.rsgarrido.sazanami.ui.ratings.SongRatingDialog
 import io.github.rsgarrido.sazanami.ui.ratings.SongRatingUiEnvironment
 import io.github.rsgarrido.sazanami.ui.playlist.LocalSmartPlaylistUi
 import io.github.rsgarrido.sazanami.ui.playlist.SmartPlaylistUiEnvironment
+import io.github.rsgarrido.sazanami.widget.WidgetPlayerLaunch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
@@ -83,7 +84,9 @@ internal fun MusicRoute(
     onSkipFolderArtwork: () -> Unit,
     onClearFolderArtwork: () -> Unit,
     snackbarHostState: SnackbarHostState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    widgetPlayerLaunch: WidgetPlayerLaunch? = null,
+    onWidgetPlayerLaunchHandled: (WidgetPlayerLaunch) -> Unit = {}
 ) {
     val resources = LocalResources.current
     val playbackUiState by musicViewModel.playbackUiState.collectAsStateWithLifecycle()
@@ -433,6 +436,8 @@ internal fun MusicRoute(
             onRequestArtworkAccess = onRequestArtworkAccess,
             onOpenAppSettings = onOpenAppSettings,
             currentSong = playbackUiState.currentSong,
+            widgetPlayerLaunch = widgetPlayerLaunch,
+            onWidgetPlayerLaunchHandled = onWidgetPlayerLaunchHandled,
             isPlayerConnected = playbackUiState.isConnected,
             previousHistoryCount = playbackUiState.previousHistoryCount,
             forwardHistoryCount = playbackUiState.forwardHistoryCount,

@@ -999,26 +999,45 @@ internal class PlaybackQueueCoordinator(
         }
     }
 
-    override suspend fun onDirectRepeat(repeat: Int) = mutex.withLock {
-        if(backupRestoreInProgress || outputCheckpointFrozen || !runtime.usesDirectOutput()) return@withLock
-        if(runtime.setQueueRepeat(repeat)) {
-            persistActiveQueueSnapshotLocked()
-            onActiveQueueChanged(activeQueueId)
-        }
+    fun acceptsWidgetPlaybackPolicy(shuffle: Boolean): Boolean =
+        !backupRestoreInProgress && !outputCheckpointFrozen && pendingOperation?.activation != true &&
+            (!shuffle || runtime.usesDirectOutput() ||
+                (pendingOperation == null && queueStateConfirmed && !unassignedRestoredSnapshot))
+
+    override suspend fun onDirectRepeat(repeat: Int) {
+        changeDirectRepeat { repeat }
     }
 
-    override suspend fun onDirectShuffle(enabled: Boolean) = mutex.withLock {
-        if(backupRestoreInProgress || outputCheckpointFrozen || pendingOperation?.activation==true ||
-            !runtime.usesDirectOutput()) return@withLock
-        val snapshot=runtime.captureSelectionSnapshot()?.withAuthoritativeBaseOrder() ?: return@withLock
-        if(snapshot.shuffleEnabled==enabled) return@withLock
-        val current=snapshot.currentEntryId ?: return@withLock
-        val order=buildSongShufflePlaybackOrder(snapshot.baseEntryIds,current,
-            runtime.queuedEntryIds(snapshot),enabled) ?: return@withLock
-        if(runtime.setQueueOrder(order,enabled)) {
-            persistActiveQueueSnapshotLocked()
-            onActiveQueueChanged(activeQueueId)
+    suspend fun changeDirectRepeat(target: () -> Int?): Boolean = mutex.withLock {
+        if (backupRestoreInProgress || outputCheckpointFrozen || !runtime.usesDirectOutput()) {
+            return@withLock false
         }
+        val repeat = target() ?: return@withLock false
+        if (!runtime.setQueueRepeat(repeat)) return@withLock false
+        persistActiveQueueSnapshotLocked()
+        onActiveQueueChanged(activeQueueId)
+        true
+    }
+
+    override suspend fun onDirectShuffle(enabled: Boolean) {
+        changeDirectShuffle { enabled }
+    }
+
+    suspend fun changeDirectShuffle(target: (Boolean) -> Boolean?): Boolean = mutex.withLock {
+        if (backupRestoreInProgress || outputCheckpointFrozen || pendingOperation?.activation == true ||
+            !runtime.usesDirectOutput()
+        ) return@withLock false
+        val snapshot = runtime.captureSelectionSnapshot()?.withAuthoritativeBaseOrder() ?: return@withLock false
+        val enabled = target(snapshot.shuffleEnabled) ?: return@withLock false
+        if (snapshot.shuffleEnabled == enabled) return@withLock true
+        val current = snapshot.currentEntryId ?: return@withLock false
+        val order = buildSongShufflePlaybackOrder(
+            snapshot.baseEntryIds, current, runtime.queuedEntryIds(snapshot), enabled
+        ) ?: return@withLock false
+        if (!runtime.setQueueOrder(order, enabled)) return@withLock false
+        persistActiveQueueSnapshotLocked()
+        onActiveQueueChanged(activeQueueId)
+        true
     }
     private suspend fun setActiveQueueWhileOwned(queueId: String,operation: QueueOperation?=null): Boolean {
         val epoch=outputEpoch
