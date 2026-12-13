@@ -1,6 +1,7 @@
 package io.github.rsgarrido.sazanami.data
 
 import android.net.Uri
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -215,6 +216,29 @@ class InitialLibraryFolderSelectionTest {
 
         assertTrue(data.songs.isEmpty())
         assertEquals(1, data.referenceSongs.size)
+    }
+
+    @Test
+    fun missingDiscoveryRequiresAUsableCacheAndCanSucceedOnRetry() = runBlocking {
+        val cached = listOf(song(1, "/Music"))
+        val failure = runCatching { resolveInitialFolderDiscoveryRows(null) { emptyList() } }
+        assertTrue(failure.exceptionOrNull() is IllegalStateException)
+        assertEquals(cached, resolveInitialFolderDiscoveryRows(null) { cached })
+
+        val discovered = listOf(song(2, "/Music"))
+        assertEquals(discovered, resolveInitialFolderDiscoveryRows(discovered) { error("Cache queried") })
+    }
+
+    @Test
+    fun successfulEmptyDiscoveryDoesNotReadOrRepublishStaleCachedRows() = runBlocking {
+        val emptyDiscovery = resolveInitialFolderDiscoveryRows(emptyList()) { error("Cache queried") }
+        val core = buildInitialSelectedCoreLibrary(
+            discoveredSongs = emptyDiscovery,
+            cachedSongs = listOf(song(1, "/Music")),
+            selection = FolderSelection(FolderSelectionMode.CUSTOM, emptySet())
+        )
+        assertTrue(core.libraryData.songs.isEmpty())
+        assertTrue(core.libraryData.referenceSongs.isEmpty())
     }
 
     private fun song(id: Long, folder: String) = Song(

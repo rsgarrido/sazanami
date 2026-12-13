@@ -24,7 +24,8 @@ internal data class MediaAccessState(
     val audioAccess: PermissionAccess,
     val artworkAccess: PermissionAccess,
     val audioPermissionRequested: Boolean,
-    val artworkPermissionRequested: Boolean
+    val artworkPermissionRequested: Boolean,
+    val audioPermissionWasGranted: Boolean = false
 ) {
     val hasAudioAccess: Boolean
         get() = audioAccess == PermissionAccess.GRANTED ||
@@ -63,7 +64,8 @@ internal object MediaAccessPolicy {
         requestedPermissions: Set<String>,
         permissionsWithRationale: Set<String>,
         permanentlyDeniedPermissions: Set<String> = emptySet(),
-        queriesStandaloneArtwork: Boolean = false
+        queriesStandaloneArtwork: Boolean = false,
+        previouslyGrantedPermissions: Set<String> = emptySet()
     ): MediaAccessState {
         val requirements = requirementsFor(sdkInt, queriesStandaloneArtwork)
         val audioAccess = accessFor(
@@ -94,7 +96,9 @@ internal object MediaAccessPolicy {
             audioPermissionRequested =
                 requirements.requiredAudioPermissions.any(requestedPermissions::contains),
             artworkPermissionRequested =
-                requirements.optionalArtworkPermissions.any(requestedPermissions::contains)
+                requirements.optionalArtworkPermissions.any(requestedPermissions::contains),
+            audioPermissionWasGranted =
+                requirements.requiredAudioPermissions.any(previouslyGrantedPermissions::contains)
         )
     }
 
@@ -109,6 +113,7 @@ internal object MediaAccessPolicy {
         if (requiredPermissions.all(grantedPermissions::contains)) {
             return PermissionAccess.GRANTED
         }
+        // Android can also restore its own rationale flags. Require a local outcome for denial copy.
         if (requiredPermissions.none(requestedPermissions::contains)) {
             return PermissionAccess.REQUESTABLE
         }

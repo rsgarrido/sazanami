@@ -90,10 +90,15 @@
         <item quantity="many">%1$d eliminadas</item>
         <item quantity="other">%1$d eliminadas</item>
     </plurals>
-    <plurals name="folder_selection_selected_count">
-        <item quantity="one">%1$d carpeta seleccionada.</item>
-        <item quantity="many">%1$d carpetas seleccionadas.</item>
-        <item quantity="other">%1$d carpetas seleccionadas.</item>
+    <plurals name="onboarding_music_selected_songs">
+        <item quantity="one">%1$,d canción seleccionada</item>
+        <item quantity="many">%1$,d canciones seleccionadas</item>
+        <item quantity="other">%1$,d canciones seleccionadas</item>
+    </plurals>
+    <plurals name="onboarding_folder_song_count">
+        <item quantity="one">%1$,d canción</item>
+        <item quantity="many">%1$,d canciones</item>
+        <item quantity="other">%1$,d canciones</item>
     </plurals>
     <plurals name="folder_selection_exclusions">
         <item quantity="one">Se incluyen todas las carpetas excepto %1$d exclusión.</item>

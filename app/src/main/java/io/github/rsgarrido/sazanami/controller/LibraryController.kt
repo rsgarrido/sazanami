@@ -35,6 +35,7 @@ import io.github.rsgarrido.sazanami.data.buildInitialSelectedCoreLibrary
 import io.github.rsgarrido.sazanami.data.buildInitialSelectedLibraryData
 import io.github.rsgarrido.sazanami.data.buildLibraryFolders
 import io.github.rsgarrido.sazanami.data.initialLibraryFolderSelectionWithRestoredHints
+import io.github.rsgarrido.sazanami.data.resolveInitialFolderDiscoveryRows
 import io.github.rsgarrido.sazanami.data.isSupportedEmbeddedMetadataFile
 import io.github.rsgarrido.sazanami.data.isWavFile
 import io.github.rsgarrido.sazanami.data.MediaLibraryAccessException
@@ -182,7 +183,8 @@ class LibraryController(
     private val libraryScanMutex = Mutex()
     private val permissionGate = LibraryPermissionGate()
     @Volatile private var folderArtworkTreeUri: Uri? = null
-    private var initialFolderDiscoverySongs: List<Song> = emptyList()
+    private var initialFolderDiscoverySongs: List<Song>? = null
+    private var pendingInitialFolderSelection: FolderSelection? = null
     private var referenceSongsSnapshot: List<Song> = emptyList()
     private val artworkResolutionCache = ArtworkResolutionCache()
 
@@ -309,7 +311,8 @@ class LibraryController(
             progressiveEnrichmentJob?.cancel()
             reconciliationJob?.cancel()
             automaticHistoryReconciliationJob?.cancel()
-            initialFolderDiscoverySongs = emptyList()
+            initialFolderDiscoverySongs = null
+            pendingInitialFolderSelection = null
             referenceSongsSnapshot = emptyList()
             publicationTracker.reset()
             songReferenceIndex = SongReferenceIndex.EMPTY
@@ -326,6 +329,7 @@ class LibraryController(
                     hasPublishedInitialLibraryState = false,
                     initialFolderDiscoveryCompleted =
                         initialFolderSelectionCompleted,
+                    isPreparingInitialLibrary = false,
                     isLoading = false,
                     isRefreshing = false,
                     errorMessage = null
@@ -444,23 +448,21 @@ class LibraryController(
                 storedFolders = savedPreferences.selectedLibraryFolders
             )
             val initialFolderSelectionCompleted = withContext(Dispatchers.IO) {
-                val legacyCompletion = appPreferencesRepository
-                    .consumeLegacyInitialLibraryFolderSelectionCompletion()
                 val packageInfo = applicationContext.packageManager.getPackageInfo(
                     applicationContext.packageName,
                     0
                 )
-                if (
-                    shouldMigrateLegacyOnboardingCompletion(
-                        legacyCompletionPresent = legacyCompletion,
-                        hasMeaningfulLegacyFolderSelection =
-                            savedSelection.customFolders.isNotEmpty() ||
-                                    savedSelection.excludedFolders.isNotEmpty(),
-                        firstInstallTimeMillis = packageInfo.firstInstallTime,
-                        lastUpdateTimeMillis = packageInfo.lastUpdateTime
-                    )
-                ) {
-                    installationOnboardingStore.markLibraryFolderSelectionCompleted()
+                appPreferencesRepository.consumeLegacyInitialLibraryFolderSelectionCompletion { legacyCompletion ->
+                    if (shouldMigrateLegacyOnboardingCompletion(
+                            legacyCompletionPresent = legacyCompletion,
+                            hasMeaningfulLegacyFolderSelection = savedSelection.customFolders.isNotEmpty() ||
+                                savedSelection.excludedFolders.isNotEmpty(),
+                            firstInstallTimeMillis = packageInfo.firstInstallTime,
+                            lastUpdateTimeMillis = packageInfo.lastUpdateTime
+                        )
+                    ) {
+                        installationOnboardingStore.markLibraryFolderSelectionCompleted()
+                    }
                 }
                 installationOnboardingStore.isLibraryFolderSelectionCompleted()
             }
@@ -560,7 +562,7 @@ class LibraryController(
     }
 
     fun toggleInitialLibraryFolder(folderPath: String) {
-        if (_uiState.value.initialFolderSelectionCompleted) return
+        if (!canEditInitialLibraryFolders()) return
         folderSelection = folderSelection.toggle(
             folderPath = folderPath,
             availableFolders = libraryFolders.map(LibraryFolder::path)
@@ -568,24 +570,50 @@ class LibraryController(
     }
 
     fun clearInitialLibraryFolders() {
-        if (_uiState.value.initialFolderSelectionCompleted) return
+        if (!canEditInitialLibraryFolders()) return
         folderSelection = FolderSelection(FolderSelectionMode.CUSTOM, emptySet())
     }
 
     fun confirmInitialLibraryFolderSelection() {
-        if (_uiState.value.initialFolderSelectionCompleted || _uiState.value.isLoading) return
-        val confirmedSelection = folderSelection
+        if (!canEditInitialLibraryFolders()) return
+        prepareConfirmedLibrary(folderSelection)
+    }
+
+    fun retryLibraryStartup() {
+        val state = _uiState.value
+        if (state.isLoading || state.isRefreshing || state.hasPublishedInitialLibraryState ||
+            state.errorMessage == null || permissionGate.tokenOrNull() == null
+        ) return
+
+        // The failed attempt can have staged a snapshot without publishing it.
+        publicationTracker.reset()
+        val pendingSelection = pendingInitialFolderSelection
+        if (pendingSelection != null) {
+            prepareConfirmedLibrary(pendingSelection)
+        } else {
+            loadSongs()
+        }
+    }
+
+    private fun prepareConfirmedLibrary(confirmedSelection: FolderSelection) {
+        val needsConfirmation = !_uiState.value.initialFolderSelectionCompleted
         val continueStartedAt = SystemClock.elapsedRealtime()
         debugLibraryTiming(
             "initial-selected-core-start selectedRoots=${confirmedSelection.customFolders.size}"
         )
         launchProtectedRefresh { scanToken ->
-            withContext(Dispatchers.IO) {
-                appPreferencesRepository.saveInitialLibraryFolderSelection(confirmedSelection)
-                installationOnboardingStore.markLibraryFolderSelectionCompleted()
+            pendingInitialFolderSelection = confirmedSelection
+            updateState { copy(isPreparingInitialLibrary = true) }
+            if (needsConfirmation) {
+                withContext(Dispatchers.IO) {
+                    if (!permissionGate.isCurrent(scanToken)) throw CancellationException()
+                    appPreferencesRepository.saveInitialLibraryFolderSelection(confirmedSelection)
+                    if (!permissionGate.isCurrent(scanToken)) throw CancellationException()
+                    installationOnboardingStore.markLibraryFolderSelectionCompleted()
+                }
+                if (!permissionGate.isCurrent(scanToken)) throw CancellationException()
+                updateState { copy(initialFolderSelectionCompleted = true) }
             }
-            if (!permissionGate.isCurrent(scanToken)) throw CancellationException()
-            updateState { copy(initialFolderSelectionCompleted = true) }
 
             val libraryData = withContext(Dispatchers.IO) {
                 prepareInitialSelectedCoreLibrary(
@@ -598,6 +626,7 @@ class LibraryController(
                     "initial-core-publication-start songs=${libraryData.songs.size}"
                 )
                 publishLibraryData(libraryData, reconcilePlayback = false)
+                pendingInitialFolderSelection = null
                 debugLibraryTiming(
                     "initial-core-library-usable elapsedMs=" +
                             "${SystemClock.elapsedRealtime() - continueStartedAt} " +
@@ -610,6 +639,11 @@ class LibraryController(
                 )
             }
         }
+    }
+
+    private fun canEditInitialLibraryFolders(): Boolean = _uiState.value.let { state ->
+        state.initialFolderDiscoveryCompleted && !state.initialFolderSelectionCompleted &&
+                !state.isLoading && !state.isPreparingInitialLibrary
     }
 
     fun toggleLibraryFolder(folderPath: String) {
@@ -1429,8 +1463,9 @@ class LibraryController(
         val discoveredSongs = withContext(Dispatchers.IO) {
             libraryScanMutex.withLock {
                 if (!permissionGate.isCurrent(scanToken)) throw CancellationException()
-                MusicRepository(applicationContext).queryLightweightLibraryRows()
-                    ?: libraryCacheRepository.getAllCachedSongs()
+                resolveInitialFolderDiscoveryRows(MusicRepository(applicationContext).queryLightweightLibraryRows()) {
+                    libraryCacheRepository.getAllCachedSongs()
+                }
             }
         }
         if (!permissionGate.isCurrent(scanToken)) throw CancellationException()
@@ -1447,6 +1482,7 @@ class LibraryController(
         val discoveredFolders = withContext(Dispatchers.Default) {
             buildLibraryFolders(discoveredSongs)
         }
+        if (!permissionGate.isCurrent(scanToken)) throw CancellationException()
         debugLibraryTiming(
             "initial-folder-hierarchy-ready elapsedMs=" +
                     "${SystemClock.elapsedRealtime() - hierarchyStartedAt} " +
@@ -1486,7 +1522,7 @@ class LibraryController(
             if (!permissionGate.isCurrent(scanToken)) throw CancellationException()
             libraryScanCount += 1
             val cachedSongs = libraryCacheRepository.getAllCachedSongs()
-            val discoveryRows = initialFolderDiscoverySongs.ifEmpty { cachedSongs }
+            val discoveryRows = initialFolderDiscoverySongs ?: cachedSongs
             val selectedCount = discoveryRows.count { song ->
                 folderSelection.includes(song.folderPath)
             }
