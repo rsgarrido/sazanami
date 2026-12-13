@@ -6,7 +6,6 @@ import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
@@ -95,7 +94,7 @@ class ArtworkPlayerWidget : PlaybackGlanceWidget(PlaybackWidgetProvider.ARTWORK_
     }
 }
 
-class ArtworkPlayerWidgetReceiver : GlanceAppWidgetReceiver() {
+class ArtworkPlayerWidgetReceiver : PlaybackWidgetReceiver(PlaybackWidgetProvider.ARTWORK_PLAYER) {
     override val glanceAppWidget = ArtworkPlayerWidget()
 }
 

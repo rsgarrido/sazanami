@@ -4,9 +4,13 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="installation_media_access_permissions.xml" />
         <exclude domain="sharedpref" path="media_access_permissions.xml" />
+        <exclude domain="sharedpref" path="now_playing_widget_snapshot.xml" />
+        <exclude domain="file" path="datastore/GlanceAppWidgetManager.preferences_pb" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="installation_media_access_permissions.xml" />
         <exclude domain="sharedpref" path="media_access_permissions.xml" />
+        <exclude domain="sharedpref" path="now_playing_widget_snapshot.xml" />
+        <exclude domain="file" path="datastore/GlanceAppWidgetManager.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

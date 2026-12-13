@@ -15,18 +15,24 @@ internal object NowPlayingWidgetLiveState {
 }
 
 internal class NowPlayingWidgetSnapshotStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(
+    private val appContext = context.applicationContext
+    private val installation by lazy { WidgetInstallation.identity(appContext) }
+    private val preferences = appContext.getSharedPreferences(
         "now_playing_widget_snapshot",
         Context.MODE_PRIVATE
     )
 
     fun readCold(): NowPlayingWidgetSnapshot {
-        if (!preferences.contains(KEY_IDENTITY)) return NowPlayingWidgetSnapshot.EMPTY
+        val identity = installation ?: return NowPlayingWidgetSnapshot.EMPTY
+        if (preferences.getString(KEY_INSTALLATION, null) != identity) return NowPlayingWidgetSnapshot.EMPTY
+        val mediaIdentity = preferences.getString(KEY_IDENTITY, "").orEmpty()
+        if (mediaIdentity.isBlank()) return NowPlayingWidgetSnapshot.EMPTY
         return NowPlayingWidgetSnapshot(
-            mediaIdentity = preferences.getString(KEY_IDENTITY, "").orEmpty(),
+            mediaIdentity = mediaIdentity,
             title = preferences.getString(KEY_TITLE, "").orEmpty(),
             artist = preferences.getString(KEY_ARTIST, "").orEmpty(),
-            artworkUri = preferences.getString(KEY_ARTWORK_URI, null),
+            artworkUri = preferences.getString(KEY_ARTWORK_URI, null)
+                ?.takeIf { isWidgetHostArtworkUri(appContext.packageName, it) },
             // A process-death snapshot is presentation fallback only. Never claim active playback.
             isPlaying = false,
             canPrevious = preferences.getBoolean(KEY_CAN_PREVIOUS, false),
@@ -41,7 +47,9 @@ internal class NowPlayingWidgetSnapshotStore(context: Context) {
     }
 
     fun write(snapshot: NowPlayingWidgetSnapshot) {
+        val identity = installation ?: return
         preferences.edit()
+            .putString(KEY_INSTALLATION, identity)
             .putString(KEY_IDENTITY, snapshot.mediaIdentity)
             .putString(KEY_TITLE, snapshot.title)
             .putString(KEY_ARTIST, snapshot.artist)
@@ -60,6 +68,7 @@ internal class NowPlayingWidgetSnapshotStore(context: Context) {
     }
 
     private companion object {
+        const val KEY_INSTALLATION = "installation"
         const val KEY_IDENTITY = "media_identity"
         const val KEY_TITLE = "title"
         const val KEY_ARTIST = "artist"

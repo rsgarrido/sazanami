@@ -2,17 +2,37 @@ package io.github.rsgarrido.sazanami.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
+import androidx.glance.state.GlanceStateDefinition
+import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Glance sessions observe this per-instance revision. Presentation data remains application state
  * in [NowPlayingWidgetSnapshotStore]; the revision only invalidates the RemoteViews composition.
  */
 internal val NOW_PLAYING_PRESENTATION_REVISION = longPreferencesKey("presentation_revision")
+
+internal object WidgetPresentationState : GlanceStateDefinition<Preferences> {
+    override fun getLocation(context: Context, fileKey: String): File =
+        File(context.noBackupFilesDir, "widget_presentation/$fileKey.preferences_pb")
+
+    override suspend fun getDataStore(context: Context, fileKey: String): DataStore<Preferences> {
+        // Earlier releases stored this rebuildable revision in the default Glance directory.
+        withContext(Dispatchers.IO) {
+            File(context.filesDir, "datastore/$fileKey.preferences_pb").delete()
+        }
+        return PreferenceDataStoreFactory.create { getLocation(context, fileKey) }
+    }
+}
 
 /** Invalidates and renders one widget without waking unrelated widget instances. */
 internal suspend fun invalidateNowPlayingWidgetPresentation(
@@ -57,10 +77,12 @@ private suspend fun invalidateNowPlayingWidgetPresentation(
     glanceId: GlanceId,
     widget: PlaybackGlanceWidget
 ) {
-    updateAppWidgetState(context, glanceId) { preferences ->
-        preferences[NOW_PLAYING_PRESENTATION_REVISION] = nextWidgetPresentationRevision(
-            preferences[NOW_PLAYING_PRESENTATION_REVISION]
-        )
+    updateAppWidgetState(context, WidgetPresentationState, glanceId) { preferences ->
+        preferences.toMutablePreferences().apply {
+            this[NOW_PLAYING_PRESENTATION_REVISION] = nextWidgetPresentationRevision(
+                preferences[NOW_PLAYING_PRESENTATION_REVISION]
+            )
+        }
     }
     widget.update(context, glanceId)
 }

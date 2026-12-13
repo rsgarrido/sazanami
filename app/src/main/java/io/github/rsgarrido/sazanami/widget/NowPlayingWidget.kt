@@ -1,10 +1,13 @@
 package io.github.rsgarrido.sazanami.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -19,12 +22,10 @@ import androidx.glance.LocalContext
 import androidx.glance.currentState
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
-import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -40,11 +41,13 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.action.clickable
+import androidx.glance.state.GlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.preferences.AppPreferencesRepository
+import io.github.rsgarrido.sazanami.data.visual.WidgetArtworkCache
 import io.github.rsgarrido.sazanami.localization.appLanguageContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -121,7 +124,7 @@ internal fun widgetEmptyArtworkEdgeDp(layout: NowPlayingWidgetLayout): Int =
 abstract class PlaybackGlanceWidget internal constructor(
     private val provider: PlaybackWidgetProvider
 ) : GlanceAppWidget() {
-    final override val stateDefinition = PreferencesGlanceStateDefinition
+    final override val stateDefinition: GlanceStateDefinition<Preferences> = WidgetPresentationState
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetManager = GlanceAppWidgetManager(context)
@@ -136,13 +139,34 @@ abstract class PlaybackGlanceWidget internal constructor(
             val currentAppPreferences by appPreferences.state.collectAsState()
             val snapshot = NowPlayingWidgetLiveState.snapshot ?: store.readCold()
             val appearance = resolveWidgetAppearance(
-                mode = provider.compatibleAppearance(widgetPreferences.load(appWidgetId)),
+                mode = provider.compatibleAppearance(widgetPreferences.load(appWidgetId, provider)),
                 preferences = currentAppPreferences
             )
             // Resolve inside the revision-observing composition so existing Glance sessions also
             // obtain the latest official app locale. Snapshots remain raw media metadata.
             CompositionLocalProvider(LocalContext provides LocalContext.current.appLanguageContext()) {
-                Content(snapshot, appearance, showAlbum = provider.supportsAlbum && widgetPreferences.showAlbum(appWidgetId))
+                val artworkUri = widgetHostArtworkUri(context.packageName, snapshot.artworkUri)
+                val tier = provider.artworkTier
+                val presentation = if (tier != null && artworkUri != null) {
+                    // Re-key the state as well as its coroutine so a new item cannot briefly
+                    // render the completed image from the previous artwork URI.
+                    val prepared by key(artworkUri, tier) {
+                        produceState<String?>(null, snapshot.mediaIdentity) {
+                            val result = WidgetArtworkCache.prepare(context, artworkUri, tier)
+                            val current = NowPlayingWidgetLiveState.snapshot
+                            if (current == null || current.artworkUri == snapshot.artworkUri) {
+                                value = result?.toString()
+                            }
+                        }
+                    }
+                    snapshot.copy(artworkUri = prepared)
+                } else {
+                    snapshot
+                }
+                Content(
+                    presentation, appearance,
+                    showAlbum = provider.supportsAlbum && widgetPreferences.showAlbum(appWidgetId, provider)
+                )
             }
         }
     }
@@ -157,7 +181,9 @@ abstract class PlaybackGlanceWidget internal constructor(
     final override suspend fun onDelete(context: Context, glanceId: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
         withContext(Dispatchers.IO) {
-            NowPlayingWidgetPreferences(context).delete(appWidgetId)
+            if (AppWidgetManager.getInstance(context).getAppWidgetInfo(appWidgetId) == null) {
+                NowPlayingWidgetPreferences(context).delete(appWidgetId)
+            }
         }
     }
 }
@@ -177,7 +203,7 @@ class NowPlayingWidget : PlaybackGlanceWidget(PlaybackWidgetProvider.NOW_PLAYING
     }
 }
 
-class NowPlayingWidgetReceiver : GlanceAppWidgetReceiver() {
+class NowPlayingWidgetReceiver : PlaybackWidgetReceiver(PlaybackWidgetProvider.NOW_PLAYING) {
     override val glanceAppWidget: GlanceAppWidget = NowPlayingWidget()
 }
 

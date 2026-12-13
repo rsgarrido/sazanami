@@ -5,15 +5,23 @@ import android.content.Context
 import androidx.annotation.StringRes
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import io.github.rsgarrido.sazanami.R
+import io.github.rsgarrido.sazanami.data.visual.WidgetArtworkTier
 
 internal enum class PlaybackWidgetProvider(
     val receiver: Class<out GlanceAppWidgetReceiver>,
     @StringRes val label: Int,
-    val supportsAlbum: Boolean = false
+    val supportsAlbum: Boolean = false,
+    val artworkTier: WidgetArtworkTier? = null
 ) {
     NOW_PLAYING(NowPlayingWidgetReceiver::class.java, R.string.widget_name),
-    ARTWORK_PLAYER(ArtworkPlayerWidgetReceiver::class.java, R.string.widget_artwork_player_name),
-    EXPANDED_PLAYER(ExpandedPlayerWidgetReceiver::class.java, R.string.widget_expanded_player_name, supportsAlbum = true);
+    ARTWORK_PLAYER(
+        ArtworkPlayerWidgetReceiver::class.java, R.string.widget_artwork_player_name,
+        artworkTier = WidgetArtworkTier.ARTWORK
+    ),
+    EXPANDED_PLAYER(
+        ExpandedPlayerWidgetReceiver::class.java, R.string.widget_expanded_player_name,
+        supportsAlbum = true, artworkTier = WidgetArtworkTier.EXPANDED
+    );
 
     val appearanceModes: List<WidgetAppearanceMode> get() = WidgetAppearanceMode.entries
 

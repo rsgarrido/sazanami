@@ -85,6 +85,14 @@ class AndroidAutoArtworkCache(context: Context) {
         internal fun isProviderUri(packageName: String, uri: Uri): Boolean =
             providerCacheKey(packageName, uri) != null
 
+        /** Resolve the registered original without opening or decoding the Auto derivative. */
+        internal fun widgetSource(context: Context, uri: Uri): Pair<Uri, String>? {
+            val key = providerCacheKey(context.packageName, uri) ?: return null
+            val source = synchronized(CACHE_LOCK) { registeredSource(context, key) } ?: return null
+            val metadata = readSourceMetadata(context, source)
+            return source to "$key:${metadata.sizeBytes}:${metadata.lastModifiedMillis}"
+        }
+
         internal fun cacheKey(source: String): String {
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(source.toByteArray(Charsets.UTF_8))
@@ -158,7 +166,12 @@ class AndroidAutoArtworkCache(context: Context) {
             }
         }
 
-        private fun copySource(context: Context, source: Uri, destination: File) {
+        internal fun copySource(
+            context: Context,
+            source: Uri,
+            destination: File,
+            checkCancelled: () -> Unit = {}
+        ) {
             val input = context.contentResolver.openInputStream(source)
                 ?: throw IOException("Unable to open artwork source")
             input.use { stream ->
@@ -166,6 +179,7 @@ class AndroidAutoArtworkCache(context: Context) {
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                     var total = 0L
                     while (true) {
+                        checkCancelled()
                         val read = stream.read(buffer)
                         if (read < 0) break
                         total += read
@@ -178,7 +192,7 @@ class AndroidAutoArtworkCache(context: Context) {
             }
         }
 
-        private fun decodeBounded(source: File, maximumDimensionPx: Int): Bitmap {
+        internal fun decodeBounded(source: File, maximumDimensionPx: Int): Bitmap {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(source.absolutePath, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
@@ -208,7 +222,7 @@ class AndroidAutoArtworkCache(context: Context) {
             return scaled
         }
 
-        private fun writeWebp(bitmap: Bitmap, destination: File) {
+        internal fun writeWebp(bitmap: Bitmap, destination: File, quality: Int = WEBP_QUALITY) {
             val format = if (Build.VERSION.SDK_INT >= 30) {
                 Bitmap.CompressFormat.WEBP_LOSSY
             } else {
@@ -216,7 +230,7 @@ class AndroidAutoArtworkCache(context: Context) {
                 Bitmap.CompressFormat.WEBP
             }
             val written = destination.outputStream().buffered().use { output ->
-                bitmap.compress(format, WEBP_QUALITY, output)
+                bitmap.compress(format, quality, output)
             }
             if (!written) throw IOException("Unable to encode Android Auto artwork")
         }

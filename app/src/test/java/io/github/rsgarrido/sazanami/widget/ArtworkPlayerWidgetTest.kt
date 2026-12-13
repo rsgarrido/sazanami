@@ -54,6 +54,13 @@ class ArtworkPlayerWidgetTest {
     }
 
     @Test
+    fun onlyTheLargerWidgetFamiliesRequestLargerArtworkDerivatives() {
+        assertEquals(null, PlaybackWidgetProvider.NOW_PLAYING.artworkTier)
+        assertEquals(512, PlaybackWidgetProvider.EXPANDED_PLAYER.artworkTier?.maximumDimensionPx)
+        assertEquals(960, PlaybackWidgetProvider.ARTWORK_PLAYER.artworkTier?.maximumDimensionPx)
+    }
+
+    @Test
     fun fixedAppearanceTextFallsBackToAReadableForegroundInEachColorMode() {
         val foreground = WidgetColorToken.Fixed(Color.White, Color.Black)
         val background = WidgetColorToken.Fixed(Color.White, Color.Black)

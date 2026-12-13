@@ -3,4 +3,7 @@
     <!-- Permission outcomes apply only to the installation where Android reported them. -->
     <exclude domain="sharedpref" path="installation_media_access_permissions.xml" />
     <exclude domain="sharedpref" path="media_access_permissions.xml" />
+    <!-- Widget appearance preferences remain eligible. Playback and Glance registration are derived. -->
+    <exclude domain="sharedpref" path="now_playing_widget_snapshot.xml" />
+    <exclude domain="file" path="datastore/GlanceAppWidgetManager.preferences_pb" />
 </full-backup-content>

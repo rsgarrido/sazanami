@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
 import androidx.media3.session.MediaController
@@ -115,9 +116,16 @@ class ArtworkPlayerWidgetInstrumentedTest {
     @Test
     fun legacyColdSnapshotDefaultsNewFieldsAndUpdatedSnapshotRoundTripsPolicy() {
         withIsolatedPreferences { isolated ->
-            isolated.getSharedPreferences("now_playing_widget_snapshot", Context.MODE_PRIVATE)
-                .edit().putString("media_identity", "track|occurrence").putString("title", "Track").commit()
             val store = NowPlayingWidgetSnapshotStore(isolated)
+            val raw = isolated.getSharedPreferences("now_playing_widget_snapshot", Context.MODE_PRIVATE)
+            raw.edit().putString("media_identity", "track|occurrence").putString("title", "Track")
+                .putBoolean("can_play_pause", true).commit()
+            // Old backups contain no installation identity. Their display and actions are stale.
+            assertEquals(NowPlayingWidgetSnapshot.EMPTY, store.readCold())
+            store.write(NowPlayingWidgetSnapshot.EMPTY)
+            raw.edit().putString("media_identity", "track|occurrence").putString("title", "Track")
+                .remove("shuffle_enabled").remove("repeat_mode").remove("can_shuffle").remove("can_repeat")
+                .commit()
             val legacy = store.readCold()
             assertEquals("Track", legacy.title)
             assertEquals("", legacy.album)
@@ -132,6 +140,109 @@ class ArtworkPlayerWidgetInstrumentedTest {
             )
             store.write(playing)
             assertEquals(playing.asColdSnapshot(), NowPlayingWidgetSnapshotStore(isolated).readCold())
+            raw.edit().putString("installation", "another-installation").commit()
+            assertEquals(NowPlayingWidgetSnapshot.EMPTY, store.readCold())
+        }
+    }
+
+    @Test
+    fun restoreRemapsOverlappingIdsAcrossProvidersWithoutReplayingOverUserEdits() {
+        withIsolatedPreferences { isolated ->
+            val prefs = NowPlayingWidgetPreferences(isolated)
+            val compact = PlaybackWidgetProvider.NOW_PLAYING
+            val expanded = PlaybackWidgetProvider.EXPANDED_PLAYER
+            val artwork = PlaybackWidgetProvider.ARTWORK_PLAYER
+            val bound = mapOf(12 to compact, 13 to compact, 20 to expanded, 21 to artwork, 30 to artwork)
+            fun remap(provider: PlaybackWidgetProvider, from: IntArray, to: IntArray) =
+                prefs.remapRestoredWidgets(provider, from, to, { bound[it] == provider }, { it in bound })
+
+            assertTrue(prefs.save(11, WidgetAppearanceMode.SYSTEM_DYNAMIC)) // v1.4.0 has no owner key.
+            assertTrue(prefs.save(12, WidgetAppearanceMode.RETRO_RACK, provider = compact))
+            assertTrue(prefs.save(13, WidgetAppearanceMode.POCKET_CASSETTE, false, expanded))
+            assertTrue(prefs.save(30, WidgetAppearanceMode.CLASSIC_WHEEL, provider = artwork))
+            assertTrue(remap(compact, intArrayOf(11, 12), intArrayOf(12, 13)))
+            assertEquals(StoredWidgetConfiguration(null, null), prefs.storedConfiguration(11))
+            assertEquals(WidgetAppearanceMode.SYSTEM_DYNAMIC, prefs.load(12, compact))
+            assertEquals(WidgetAppearanceMode.RETRO_RACK, prefs.load(13, compact))
+
+            assertTrue(remap(expanded, intArrayOf(13), intArrayOf(20)))
+            assertEquals(WidgetAppearanceMode.POCKET_CASSETTE, prefs.load(20, expanded))
+            assertFalse(prefs.showAlbum(20, expanded))
+            assertEquals(WidgetAppearanceMode.RETRO_RACK, prefs.load(13, compact))
+            assertEquals(WidgetAppearanceMode.CLASSIC_WHEEL, prefs.load(30, artwork))
+
+            assertTrue(prefs.save(20, WidgetAppearanceMode.POCKET_DISC, true, expanded))
+            assertTrue(remap(expanded, intArrayOf(13), intArrayOf(20)))
+            assertEquals(WidgetAppearanceMode.POCKET_DISC, prefs.load(20, expanded))
+            assertTrue(prefs.showAlbum(20, expanded))
+            assertFalse(remap(expanded, intArrayOf(13), intArrayOf(21)))
+            assertFalse(remap(compact, intArrayOf(11, 11), intArrayOf(12, 13)))
+            assertEquals(WidgetAppearanceMode.RETRO_RACK, prefs.load(13, compact))
+        }
+    }
+
+    @Test
+    fun missingInvalidAndMismatchedRestoreSourcesUseOnlyCompatiblePreferences() {
+        withIsolatedPreferences { isolated ->
+            val provider = PlaybackWidgetProvider.EXPANDED_PLAYER
+            val other = PlaybackWidgetProvider.ARTWORK_PLAYER
+            val prefs = NowPlayingWidgetPreferences(isolated)
+            isolated.getSharedPreferences("now_playing_widget_preferences", Context.MODE_PRIVATE)
+                .edit().putString("appearance_mode_42", "unknown-theme").putBoolean("show_album_42", false)
+                .commit()
+            assertTrue(prefs.save(43, WidgetAppearanceMode.POCKET_FLIP, provider = other))
+            assertTrue(prefs.remapRestoredWidgets(
+                provider, intArrayOf(41, 42, 43), intArrayOf(51, 52, 53),
+                ownsRestoredId = { it in 51..53 }, isBound = { false }
+            ))
+            for (id in 51..53) assertEquals(WidgetAppearanceMode.FOLLOW_PLAYER_THEME, prefs.load(id, provider))
+            assertTrue(prefs.showAlbum(51, provider))
+            assertFalse(prefs.showAlbum(52, provider))
+            assertTrue(prefs.showAlbum(53, provider))
+            assertEquals(StoredWidgetConfiguration(null, null), prefs.storedConfiguration(42))
+            assertEquals(WidgetAppearanceMode.POCKET_FLIP, prefs.load(43, other))
+        }
+    }
+
+    @Test
+    fun failedRestoreCommitRollsBackAndThePlatformMappingCanBeRetried() {
+        withIsolatedPreferences { isolated ->
+            val original = NowPlayingWidgetPreferences(isolated)
+            val provider = PlaybackWidgetProvider.EXPANDED_PLAYER
+            assertTrue(original.save(42, WidgetAppearanceMode.POCKET_DISC, false, provider))
+            val prefs = isolated.getSharedPreferences("now_playing_widget_preferences", Context.MODE_PRIVATE)
+            var failNextCommit = true
+            val failingPrefs = object : SharedPreferences by prefs {
+                override fun edit(): SharedPreferences.Editor {
+                    val editor = prefs.edit()
+                    return object : SharedPreferences.Editor by editor {
+                        override fun commit(): Boolean {
+                            val committed = editor.commit()
+                            if (!failNextCommit) return committed
+                            failNextCommit = false
+                            return false
+                        }
+                    }
+                }
+            }
+            val failureContext = object : ContextWrapper(isolated) {
+                override fun getApplicationContext(): Context = this
+                override fun getSharedPreferences(name: String, mode: Int) = failingPrefs
+            }
+            val receiverPreferences = NowPlayingWidgetPreferences(failureContext)
+            fun restore() = receiverPreferences.remapRestoredWidgets(
+                provider, intArrayOf(42), intArrayOf(52),
+                ownsRestoredId = { it == 52 }, isBound = { it == 52 }
+            )
+
+            assertFalse(restore())
+            assertEquals(WidgetAppearanceMode.POCKET_DISC, original.load(42, provider))
+            assertFalse(original.showAlbum(42, provider))
+            assertEquals(StoredWidgetConfiguration(null, null), original.storedConfiguration(52))
+            assertTrue(restore())
+            assertEquals(WidgetAppearanceMode.POCKET_DISC, original.load(52, provider))
+            assertFalse(original.showAlbum(52, provider))
+            assertEquals(StoredWidgetConfiguration(null, null), original.storedConfiguration(42))
         }
     }
 

@@ -167,9 +167,9 @@ class NowPlayingWidgetConfigurationActivity : ComponentActivity() {
                 var saveFailed by remember { mutableStateOf(false) }
                 BackHandler(enabled = isSaving) {}
                 WidgetConfigurationScreen(
-                    initialMode = provider.compatibleAppearance(preferences.load(appWidgetId)),
+                    initialMode = provider.compatibleAppearance(preferences.load(appWidgetId, provider)),
                     provider = provider,
-                    initialShowAlbum = !provider.supportsAlbum || preferences.showAlbum(appWidgetId),
+                    initialShowAlbum = !provider.supportsAlbum || preferences.showAlbum(appWidgetId, provider),
                     isSaving = isSaving,
                     saveFailed = saveFailed,
                     onCancel = ::finish,
@@ -185,7 +185,7 @@ class NowPlayingWidgetConfigurationActivity : ComponentActivity() {
                                     persist = { targetId, targetMode ->
                                         withContext(Dispatchers.IO) {
                                             previous = preferences.storedConfiguration(targetId)
-                                            preferences.save(targetId, targetMode, showAlbum)
+                                            preferences.save(targetId, targetMode, showAlbum, provider)
                                         }
                                     },
                                     refresh = { targetId ->
