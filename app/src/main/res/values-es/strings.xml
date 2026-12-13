@@ -309,6 +309,17 @@
     <string name="widget_pause">Pausar</string>
     <string name="widget_next">Siguiente</string>
     <string name="widget_artwork">Portada del álbum</string>
+    <string name="widget_artwork_player_name">Reproductor con portada</string>
+    <string name="widget_artwork_player_description">Portada grande del álbum con cinco controles de reproducción.</string>
+    <string name="widget_artwork_follow_description">Usa el tema del reproductor si es compatible. Los demás temas usan el predeterminado de Sazanami.</string>
+    <string name="widget_open_player_artwork">Portada del álbum. Abrir la pantalla de reproducción.</string>
+    <string name="widget_shuffle_on_action">Reproducción aleatoria activada. Desactivar reproducción aleatoria.</string>
+    <string name="widget_shuffle_off_action">Reproducción aleatoria desactivada. Activar reproducción aleatoria.</string>
+    <string name="widget_shuffle_unavailable">Reproducción aleatoria no disponible</string>
+    <string name="widget_repeat_off_action">Repetición desactivada. Repetir todas las pistas.</string>
+    <string name="widget_repeat_all_action">Repetición de todas las pistas activada. Repetir una pista.</string>
+    <string name="widget_repeat_one_action">Repetición de una pista activada. Desactivar repetición.</string>
+    <string name="widget_repeat_unavailable">Repetición no disponible</string>
     <string name="widget_configure_title">Apariencia de En reproducción</string>
     <string name="widget_configure_description">Elige la apariencia de este widget. Cada widget de Sazanami puede usar una apariencia distinta.</string>
     <string name="widget_appearance_follow">Seguir el tema del reproductor</string>

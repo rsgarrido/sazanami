@@ -96,7 +96,8 @@ class NowPlayingWidgetPublisher(
     context: Context,
     private val player: Player,
     private val scope: CoroutineScope,
-    restorationComplete: Boolean
+    restorationComplete: Boolean,
+    private val canApplyPolicy: (Int) -> Boolean
 ) : Player.Listener {
     private val appContext = context.applicationContext
     private val store = NowPlayingWidgetSnapshotStore(appContext)
@@ -171,7 +172,7 @@ class NowPlayingWidgetPublisher(
 
     private suspend fun publishCurrent() {
         if (!attached) return
-        val raw = player.toNowPlayingWidgetSnapshot()
+        val raw = player.toNowPlayingWidgetSnapshot(canApplyPolicy)
         if (
             widgetEmptyStateDisposition(raw, restorationComplete) ==
             WidgetEmptyStateDisposition.RETAIN_LAST_PRESENTATION

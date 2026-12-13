@@ -56,12 +56,12 @@ object PlaybackLibraryBridge {
         return true
     }
 
-    fun setRepeatAllEnabled(enabled: Boolean): Boolean {
-        val controller = playbackController ?: return false
-        controller.setRepeatModeFromExternalController(
-            if (enabled) RepeatMode.ALL else RepeatMode.OFF
-        )
-        return true
+    fun adoptServiceSongShuffleMode(mode: PlaybackShuffleMode) {
+        playbackController?.adoptServiceSongShuffleMode(mode)
+    }
+
+    fun adoptServiceRepeatMode(mode: RepeatMode) {
+        playbackController?.adoptServiceRepeatMode(mode)
     }
 
     fun currentShuffleEnabled(): Boolean? =

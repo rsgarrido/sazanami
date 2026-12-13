@@ -160,6 +160,25 @@ class NowPlayingWidgetConfigurationTest {
     }
 
     @Test
+    fun failedRefreshRollsBackTheSavedAppearance() = runBlocking {
+        var saved = WidgetAppearanceMode.POCKET_DISC
+
+        val success = saveAndRefreshWidgetAppearance(
+            appWidgetId = 42,
+            mode = WidgetAppearanceMode.SYSTEM_DYNAMIC,
+            persist = { _, mode ->
+                saved = mode
+                true
+            },
+            refresh = { error("launcher refresh failed") },
+            rollback = { saved = WidgetAppearanceMode.POCKET_DISC }
+        )
+
+        assertFalse(success)
+        assertEquals(WidgetAppearanceMode.POCKET_DISC, saved)
+    }
+
+    @Test
     fun presentationRevisionAlwaysChangesIncludingAtOverflow() {
         assertEquals(1L, nextWidgetPresentationRevision(null))
         assertEquals(10L, nextWidgetPresentationRevision(9L))

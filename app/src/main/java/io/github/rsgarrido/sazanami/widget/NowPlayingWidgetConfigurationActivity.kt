@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.widget
 
 import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Intent
 import android.content.Context
 import android.content.res.Configuration
@@ -11,6 +10,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import io.github.rsgarrido.sazanami.localization.AppLocalePresentationRefresh
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -136,10 +136,11 @@ class NowPlayingWidgetConfigurationActivity : ComponentActivity() {
             return
         }
         val appWidgetId = glanceManager.getAppWidgetId(glanceId)
-        val provider = AppWidgetManager.getInstance(this)
-            .getAppWidgetInfo(appWidgetId)
-            ?.provider
-        if (provider != ComponentName(this, NowPlayingWidgetReceiver::class.java)) {
+        val provider = PlaybackWidgetProvider.forComponent(
+            this,
+            AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)?.provider
+        )
+        if (provider == null) {
             finish()
             return
         }
@@ -161,8 +162,10 @@ class NowPlayingWidgetConfigurationActivity : ComponentActivity() {
             SazanamiTheme(darkTheme = shellIsDark) {
                 var isSaving by remember { mutableStateOf(false) }
                 var saveFailed by remember { mutableStateOf(false) }
+                BackHandler(enabled = isSaving) {}
                 WidgetConfigurationScreen(
-                    initialMode = preferences.load(appWidgetId),
+                    initialMode = provider.compatibleAppearance(preferences.load(appWidgetId)),
+                    provider = provider,
                     isSaving = isSaving,
                     saveFailed = saveFailed,
                     onCancel = ::finish,
@@ -171,11 +174,13 @@ class NowPlayingWidgetConfigurationActivity : ComponentActivity() {
                             isSaving = true
                             saveFailed = false
                             lifecycleScope.launch {
+                                var previous: String? = null
                                 val updated = saveAndRefreshWidgetAppearance(
                                     appWidgetId = appWidgetId,
                                     mode = mode,
                                     persist = { targetId, targetMode ->
                                         withContext(Dispatchers.IO) {
+                                            previous = preferences.storedValue(targetId)
                                             preferences.save(targetId, targetMode)
                                         }
                                     },
@@ -183,8 +188,14 @@ class NowPlayingWidgetConfigurationActivity : ComponentActivity() {
                                         check(targetId == appWidgetId)
                                         invalidateNowPlayingWidgetPresentation(
                                             this@NowPlayingWidgetConfigurationActivity,
-                                            glanceId
+                                            glanceId,
+                                            provider
                                         )
+                                    },
+                                    rollback = {
+                                        withContext(Dispatchers.IO) {
+                                            preferences.restoreAppearance(appWidgetId, previous, mode)
+                                        }
                                     }
                                 )
                                 if (updated) {
@@ -217,6 +228,7 @@ internal fun widgetConfigurationResultIntent(appWidgetId: Int): Intent =
 @Composable
 private fun WidgetConfigurationScreen(
     initialMode: WidgetAppearanceMode,
+    provider: PlaybackWidgetProvider,
     isSaving: Boolean,
     saveFailed: Boolean,
     onCancel: () -> Unit,
@@ -245,9 +257,10 @@ private fun WidgetConfigurationScreen(
             )
             Spacer(Modifier.height(20.dp))
 
-            WidgetAppearanceMode.entries.forEach { mode ->
+            provider.appearanceModes.forEach { mode ->
                 WidgetAppearanceOption(
                     mode = mode,
+                    provider = provider,
                     selected = mode == selectedMode,
                     enabled = !isSaving,
                     onSelect = { selectedMode = mode }
@@ -287,6 +300,7 @@ private fun WidgetConfigurationScreen(
 @Composable
 private fun WidgetAppearanceOption(
     mode: WidgetAppearanceMode,
+    provider: PlaybackWidgetProvider,
     selected: Boolean,
     enabled: Boolean,
     onSelect: () -> Unit
@@ -302,7 +316,11 @@ private fun WidgetAppearanceOption(
         WidgetAppearanceMode.POCKET_DISC -> R.string.widget_appearance_pocket_disc
     }
     val description = when (mode) {
-        WidgetAppearanceMode.FOLLOW_PLAYER_THEME -> R.string.widget_appearance_follow_description
+        WidgetAppearanceMode.FOLLOW_PLAYER_THEME -> if (provider == PlaybackWidgetProvider.ARTWORK_PLAYER) {
+            R.string.widget_artwork_follow_description
+        } else {
+            R.string.widget_appearance_follow_description
+        }
         WidgetAppearanceMode.SAZANAMI_DEFAULT -> R.string.widget_appearance_default_description
         WidgetAppearanceMode.SYSTEM_DYNAMIC -> R.string.widget_appearance_system_dynamic_description
         WidgetAppearanceMode.RETRO_RACK -> R.string.widget_appearance_retro_rack_description

@@ -23,6 +23,30 @@ internal class DirectQueueIntegrationTest : DirectQueueTestFixture() {
         assertEquals(0,f.route.currentMediaItemIndex)
     }
 
+    @Test fun widgetPolicyChangesUseLiveDirectQueueAndKeepItsPausedOccurrence()=check(playing=false) { f ->
+        val before = checkNotNull(f.coordinator.captureActiveQueueSnapshot())
+        assertTrue(f.coordinator.changeDirectShuffle { !it })
+        assertTrue(f.coordinator.changeDirectShuffle { !it })
+        for (repeat in listOf(RepeatMode.ALL, RepeatMode.ONE, RepeatMode.OFF)) {
+            assertTrue(f.coordinator.changeDirectRepeat {
+                RepeatMode.fromMedia3(f.route.queuePlayer.repeatMode).next().toMedia3()
+            })
+            assertEquals(repeat.toMedia3(), f.route.queuePlayer.repeatMode)
+        }
+        assertFalse(f.coordinator.changeDirectShuffle { null })
+        assertFalse(f.coordinator.changeDirectRepeat { null })
+
+        val after = checkNotNull(f.coordinator.captureActiveQueueSnapshot())
+        assertEquals(f.originalId, f.repository.getActiveQueueId())
+        assertEquals(before.currentEntryId, after.currentEntryId)
+        assertEquals(before.currentPositionMs, after.currentPositionMs)
+        assertEquals(before.shouldPlay, after.shouldPlay)
+        assertEquals(before.entries.map { it.entryId }.toSet(), after.entries.map { it.entryId }.toSet())
+        assertEquals(before.baseEntryIds, after.baseEntryIds)
+        assertEquals(before.shuffleEnabled, after.shuffleEnabled)
+        assertEquals(0, f.engine.runs.size)
+    }
+
     @Test fun currentIdleOccurrenceIsANoOpWithoutClaimingNativeReadiness()=check { f ->
         val result=f.route.selectDirectQueueOccurrence(0).await()
         assertEquals(DirectSourceTransitionStatus.UNCHANGED,result.status);assertNull(result.nativeGeneration)

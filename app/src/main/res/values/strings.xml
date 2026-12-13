@@ -347,6 +347,17 @@
     <string name="widget_pause">Pause</string>
     <string name="widget_next">Next</string>
     <string name="widget_artwork">Album artwork</string>
+    <string name="widget_artwork_player_name">Artwork Player</string>
+    <string name="widget_artwork_player_description">Large album artwork with five playback controls.</string>
+    <string name="widget_artwork_follow_description">Use the selected player theme when supported. Other themes use Sazanami Default.</string>
+    <string name="widget_open_player_artwork">Album artwork. Open Now Playing.</string>
+    <string name="widget_shuffle_on_action">Shuffle is on. Turn off shuffle.</string>
+    <string name="widget_shuffle_off_action">Shuffle is off. Turn on shuffle.</string>
+    <string name="widget_shuffle_unavailable">Shuffle unavailable</string>
+    <string name="widget_repeat_off_action">Repeat is off. Repeat all tracks.</string>
+    <string name="widget_repeat_all_action">Repeat all tracks is on. Repeat one track.</string>
+    <string name="widget_repeat_one_action">Repeat one track is on. Turn off repeat.</string>
+    <string name="widget_repeat_unavailable">Repeat unavailable</string>
     <string name="widget_configure_title">Now Playing appearance</string>
     <string name="widget_configure_description">Choose how this widget looks. Each Sazanami widget can use a different appearance.</string>
     <string name="widget_appearance_follow">Follow Player Theme</string>

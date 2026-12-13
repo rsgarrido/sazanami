@@ -70,6 +70,8 @@ import io.github.rsgarrido.sazanami.player.spectrum.SpectrumAnalyzerRuntime
 import io.github.rsgarrido.sazanami.player.spectrum.SpectrumAnalyzerRuntimeBridge
 import io.github.rsgarrido.sazanami.player.usb.UsbAudioController
 import io.github.rsgarrido.sazanami.widget.NowPlayingWidgetPublisher
+import io.github.rsgarrido.sazanami.widget.WIDGET_POLICY_CONTROLLER_HINT
+import io.github.rsgarrido.sazanami.widget.WidgetPolicyCommand
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -89,6 +91,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 @OptIn(UnstableApi::class)
@@ -112,6 +116,7 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var directListeningBinding: DirectPlaybackListeningBinding
     private lateinit var playbackQueueCoordinator: PlaybackQueueCoordinator
     private var nowPlayingWidgetPublisher: NowPlayingWidgetPublisher? = null
+    private val playbackPolicyMutex = Mutex()
     private var playbackQueueRestorationComplete = false
     private var playbackQueueRestorationJob: Job? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -404,6 +409,11 @@ class PlaybackService : MediaLibraryService() {
             val commands = result.availableSessionCommands.buildUpon()
                 .add(AUTO_TOGGLE_SHUFFLE_COMMAND)
                 .add(AUTO_TOGGLE_REPEAT_ALL_COMMAND)
+                .apply {
+                    if (isWidgetPolicyController(controller)) {
+                        WidgetPolicyCommand.entries.forEach { add(it.sessionCommand) }
+                    }
+                }
                 .build()
             val isMediaNotificationController = session.isMediaNotificationController(controller)
             val isAutoCompanionController = session.isAutoCompanionController(controller)
@@ -421,6 +431,11 @@ class PlaybackService : MediaLibraryService() {
                 if(IntegratedDirectPlaybackBridge.directSelected) commands.buildUpon().remove(AUTO_TOGGLE_SHUFFLE_COMMAND).remove(AUTO_TOGGLE_REPEAT_ALL_COMMAND).build() else commands,
                 if(IntegratedDirectPlaybackBridge.directSelected) directControllerCommands(controller,playerCommands) else playerCommands
             )
+        }
+
+        override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+            normalControllerCommands.remove(controller)
+            super.onDisconnected(session, controller)
         }
 
         @Suppress("DEPRECATION")
@@ -550,15 +565,27 @@ class PlaybackService : MediaLibraryService() {
             customCommand: SessionCommand,
             args: Bundle
         ): ListenableFuture<SessionResult> {
+            val widgetCommand = WidgetPolicyCommand.entries.firstOrNull { it.action == customCommand.customAction }
+            if (widgetCommand != null) {
+                if (!isWidgetPolicyController(controller)) {
+                    return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+                }
+                return serviceFuture {
+                    val applied = playbackPolicyMutex.withLock { applyWidgetPolicyCommand(widgetCommand) }
+                    SessionResult(if (applied) SessionResult.RESULT_SUCCESS else SessionError.ERROR_NOT_SUPPORTED)
+                }
+            }
             if (IntegratedDirectPlaybackBridge.directSelected) return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             return when (customCommand.customAction) {
-                AUTO_TOGGLE_SHUFFLE_ACTION -> serviceFuture {
-                    toggleAndroidAutoShuffle()
-                    SessionResult(SessionResult.RESULT_SUCCESS)
-                }
-                AUTO_TOGGLE_REPEAT_ALL_ACTION -> serviceFuture {
-                    toggleAndroidAutoRepeatAll()
-                    SessionResult(SessionResult.RESULT_SUCCESS)
+                AUTO_TOGGLE_SHUFFLE_ACTION, AUTO_TOGGLE_REPEAT_ALL_ACTION -> serviceFuture {
+                    playbackPolicyMutex.withLock {
+                        if (sessionPlayer.isDirectSelected || sessionPlayer.directState.switching != null) {
+                            return@withLock SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+                        }
+                        if (customCommand.customAction == AUTO_TOGGLE_SHUFFLE_ACTION) toggleSessionShuffle()
+                        else toggleAndroidAutoRepeatAll()
+                        SessionResult(SessionResult.RESULT_SUCCESS)
+                    }
                 }
                 else -> super.onCustomCommand(session, controller, customCommand, args)
             }
@@ -657,7 +684,12 @@ class PlaybackService : MediaLibraryService() {
             },
             onExternalShuffleModeRequested = { enabled ->
                 serviceFuture {
-                    setExternalSongShuffleEnabled(enabled)
+                    playbackPolicyMutex.withLock {
+                        if (!sessionPlayer.isDirectSelected && sessionPlayer.directState.switching == null) {
+                            setExternalSongShuffleEnabled(enabled)
+                        }
+                        Unit
+                    }
                 }
             }
         )
@@ -832,22 +864,29 @@ class PlaybackService : MediaLibraryService() {
             )
             .build()
         serviceScope.launch {
-            var wasDirect=false
-            IntegratedDirectPlaybackBridge.state.collect { direct ->
-                if(direct.enabled!=wasDirect) {
-                    updateDirectControllerCommands(direct.enabled)
-                    // Preferences change with the backend, not on every completed-frame update.
-                    if(direct.enabled) mediaSession?.setMediaButtonPreferences(emptyList())
-                    else if(wasDirect) updateAndroidAutoMediaButtonPreferences(PlaybackLibraryBridge.currentShuffleEnabled() ?: playerStateStorage.getShuffleMode().isEnabled,PlaybackLibraryBridge.currentRepeatMode() ?: playerStateStorage.getRepeatMode())
+            var wasDirect = false
+            IntegratedDirectPlaybackBridge.state
+                .map { it.enabled to it.switching }
+                .distinctUntilChanged()
+                .collect { (enabled, _) ->
+                    if (enabled != wasDirect) {
+                        updateDirectControllerCommands(enabled)
+                        if (enabled) mediaSession?.setMediaButtonPreferences(emptyList())
+                        else updateAndroidAutoMediaButtonPreferences(
+                            PlaybackLibraryBridge.currentShuffleEnabled() ?: playerStateStorage.getShuffleMode().isEnabled,
+                            PlaybackLibraryBridge.currentRepeatMode() ?: playerStateStorage.getRepeatMode()
+                        )
+                    }
+                    wasDirect = enabled
+                    nowPlayingWidgetPublisher?.requestUpdate()
                 }
-                wasDirect=direct.enabled
-            }
         }
         nowPlayingWidgetPublisher = NowPlayingWidgetPublisher(
             context = this,
             player = sessionPlayer,
             scope = serviceScope,
-            restorationComplete = playbackQueueRestorationComplete
+            restorationComplete = playbackQueueRestorationComplete,
+            canApplyPolicy = ::canApplyWidgetPolicy
         ).also(NowPlayingWidgetPublisher::attach)
         AndroidAutoDiagnostics.log("session elapsedMs=${SystemClock.elapsedRealtime() - sessionStarted}")
         sessionPlayer.addListener(AndroidAutoPlayerDiagnostics(sessionPlayer))
@@ -1647,46 +1686,111 @@ class PlaybackService : MediaLibraryService() {
         return AndroidAutoPlaybackMatch(contextSongs, selectedIndex)
     }
 
-    private suspend fun toggleAndroidAutoShuffle() {
-        val currentlyEnabled = PlaybackLibraryBridge.currentShuffleEnabled()
-            ?: playerStateStorage.getShuffleMode().isEnabled
-        setExternalSongShuffleEnabled(!currentlyEnabled)
+    private fun isWidgetPolicyController(controller: MediaSession.ControllerInfo): Boolean =
+        controller.uid == applicationInfo.uid && controller.packageName == packageName &&
+            controller.connectionHints.getBoolean(WIDGET_POLICY_CONTROLLER_HINT)
+
+    private fun canApplyWidgetPolicy(command: Int): Boolean {
+        val item = sessionPlayer.currentMediaItem ?: return false
+        val shuffle = command == Player.COMMAND_SET_SHUFFLE_MODE
+        return playbackQueueCoordinator.acceptsWidgetPlaybackPolicy(shuffle) &&
+            sessionPlayer.directState.switching == null &&
+            (!shuffle || item.listeningEvidence() != null) &&
+            (!sessionPlayer.isDirectSelected || sessionPlayer.canReplaceDirectTimeline()) &&
+            sessionPlayer.isCommandAvailable(command)
     }
 
-    private suspend fun setExternalSongShuffleEnabled(enabled: Boolean) {
-        val currentlyEnabled = PlaybackLibraryBridge.currentShuffleEnabled()
-            ?: playerStateStorage.getShuffleMode().isEnabled
-        if (currentlyEnabled == enabled) {
+    private suspend fun applyWidgetPolicyCommand(command: WidgetPolicyCommand): Boolean {
+        if (!canApplyWidgetPolicy(command.playerCommand)) return false
+        if (sessionPlayer.isDirectSelected) {
+            return when (command) {
+                WidgetPolicyCommand.TOGGLE_SHUFFLE -> playbackQueueCoordinator.changeDirectShuffle { enabled ->
+                    if (canApplyWidgetPolicy(command.playerCommand)) !enabled else null
+                }
+                WidgetPolicyCommand.CYCLE_REPEAT -> playbackQueueCoordinator.changeDirectRepeat {
+                    if (canApplyWidgetPolicy(command.playerCommand)) {
+                        RepeatMode.fromMedia3(sessionPlayer.repeatMode).next().toMedia3()
+                    } else {
+                        null
+                    }
+                }
+            }
+        }
+
+        return when (command) {
+            WidgetPolicyCommand.TOGGLE_SHUFFLE ->
+                setExternalSongShuffleEnabled(!sessionPlayer.shuffleModeEnabled, preserveQueue = true)
+            WidgetPolicyCommand.CYCLE_REPEAT -> {
+                setExternalRepeatMode(RepeatMode.fromMedia3(sessionPlayer.repeatMode).next())
+                true
+            }
+        }
+    }
+
+    private suspend fun toggleSessionShuffle() {
+        setExternalSongShuffleEnabled(!sessionPlayer.shuffleModeEnabled)
+    }
+
+    private suspend fun setExternalSongShuffleEnabled(
+        enabled: Boolean,
+        preserveQueue: Boolean = false
+    ): Boolean {
+        if (sessionPlayer.shuffleModeEnabled == enabled) {
             publishExternalShuffleState(enabled)
-            return
+            return true
+        }
+        if (preserveQueue) {
+            // The app's legacy fallback can rebuild upcoming items. A widget only reorders
+            // occurrences already in the active service queue.
+            if (!applyServiceOnlySongShuffle(enabled, preserveQueue = true)) return false
+            publishExternalShuffleState(enabled)
+            return true
         }
         val usedController = routeExternalSongShuffleRequest(
             enabled = enabled,
             controllerSetter = PlaybackLibraryBridge::setSongShuffleEnabled,
-            serviceOnlySetter = ::applyServiceOnlySongShuffle
+            serviceOnlySetter = { applyServiceOnlySongShuffle(it) }
         )
         if (usedController) {
             playbackQueueCoordinator.persistActiveQueueSnapshot()
         }
         publishExternalShuffleState(enabled)
+        return true
     }
 
-    private suspend fun applyServiceOnlySongShuffle(enabled: Boolean) {
+    private suspend fun applyServiceOnlySongShuffle(
+        enabled: Boolean,
+        preserveQueue: Boolean = false
+    ): Boolean {
+        val activeQueueId = playbackQueueCoordinator.getActiveQueueId()
         val snapshot = playbackQueueCoordinator.captureActiveQueueSnapshot()
         val mode = if (enabled) PlaybackShuffleMode.SONGS else PlaybackShuffleMode.OFF
         if (snapshot == null) {
+            if (preserveQueue) return false
             playerStateStorage.saveServiceShuffleMode(mode)
-            return
+            return true
         }
 
         val currentEntryId = checkNotNull(snapshot.currentEntryId) {
             "Cannot change shuffle without a current queue occurrence"
         }
-        val catalog = androidAutoCatalogSnapshot.takeIf { it.songs.isNotEmpty() }
-            ?: loadAndroidAutoCatalog()
-        val songsById = catalog.songs.associateBy(Song::id)
-        val queuedReferenceKeys = playerStateStorage.getQueueSongIds().mapNotNull { songId ->
-            songsById[songId]?.membershipKey()
+        val queuedSongIds = playerStateStorage.getQueueSongIds()
+        val queuedReferenceKeys = if (queuedSongIds.isEmpty()) {
+            emptyList()
+        } else {
+            val catalog = androidAutoCatalogSnapshot.takeIf { it.songs.isNotEmpty() }
+                ?: loadAndroidAutoCatalog()
+            val songsById = catalog.songs.associateBy(Song::id)
+            queuedSongIds.mapNotNull { songsById[it]?.membershipKey() }
+        }
+        if (preserveQueue && queuedReferenceKeys.size != queuedSongIds.size) return false
+        // Catalog I/O can suspend while another input changes the queue or output.
+        if (!canApplyWidgetPolicy(Player.COMMAND_SET_SHUFFLE_MODE) || sessionPlayer.isDirectSelected ||
+            playbackQueueCoordinator.getActiveQueueId() != activeQueueId ||
+            sessionPlayer.currentMediaItem?.listeningEvidence()?.itemInstanceId != currentEntryId
+        ) {
+            if (preserveQueue) return false
+            error("Cannot apply shuffle to a changed or unavailable playback queue")
         }
         val queuedEntryIds = matchQueuedEntryIdsForShuffle(
             timelineEntryReferences = snapshot.entries.map { item ->
@@ -1695,6 +1799,7 @@ class PlaybackService : MediaLibraryService() {
             currentEntryId = currentEntryId,
             queuedReferenceKeys = queuedReferenceKeys
         )
+        if (preserveQueue && queuedEntryIds.size != queuedReferenceKeys.size) return false
         val targetEntryIds = checkNotNull(
             buildSongShufflePlaybackOrder(
                 baseEntryIds = snapshot.baseEntryIds,
@@ -1711,10 +1816,13 @@ class PlaybackService : MediaLibraryService() {
         if (!applyServiceOnlyPlaybackOrder(targetEntryIds, currentEntryId)) {
             playerStateStorage.saveServiceShuffleMode(previousMode)
             sessionPlayer.setLogicalShuffleModeEnabled(previousMode.isEnabled)
+            if (preserveQueue) return false
             error("External shuffle did not produce the requested stable timeline order")
         }
 
+        if (preserveQueue) PlaybackLibraryBridge.adoptServiceSongShuffleMode(mode)
         playbackQueueCoordinator.persistActiveQueueSnapshot()
+        return true
     }
 
     private fun applyServiceOnlyPlaybackOrder(
@@ -1772,17 +1880,18 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun toggleAndroidAutoRepeatAll() {
-        val current = PlaybackLibraryBridge.currentRepeatMode()
-            ?: playerStateStorage.getRepeatMode()
-        val enable = current != RepeatMode.ALL
-        if (!PlaybackLibraryBridge.setRepeatAllEnabled(enable)) {
-            player.repeatMode = if (enable) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
-            saveServicePlaybackState()
-        }
+        val current = RepeatMode.fromMedia3(sessionPlayer.repeatMode)
+        setExternalRepeatMode(if (current == RepeatMode.ALL) RepeatMode.OFF else RepeatMode.ALL)
+    }
+
+    private fun setExternalRepeatMode(mode: RepeatMode) {
+        // The authoritative player's repeat listener persists the accepted policy.
+        sessionPlayer.repeatMode = mode.toMedia3()
+        PlaybackLibraryBridge.adoptServiceRepeatMode(mode)
         updateAndroidAutoMediaButtonPreferences(
             shuffleEnabled = PlaybackLibraryBridge.currentShuffleEnabled()
                 ?: playerStateStorage.getShuffleMode().isEnabled,
-            repeatMode = if (enable) RepeatMode.ALL else RepeatMode.OFF
+            repeatMode = mode
         )
     }
 

@@ -1,10 +1,17 @@
 package io.github.rsgarrido.sazanami.widget
 
 import android.content.Context
+import io.github.rsgarrido.sazanami.player.RepeatMode
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 internal object NowPlayingWidgetLiveState {
-    @Volatile
-    var snapshot: NowPlayingWidgetSnapshot? = null
+    private val state = MutableStateFlow<NowPlayingWidgetSnapshot?>(null)
+    val updates = state.asStateFlow()
+
+    var snapshot: NowPlayingWidgetSnapshot?
+        get() = state.value
+        set(value) { state.value = value }
 }
 
 internal class NowPlayingWidgetSnapshotStore(context: Context) {
@@ -24,7 +31,11 @@ internal class NowPlayingWidgetSnapshotStore(context: Context) {
             isPlaying = false,
             canPrevious = preferences.getBoolean(KEY_CAN_PREVIOUS, false),
             canPlayPause = preferences.getBoolean(KEY_CAN_PLAY_PAUSE, false),
-            canNext = preferences.getBoolean(KEY_CAN_NEXT, false)
+            canNext = preferences.getBoolean(KEY_CAN_NEXT, false),
+            shuffleEnabled = preferences.getBoolean(KEY_SHUFFLE_ENABLED, false),
+            repeatMode = RepeatMode.fromMedia3(preferences.getInt(KEY_REPEAT_MODE, RepeatMode.OFF.toMedia3())),
+            canShuffle = preferences.getBoolean(KEY_CAN_SHUFFLE, false),
+            canRepeat = preferences.getBoolean(KEY_CAN_REPEAT, false)
         )
     }
 
@@ -39,6 +50,10 @@ internal class NowPlayingWidgetSnapshotStore(context: Context) {
             .putBoolean(KEY_CAN_PREVIOUS, snapshot.canPrevious)
             .putBoolean(KEY_CAN_PLAY_PAUSE, snapshot.canPlayPause)
             .putBoolean(KEY_CAN_NEXT, snapshot.canNext)
+            .putBoolean(KEY_SHUFFLE_ENABLED, snapshot.shuffleEnabled)
+            .putInt(KEY_REPEAT_MODE, snapshot.repeatMode.toMedia3())
+            .putBoolean(KEY_CAN_SHUFFLE, snapshot.canShuffle)
+            .putBoolean(KEY_CAN_REPEAT, snapshot.canRepeat)
             .apply()
     }
 
@@ -52,5 +67,9 @@ internal class NowPlayingWidgetSnapshotStore(context: Context) {
         const val KEY_CAN_PREVIOUS = "can_previous"
         const val KEY_CAN_PLAY_PAUSE = "can_play_pause"
         const val KEY_CAN_NEXT = "can_next"
+        const val KEY_SHUFFLE_ENABLED = "shuffle_enabled"
+        const val KEY_REPEAT_MODE = "repeat_mode"
+        const val KEY_CAN_SHUFFLE = "can_shuffle"
+        const val KEY_CAN_REPEAT = "can_repeat"
     }
 }

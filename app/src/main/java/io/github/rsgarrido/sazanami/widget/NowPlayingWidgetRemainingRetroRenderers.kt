@@ -6,7 +6,6 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
@@ -25,7 +24,6 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import io.github.rsgarrido.sazanami.MainActivity
 import io.github.rsgarrido.sazanami.R
 
 @Composable
@@ -930,15 +928,16 @@ private fun DeviceMetadata(
     modifier: GlanceModifier,
     compact: Boolean
 ) {
+    val context = LocalContext.current
     val linePolicy = widgetMetadataLinePolicyFor(
         if (compact) NowPlayingWidgetLayout.COMPACT else NowPlayingWidgetLayout.STANDARD
     )
     Column(
-        modifier = modifier.clickable(actionStartActivity<MainActivity>()),
+        modifier = modifier.clickable(openWidgetNowPlaying(context)),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = snapshot.localizedTitle(LocalContext.current),
+            text = snapshot.localizedTitle(context),
             style = TextStyle(
                 color = appearance.metadataPrimaryText.asGlanceColorProvider(),
                 fontSize = if (compact) 12.sp else 14.sp,
@@ -950,7 +949,7 @@ private fun DeviceMetadata(
             Spacer(GlanceModifier.height(2.dp))
         }
         Text(
-            text = snapshot.localizedArtist(LocalContext.current),
+            text = snapshot.localizedArtist(context),
             style = TextStyle(
                 color = appearance.metadataSecondaryText.asGlanceColorProvider(),
                 fontSize = if (compact) 10.sp else 12.sp

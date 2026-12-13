@@ -39,12 +39,10 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import io.github.rsgarrido.sazanami.MainActivity
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.preferences.AppPreferencesRepository
 import io.github.rsgarrido.sazanami.localization.appLanguageContext
@@ -109,11 +107,10 @@ internal fun widgetPlayPauseIconResource(isPlaying: Boolean): Int =
 internal fun widgetEmptyArtworkEdgeDp(layout: NowPlayingWidgetLayout): Int =
     if (layout == NowPlayingWidgetLayout.STANDARD) 64 else 40
 
-class NowPlayingWidget : GlanceAppWidget() {
-    override val stateDefinition = PreferencesGlanceStateDefinition
-    override val sizeMode: SizeMode = SizeMode.Responsive(
-        setOf(COMPACT_SIZE, STANDARD_SIZE)
-    )
+abstract class PlaybackGlanceWidget internal constructor(
+    private val provider: PlaybackWidgetProvider
+) : GlanceAppWidget() {
+    final override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetManager = GlanceAppWidgetManager(context)
@@ -128,22 +125,37 @@ class NowPlayingWidget : GlanceAppWidget() {
             val currentAppPreferences by appPreferences.state.collectAsState()
             val snapshot = NowPlayingWidgetLiveState.snapshot ?: store.readCold()
             val appearance = resolveWidgetAppearance(
-                mode = widgetPreferences.load(appWidgetId),
+                mode = provider.renderAppearance(widgetPreferences.load(appWidgetId)),
                 preferences = currentAppPreferences
             )
             // Resolve inside the revision-observing composition so existing Glance sessions also
             // obtain the latest official app locale. Snapshots remain raw media metadata.
             CompositionLocalProvider(LocalContext provides LocalContext.current.appLanguageContext()) {
-                NowPlayingWidgetContent(snapshot, appearance)
+                Content(snapshot, appearance)
             }
         }
     }
 
-    override suspend fun onDelete(context: Context, glanceId: GlanceId) {
+    @Composable
+    internal abstract fun Content(
+        snapshot: NowPlayingWidgetSnapshot,
+        appearance: NowPlayingWidgetAppearance
+    )
+
+    final override suspend fun onDelete(context: Context, glanceId: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
         withContext(Dispatchers.IO) {
             NowPlayingWidgetPreferences(context).delete(appWidgetId)
         }
+    }
+}
+
+class NowPlayingWidget : PlaybackGlanceWidget(PlaybackWidgetProvider.NOW_PLAYING) {
+    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(COMPACT_SIZE, STANDARD_SIZE))
+
+    @Composable
+    internal override fun Content(snapshot: NowPlayingWidgetSnapshot, appearance: NowPlayingWidgetAppearance) {
+        NowPlayingWidgetContent(snapshot, appearance)
     }
 }
 
@@ -257,7 +269,7 @@ private fun EmptyWidgetContent(
     Row(
         modifier = GlanceModifier
             .fillMaxSize()
-            .clickable(actionStartActivity<MainActivity>()),
+            .clickable(openWidgetNowPlaying(context)),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Image(
@@ -293,7 +305,18 @@ private fun EmptyWidgetContent(
 internal fun Artwork(
     snapshot: NowPlayingWidgetSnapshot,
     edgeDp: Int,
-    appearance: NowPlayingWidgetAppearance
+    appearance: NowPlayingWidgetAppearance,
+    contentScale: ContentScale = ContentScale.Crop
+) {
+    Artwork(snapshot, GlanceModifier.size(edgeDp.dp), appearance, contentScale)
+}
+
+@Composable
+internal fun Artwork(
+    snapshot: NowPlayingWidgetSnapshot,
+    modifier: GlanceModifier,
+    appearance: NowPlayingWidgetAppearance,
+    contentScale: ContentScale
 ) {
     val context = LocalContext.current
     val artworkUri = widgetHostArtworkUri(context.packageName, snapshot.artworkUri)
@@ -305,12 +328,12 @@ internal fun Artwork(
             WidgetArtworkPresentation.PLACEHOLDER ->
                 ImageProvider(R.drawable.ic_widget_artwork_placeholder)
         },
-        contentDescription = context.getString(R.string.widget_artwork),
-        modifier = GlanceModifier
-            .size(edgeDp.dp)
+        contentDescription = context.getString(R.string.widget_open_player_artwork),
+        modifier = modifier
             .background(appearance.artworkSurface.asGlanceColorProvider())
-            .cornerRadius(appearance.artworkCornerRadiusDp.dp),
-        contentScale = ContentScale.Crop,
+            .cornerRadius(appearance.artworkCornerRadiusDp.dp)
+            .clickable(openWidgetNowPlaying(context)),
+        contentScale = contentScale,
         colorFilter = if (presentation == WidgetArtworkPresentation.PLACEHOLDER) {
             ColorFilter.tint(appearance.artworkPlaceholderTint.asGlanceColorProvider())
         } else {
@@ -329,7 +352,7 @@ private fun Metadata(
     val linePolicy = widgetMetadataLinePolicyFor(layout)
     val context = LocalContext.current
     Column(
-        modifier = modifier.clickable(actionStartActivity<MainActivity>()),
+        modifier = modifier.clickable(openWidgetNowPlaying(context)),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -407,7 +430,7 @@ internal fun TransportControls(
 }
 
 @Composable
-private fun TransportButton(
+internal fun TransportButton(
     icon: Int,
     description: String,
     enabled: Boolean,
@@ -416,7 +439,8 @@ private fun TransportButton(
     disabledColor: WidgetColorToken,
     surfaceColor: WidgetColorToken?,
     cornerRadiusDp: Int,
-    action: androidx.glance.action.Action
+    action: androidx.glance.action.Action,
+    iconPaddingDp: Int = 5
 ) {
     val surfaceModifier = if (surfaceColor == null) {
         GlanceModifier.size(edgeDp.dp)
@@ -427,7 +451,7 @@ private fun TransportButton(
             .cornerRadius(cornerRadiusDp.dp)
     }
     val modifier = surfaceModifier
-        .padding(5.dp)
+        .padding(iconPaddingDp.dp)
         .let { base -> if (enabled) base.clickable(action) else base }
     Image(
         provider = ImageProvider(icon),

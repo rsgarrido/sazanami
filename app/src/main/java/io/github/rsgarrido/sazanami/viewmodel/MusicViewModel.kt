@@ -812,6 +812,10 @@ class MusicViewModel(
         libraryController.loadSavedUserData()
     }
 
+    internal fun useServiceQueueForWidgetLaunch() {
+        playbackController.useServiceQueueForWidgetLaunch()
+    }
+
     fun startSleepTimer(minutes: Int) {
         sleepTimerController.startTimer(minutes)
     }
