@@ -339,7 +339,13 @@
         <item quantity="one">%1$s play</item>
         <item quantity="other">%1$s plays</item>
     </plurals>
-    <string name="widget_name">Now Playing</string>
+    <string name="widget_name">Compact Player</string>
+    <string name="widget_compact_player_description">Track details and three playback controls in a compact row.</string>
+    <string name="widget_expanded_player_name">Expanded Player</string>
+    <string name="widget_expanded_player_description">Track details, album artwork and five playback controls.</string>
+    <string name="widget_configure_appearance_for">%1$s appearance</string>
+    <string name="widget_show_album">Show album title</string>
+    <string name="widget_configure_title">Widget appearance</string>
     <string name="widget_nothing_playing">Nothing playing</string>
     <string name="widget_open_sazanami">Open Sazanami</string>
     <string name="widget_previous">Previous</string>
@@ -349,7 +355,6 @@
     <string name="widget_artwork">Album artwork</string>
     <string name="widget_artwork_player_name">Artwork Player</string>
     <string name="widget_artwork_player_description">Large album artwork with five playback controls.</string>
-    <string name="widget_artwork_follow_description">Use the selected player theme when supported. Other themes use Sazanami Default.</string>
     <string name="widget_open_player_artwork">Album artwork. Open Now Playing.</string>
     <string name="widget_shuffle_on_action">Shuffle is on. Turn off shuffle.</string>
     <string name="widget_shuffle_off_action">Shuffle is off. Turn on shuffle.</string>
@@ -358,7 +363,6 @@
     <string name="widget_repeat_all_action">Repeat all tracks is on. Repeat one track.</string>
     <string name="widget_repeat_one_action">Repeat one track is on. Turn off repeat.</string>
     <string name="widget_repeat_unavailable">Repeat unavailable</string>
-    <string name="widget_configure_title">Now Playing appearance</string>
     <string name="widget_configure_description">Choose how this widget looks. Each Sazanami widget can use a different appearance.</string>
     <string name="widget_appearance_follow">Follow Player Theme</string>
     <string name="widget_appearance_follow_description">Use the matching widget appearance for the selected player theme.</string>

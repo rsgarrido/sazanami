@@ -29,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
@@ -166,22 +169,23 @@ class NowPlayingWidgetConfigurationActivity : ComponentActivity() {
                 WidgetConfigurationScreen(
                     initialMode = provider.compatibleAppearance(preferences.load(appWidgetId)),
                     provider = provider,
+                    initialShowAlbum = !provider.supportsAlbum || preferences.showAlbum(appWidgetId),
                     isSaving = isSaving,
                     saveFailed = saveFailed,
                     onCancel = ::finish,
-                    onSave = { mode ->
+                    onSave = { mode, showAlbum ->
                         if (!isSaving) {
                             isSaving = true
                             saveFailed = false
                             lifecycleScope.launch {
-                                var previous: String? = null
+                                var previous: StoredWidgetConfiguration? = null
                                 val updated = saveAndRefreshWidgetAppearance(
                                     appWidgetId = appWidgetId,
                                     mode = mode,
                                     persist = { targetId, targetMode ->
                                         withContext(Dispatchers.IO) {
-                                            previous = preferences.storedValue(targetId)
-                                            preferences.save(targetId, targetMode)
+                                            previous = preferences.storedConfiguration(targetId)
+                                            preferences.save(targetId, targetMode, showAlbum)
                                         }
                                     },
                                     refresh = { targetId ->
@@ -194,7 +198,9 @@ class NowPlayingWidgetConfigurationActivity : ComponentActivity() {
                                     },
                                     rollback = {
                                         withContext(Dispatchers.IO) {
-                                            preferences.restoreAppearance(appWidgetId, previous, mode)
+                                            previous?.let {
+                                                preferences.restoreConfiguration(appWidgetId, it, mode, showAlbum)
+                                            }
                                         }
                                     }
                                 )
@@ -229,12 +235,15 @@ internal fun widgetConfigurationResultIntent(appWidgetId: Int): Intent =
 private fun WidgetConfigurationScreen(
     initialMode: WidgetAppearanceMode,
     provider: PlaybackWidgetProvider,
+    initialShowAlbum: Boolean,
     isSaving: Boolean,
     saveFailed: Boolean,
     onCancel: () -> Unit,
-    onSave: (WidgetAppearanceMode) -> Unit
+    onSave: (WidgetAppearanceMode, Boolean?) -> Unit
 ) {
     var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
+    var showAlbum by remember(initialShowAlbum) { mutableStateOf(initialShowAlbum) }
+    val albumSwitchLabel = stringResource(R.string.widget_show_album)
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -246,7 +255,7 @@ private fun WidgetConfigurationScreen(
                 .padding(24.dp)
         ) {
             Text(
-                text = stringResource(R.string.widget_configure_title),
+                text = stringResource(R.string.widget_configure_appearance_for, stringResource(provider.label)),
                 style = MaterialTheme.typography.headlineSmall
             )
             Spacer(Modifier.height(8.dp))
@@ -260,11 +269,33 @@ private fun WidgetConfigurationScreen(
             provider.appearanceModes.forEach { mode ->
                 WidgetAppearanceOption(
                     mode = mode,
-                    provider = provider,
                     selected = mode == selectedMode,
                     enabled = !isSaving,
                     onSelect = { selectedMode = mode }
                 )
+            }
+
+            if (provider.supportsAlbum) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = albumSwitchLabel,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Switch(
+                        checked = showAlbum,
+                        onCheckedChange = { showAlbum = it },
+                        enabled = !isSaving,
+                        modifier = Modifier.semantics {
+                            contentDescription = albumSwitchLabel
+                        }
+                    )
+                }
             }
 
             if (saveFailed) {
@@ -287,7 +318,7 @@ private fun WidgetConfigurationScreen(
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(
-                    onClick = { onSave(selectedMode) },
+                    onClick = { onSave(selectedMode, showAlbum.takeIf { provider.supportsAlbum }) },
                     enabled = !isSaving
                 ) {
                     Text(stringResource(R.string.widget_configure_save))
@@ -300,7 +331,6 @@ private fun WidgetConfigurationScreen(
 @Composable
 private fun WidgetAppearanceOption(
     mode: WidgetAppearanceMode,
-    provider: PlaybackWidgetProvider,
     selected: Boolean,
     enabled: Boolean,
     onSelect: () -> Unit
@@ -316,11 +346,7 @@ private fun WidgetAppearanceOption(
         WidgetAppearanceMode.POCKET_DISC -> R.string.widget_appearance_pocket_disc
     }
     val description = when (mode) {
-        WidgetAppearanceMode.FOLLOW_PLAYER_THEME -> if (provider == PlaybackWidgetProvider.ARTWORK_PLAYER) {
-            R.string.widget_artwork_follow_description
-        } else {
-            R.string.widget_appearance_follow_description
-        }
+        WidgetAppearanceMode.FOLLOW_PLAYER_THEME -> R.string.widget_appearance_follow_description
         WidgetAppearanceMode.SAZANAMI_DEFAULT -> R.string.widget_appearance_default_description
         WidgetAppearanceMode.SYSTEM_DYNAMIC -> R.string.widget_appearance_system_dynamic_description
         WidgetAppearanceMode.RETRO_RACK -> R.string.widget_appearance_retro_rack_description

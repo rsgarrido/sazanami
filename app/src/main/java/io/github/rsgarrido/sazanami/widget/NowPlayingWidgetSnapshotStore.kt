@@ -35,7 +35,8 @@ internal class NowPlayingWidgetSnapshotStore(context: Context) {
             shuffleEnabled = preferences.getBoolean(KEY_SHUFFLE_ENABLED, false),
             repeatMode = RepeatMode.fromMedia3(preferences.getInt(KEY_REPEAT_MODE, RepeatMode.OFF.toMedia3())),
             canShuffle = preferences.getBoolean(KEY_CAN_SHUFFLE, false),
-            canRepeat = preferences.getBoolean(KEY_CAN_REPEAT, false)
+            canRepeat = preferences.getBoolean(KEY_CAN_REPEAT, false),
+            album = preferences.getString(KEY_ALBUM, null).orEmpty()
         )
     }
 
@@ -44,6 +45,7 @@ internal class NowPlayingWidgetSnapshotStore(context: Context) {
             .putString(KEY_IDENTITY, snapshot.mediaIdentity)
             .putString(KEY_TITLE, snapshot.title)
             .putString(KEY_ARTIST, snapshot.artist)
+            .putString(KEY_ALBUM, snapshot.album.takeIf(String::isNotEmpty))
             .putString(KEY_ARTWORK_URI, snapshot.artworkUri)
             .remove(LEGACY_KEY_ARTWORK_CACHE_IDENTITY)
             .remove(LEGACY_KEY_ARTWORK_PATH)
@@ -61,6 +63,7 @@ internal class NowPlayingWidgetSnapshotStore(context: Context) {
         const val KEY_IDENTITY = "media_identity"
         const val KEY_TITLE = "title"
         const val KEY_ARTIST = "artist"
+        const val KEY_ALBUM = "album"
         const val KEY_ARTWORK_URI = "artwork_uri"
         const val LEGACY_KEY_ARTWORK_CACHE_IDENTITY = "artwork_cache_identity"
         const val LEGACY_KEY_ARTWORK_PATH = "artwork_path"

@@ -2,41 +2,31 @@ package io.github.rsgarrido.sazanami.widget
 
 import android.content.ComponentName
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import io.github.rsgarrido.sazanami.R
 
 internal enum class PlaybackWidgetProvider(
     val receiver: Class<out GlanceAppWidgetReceiver>,
-    val appearanceModes: List<WidgetAppearanceMode>
+    @StringRes val label: Int,
+    val supportsAlbum: Boolean = false
 ) {
-    NOW_PLAYING(NowPlayingWidgetReceiver::class.java, WidgetAppearanceMode.entries),
-    ARTWORK_PLAYER(
-        ArtworkPlayerWidgetReceiver::class.java,
-        listOf(
-            WidgetAppearanceMode.FOLLOW_PLAYER_THEME,
-            WidgetAppearanceMode.SAZANAMI_DEFAULT,
-            WidgetAppearanceMode.SYSTEM_DYNAMIC
-        )
-    );
+    NOW_PLAYING(NowPlayingWidgetReceiver::class.java, R.string.widget_name),
+    ARTWORK_PLAYER(ArtworkPlayerWidgetReceiver::class.java, R.string.widget_artwork_player_name),
+    EXPANDED_PLAYER(ExpandedPlayerWidgetReceiver::class.java, R.string.widget_expanded_player_name, supportsAlbum = true);
+
+    val appearanceModes: List<WidgetAppearanceMode> get() = WidgetAppearanceMode.entries
 
     fun component(context: Context) = ComponentName(context, receiver)
 
     fun createWidget(): PlaybackGlanceWidget = when (this) {
         NOW_PLAYING -> NowPlayingWidget()
         ARTWORK_PLAYER -> ArtworkPlayerWidget()
+        EXPANDED_PLAYER -> ExpandedPlayerWidget()
     }
 
     fun compatibleAppearance(mode: WidgetAppearanceMode): WidgetAppearanceMode =
         mode.takeIf { it in appearanceModes } ?: WidgetAppearanceMode.FOLLOW_PLAYER_THEME
-
-    fun renderAppearance(mode: WidgetAppearanceMode): WidgetAppearanceMode {
-        val compatible = compatibleAppearance(mode)
-        // Default is currently the only in-app player theme with an Artwork Player treatment.
-        return if (this == ARTWORK_PLAYER && compatible == WidgetAppearanceMode.FOLLOW_PLAYER_THEME) {
-            WidgetAppearanceMode.SAZANAMI_DEFAULT
-        } else {
-            compatible
-        }
-    }
 
     companion object {
         fun forComponent(context: Context, component: ComponentName?): PlaybackWidgetProvider? =

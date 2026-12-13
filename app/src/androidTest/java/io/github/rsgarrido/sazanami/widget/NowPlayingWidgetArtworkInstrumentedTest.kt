@@ -30,7 +30,7 @@ class NowPlayingWidgetArtworkInstrumentedTest {
     @Test
     fun embeddedArtworkProviderIsHostSelectableReadableAndReadOnly() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val encoded = encodedArtwork(Color.CYAN)
+        val encoded = encodedArtwork(Color.CYAN, height = 144)
         val artworkHash = MessageDigest.getInstance("SHA-256")
             .digest(encoded)
             .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
@@ -59,7 +59,14 @@ class NowPlayingWidgetArtworkInstrumentedTest {
                 BitmapFactory.decodeStream(stream)
             }
             assertNotNull(decoded)
-            decoded?.recycle()
+            decoded?.let {
+                try {
+                    assertEquals(256, it.width)
+                    assertEquals(144, it.height)
+                } finally {
+                    it.recycle()
+                }
+            }
             assertReadOnly(context, sessionUri)
         } finally {
             embeddedFile.delete()
@@ -110,8 +117,8 @@ class NowPlayingWidgetArtworkInstrumentedTest {
         )
     }
 
-    private fun encodedArtwork(color: Int): ByteArray {
-        val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply {
+    private fun encodedArtwork(color: Int, height: Int = 256): ByteArray {
+        val bitmap = Bitmap.createBitmap(256, height, Bitmap.Config.ARGB_8888).apply {
             eraseColor(color)
         }
         return try {

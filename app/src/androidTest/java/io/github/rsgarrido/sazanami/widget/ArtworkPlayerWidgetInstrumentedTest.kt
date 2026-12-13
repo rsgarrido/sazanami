@@ -22,6 +22,7 @@ import io.github.rsgarrido.sazanami.player.RepeatMode
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -40,19 +41,23 @@ class ArtworkPlayerWidgetInstrumentedTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun bothProvidersAreDiscoverableWithTheSharedConfigurationActivity() {
+    fun allProvidersAreDiscoverableWithTheSharedConfigurationActivity() {
         val configuration = ComponentName(context, NowPlayingWidgetConfigurationActivity::class.java)
         val providers = AppWidgetManager.getInstance(context)
             .getInstalledProvidersForPackage(context.packageName, null)
-        for (provider in PlaybackWidgetProvider.entries) {
+        val previews = mapOf(
+            PlaybackWidgetProvider.NOW_PLAYING to R.drawable.widget_compact_player_preview,
+            PlaybackWidgetProvider.EXPANDED_PLAYER to R.drawable.widget_expanded_player_preview,
+            PlaybackWidgetProvider.ARTWORK_PLAYER to R.drawable.widget_artwork_player_preview
+        )
+        assertEquals(previews.keys, PlaybackWidgetProvider.entries.toSet())
+        for ((provider, preview) in previews) {
             val info = providers.single { it.provider == provider.component(context) }
             assertEquals(configuration, info.configure)
             assertEquals(provider, PlaybackWidgetProvider.forComponent(context, info.provider))
+            assertEquals(context.getString(provider.label), info.loadLabel(context.packageManager))
+            assertEquals(preview, info.previewImage)
         }
-        assertEquals(
-            R.drawable.widget_artwork_player_preview,
-            providers.single { it.provider == PlaybackWidgetProvider.ARTWORK_PLAYER.component(context) }.previewImage
-        )
         assertNull(PlaybackWidgetProvider.forComponent(context, ComponentName(context, MainActivity::class.java)))
     }
 
@@ -62,7 +67,10 @@ class ArtworkPlayerWidgetInstrumentedTest {
             val preferences = NowPlayingWidgetPreferences(isolated)
             val legacyId = 42
             val artworkId = 43
+            val expandedId = 44
             assertTrue(preferences.save(legacyId, WidgetAppearanceMode.POCKET_CASSETTE))
+            assertTrue(preferences.showAlbum(expandedId))
+            assertTrue(preferences.save(expandedId, WidgetAppearanceMode.RETRO_RACK, showAlbum = false))
             val refreshed = mutableListOf<Int>()
             assertTrue(saveAndRefreshWidgetAppearance(
                 artworkId,
@@ -73,6 +81,34 @@ class ArtworkPlayerWidgetInstrumentedTest {
             assertEquals(listOf(artworkId), refreshed)
             assertEquals(WidgetAppearanceMode.POCKET_CASSETTE, preferences.load(legacyId))
             assertEquals(WidgetAppearanceMode.SYSTEM_DYNAMIC, preferences.load(artworkId))
+            assertEquals(WidgetAppearanceMode.RETRO_RACK, preferences.load(expandedId))
+            assertFalse(preferences.showAlbum(expandedId))
+            assertTrue(preferences.delete(expandedId))
+            assertTrue(preferences.showAlbum(expandedId))
+        }
+    }
+
+    @Test
+    fun cancelledRefreshRestoresTheStoredAppearanceAndAbsentAlbumSetting() = runBlocking {
+        withIsolatedPreferences { isolated ->
+            val preferences = NowPlayingWidgetPreferences(isolated)
+            val expandedId = 44
+            val before = preferences.storedConfiguration(expandedId)
+            val attempted = WidgetAppearanceMode.CLASSIC_WHEEL
+
+            try {
+                saveAndRefreshWidgetAppearance(
+                    appWidgetId = expandedId,
+                    mode = attempted,
+                    persist = { id, mode -> preferences.save(id, mode, showAlbum = false) },
+                    refresh = { throw CancellationException("Configuration closed") },
+                    rollback = { preferences.restoreConfiguration(expandedId, before, attempted, false) }
+                )
+                throw AssertionError("Configuration cancellation was swallowed")
+            } catch (_: CancellationException) {
+                assertEquals(before, preferences.storedConfiguration(expandedId))
+                assertTrue(preferences.showAlbum(expandedId))
+            }
         }
     }
 
@@ -84,6 +120,7 @@ class ArtworkPlayerWidgetInstrumentedTest {
             val store = NowPlayingWidgetSnapshotStore(isolated)
             val legacy = store.readCold()
             assertEquals("Track", legacy.title)
+            assertEquals("", legacy.album)
             assertFalse(legacy.shuffleEnabled)
             assertEquals(RepeatMode.OFF, legacy.repeatMode)
             assertFalse(legacy.canShuffle)
@@ -91,7 +128,7 @@ class ArtworkPlayerWidgetInstrumentedTest {
 
             val playing = legacy.copy(
                 isPlaying = true, shuffleEnabled = true, repeatMode = RepeatMode.ONE,
-                canShuffle = true, canRepeat = true
+                canShuffle = true, canRepeat = true, album = "Album"
             )
             store.write(playing)
             assertEquals(playing.asColdSnapshot(), NowPlayingWidgetSnapshotStore(isolated).readCold())

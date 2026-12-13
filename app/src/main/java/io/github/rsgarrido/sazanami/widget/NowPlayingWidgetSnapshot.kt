@@ -19,7 +19,8 @@ data class NowPlayingWidgetSnapshot(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val canShuffle: Boolean = false,
-    val canRepeat: Boolean = false
+    val canRepeat: Boolean = false,
+    val album: String = ""
 ) {
     val hasMedia: Boolean get() = mediaIdentity.isNotBlank()
 
@@ -53,7 +54,8 @@ internal data class WidgetPlayerState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val shuffleCommandAvailable: Boolean = false,
-    val repeatCommandAvailable: Boolean = false
+    val repeatCommandAvailable: Boolean = false,
+    val album: String? = null
 )
 
 internal fun WidgetPlayerState.toSnapshot(): NowPlayingWidgetSnapshot {
@@ -74,7 +76,8 @@ internal fun WidgetPlayerState.toSnapshot(): NowPlayingWidgetSnapshot {
         shuffleEnabled = shuffleEnabled,
         repeatMode = repeatMode,
         canShuffle = shuffleCommandAvailable,
-        canRepeat = repeatCommandAvailable
+        canRepeat = repeatCommandAvailable,
+        album = album?.trim().orEmpty()
     )
 }
 
@@ -121,6 +124,8 @@ internal fun Player.toNowPlayingWidgetSnapshot(
         itemInstanceId = metadata.extras?.getString(ListeningMediaItemMetadata.ITEM_INSTANCE_ID),
         title = metadata.title?.toString(),
         artist = metadata.artist?.toString(),
+        album = metadata.albumTitle?.toString()?.takeIf(String::isNotBlank)
+            ?: mediaMetadata.albumTitle?.toString(),
         artworkUri = resolveWidgetArtworkUri(
             mediaItemArtworkUri = metadata.artworkUri?.toString(),
             // SmoothPlaybackPlayer publishes the service-normalized, asynchronously enriched

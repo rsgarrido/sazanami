@@ -8,6 +8,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+internal data class StoredWidgetConfiguration(
+    val appearance: String?,
+    val showAlbum: Boolean?
+)
+
 internal class NowPlayingWidgetPreferences(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(
         PREFERENCES_NAME,
@@ -18,40 +23,59 @@ internal class NowPlayingWidgetPreferences(context: Context) {
         if (!appWidgetId.isValidWidgetId()) {
             return WidgetAppearanceMode.FOLLOW_PLAYER_THEME
         }
-        return WidgetAppearanceMode.fromStorageValue(storedValue(appWidgetId))
+        return WidgetAppearanceMode.fromStorageValue(preferences.getString(key(appWidgetId), null))
     }
 
+    fun showAlbum(appWidgetId: Int): Boolean = preferences.getBoolean(albumKey(appWidgetId), true)
+
     /** Synchronous persistence ensures the host never receives RESULT_OK before configuration. */
-    fun save(appWidgetId: Int, mode: WidgetAppearanceMode): Boolean {
+    fun save(appWidgetId: Int, mode: WidgetAppearanceMode, showAlbum: Boolean? = null): Boolean {
         if (!appWidgetId.isValidWidgetId()) return false
         return synchronized(preferences) {
-            preferences.edit().putString(key(appWidgetId), mode.storageValue).commit()
+            val editor = preferences.edit().putString(key(appWidgetId), mode.storageValue)
+            if (showAlbum != null) editor.putBoolean(albumKey(appWidgetId), showAlbum)
+            editor.commit()
         }
     }
 
     fun delete(appWidgetId: Int): Boolean {
         if (!appWidgetId.isValidWidgetId()) return false
-        return synchronized(preferences) { preferences.edit().remove(key(appWidgetId)).commit() }
+        return synchronized(preferences) {
+            preferences.edit().remove(key(appWidgetId)).remove(albumKey(appWidgetId)).commit()
+        }
     }
 
-    internal fun storedValue(appWidgetId: Int): String? =
-        preferences.getString(key(appWidgetId), null)
+    internal fun storedConfiguration(appWidgetId: Int): StoredWidgetConfiguration =
+        synchronized(preferences) {
+            val albumKey = albumKey(appWidgetId)
+            StoredWidgetConfiguration(
+                appearance = preferences.getString(key(appWidgetId), null),
+                showAlbum = if (preferences.contains(albumKey)) preferences.getBoolean(albumKey, true) else null
+            )
+        }
 
-    internal fun restoreAppearance(
+    internal fun restoreConfiguration(
         appWidgetId: Int,
-        previous: String?,
-        attempted: WidgetAppearanceMode
+        previous: StoredWidgetConfiguration,
+        attemptedMode: WidgetAppearanceMode,
+        attemptedShowAlbum: Boolean?
     ) {
         synchronized(preferences) {
-            if (storedValue(appWidgetId) != attempted.storageValue) return
-            val key = key(appWidgetId)
-            val editor = preferences.edit()
-            if (previous == null) editor.remove(key) else editor.putString(key, previous)
+            val current = storedConfiguration(appWidgetId)
+            if (current.appearance != attemptedMode.storageValue) return
+            if (attemptedShowAlbum != null && current.showAlbum != attemptedShowAlbum) return
+            val editor = preferences.edit().putString(key(appWidgetId), previous.appearance)
+            if (attemptedShowAlbum != null) {
+                val albumKey = albumKey(appWidgetId)
+                val oldAlbum = previous.showAlbum
+                if (oldAlbum == null) editor.remove(albumKey) else editor.putBoolean(albumKey, oldAlbum)
+            }
             editor.commit()
         }
     }
 
     private fun key(appWidgetId: Int) = "appearance_mode_$appWidgetId"
+    private fun albumKey(appWidgetId: Int) = "show_album_$appWidgetId"
 
     private companion object {
         const val PREFERENCES_NAME = "now_playing_widget_preferences"
