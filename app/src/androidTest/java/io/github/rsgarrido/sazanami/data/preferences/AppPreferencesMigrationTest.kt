@@ -8,6 +8,7 @@ import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.rsgarrido.sazanami.data.PlayerTheme
+import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.TabletLandscapeTheme
 import androidx.datastore.preferences.preferencesDataStoreFile
 import io.github.rsgarrido.sazanami.data.FolderSelection
@@ -45,6 +46,43 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AppPreferencesMigrationTest {
+    @Test
+    fun playlistPickerSortPersistsIndependentlyFromLibraryViewPreferences() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val filename = "playlist_picker_sort_${System.nanoTime()}"
+        val writer = SupervisorJob()
+        val reader = SupervisorJob()
+        try {
+            val repository = AppPreferencesRepository.create(
+                context, CoroutineScope(writer + Dispatchers.IO), filename, emptyList()
+            )
+            assertEquals(
+                PlaylistPickerSort.RECENTLY_MODIFIED,
+                withTimeout(5_000) { repository.awaitLoadedState() }.playlistPickerSort
+            )
+            repository.setLibraryView(LibraryViewCategory.PLAYLISTS, LibraryViewMode.GRID, 3)
+            repository.setPlaylistPickerSort(PlaylistPickerSort.NAME_DESCENDING)
+            writer.cancelAndJoin()
+
+            val reopened = AppPreferencesRepository.create(
+                context, CoroutineScope(reader + Dispatchers.IO), filename, emptyList()
+            )
+            val restored = withTimeout(5_000) { reopened.awaitLoadedState() }
+            assertEquals(PlaylistPickerSort.NAME_DESCENDING, restored.playlistPickerSort)
+            assertEquals(LibraryViewMode.GRID, restored.playlistsViewMode)
+            assertEquals(3, restored.playlistsGridColumnCount)
+            assertEquals(
+                PlaylistPickerSort.RECENTLY_MODIFIED,
+                decodeAppPreferences(mutablePreferencesOf(stringPreferencesKey("playlist_picker_sort") to "unknown"))
+                    .playlistPickerSort
+            )
+        } finally {
+            writer.cancelAndJoin()
+            reader.cancelAndJoin()
+            context.preferencesDataStoreFile(filename).delete()
+        }
+    }
+
     @Test
     fun tabletLandscapePreferencePersistsAcrossReopenWithoutReplacingNormalThemeOrColors() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()

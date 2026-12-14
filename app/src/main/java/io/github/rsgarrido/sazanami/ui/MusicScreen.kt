@@ -72,6 +72,7 @@ import io.github.rsgarrido.sazanami.data.preferences.AppFont
 import io.github.rsgarrido.sazanami.data.preferences.AppAppearance
 import io.github.rsgarrido.sazanami.data.Playlist
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
+import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.TagEditorResult
 import io.github.rsgarrido.sazanami.data.buildGenreCollections
@@ -107,6 +108,7 @@ import io.github.rsgarrido.sazanami.ui.navigation.capturePlaybackLaunchContext
 import io.github.rsgarrido.sazanami.ui.navigation.playbackLaunchContextSaver
 import io.github.rsgarrido.sazanami.ui.navigation.withValidDetails
 import io.github.rsgarrido.sazanami.ui.playlist.rememberPlaylistSnackbarActions
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistPickerRequests
 import io.github.rsgarrido.sazanami.ui.player.theme.PlayerThemeTokenField
 import io.github.rsgarrido.sazanami.ui.player.theme.PlayerThemeTokens
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkTransitionStyle
@@ -259,7 +261,10 @@ internal fun MusicScreen(
     selectedPlaylistSongs: List<PlaylistSong>,
     isSelectedPlaylistLoading: Boolean,
     onCreatePlaylistClick: (String, Long?) -> Unit,
-    onCreatePlaylistWithSongsClick: (String, List<Song>) -> Unit,
+    onCreatePlaylistWithSongsClick: (String, List<Song>, Long?) -> Unit,
+    playlistPickerRequests: PlaylistPickerRequests,
+    playlistPickerSort: PlaylistPickerSort,
+    onPlaylistPickerSortSelected: (PlaylistPickerSort) -> Unit,
     onCreatePlaylistFolderClick: (String) -> Unit,
     onRenamePlaylistFolderClick: (PlaylistFolder, String) -> Unit,
     onDeletePlaylistFolderClick: (PlaylistFolder) -> Unit,
@@ -483,8 +488,8 @@ internal fun MusicScreen(
     var isCreatePlaylistDialogVisible by overlayState.isCreatePlaylistDialogVisible
     var playlistCreationFolderId by rememberSaveable { mutableStateOf<Long?>(null) }
     var isSleepTimerDialogVisible by overlayState.isSleepTimerDialogVisible
-    var songPendingPlaylistAdd by remember { mutableStateOf<Song?>(null) }
-    var songsPendingPlaylistAdd by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var songPendingPlaylistAdd by playlistPickerRequests.singleSong
+    var songsPendingPlaylistAdd by playlistPickerRequests.bulkSongs
     var songPendingTagEdit by remember { mutableStateOf<Song?>(null) }
     var isBatchSongSelectionVisible by remember { mutableStateOf(false) }
     var isBatchPreparationInProgress by remember { mutableStateOf(false) }
@@ -870,11 +875,11 @@ internal fun MusicScreen(
         onOpenSleepTimer = onOpenSleepTimer
     )
 
-    val onShowAddToPlaylist: (Song) -> Unit = remember {
+    val onShowAddToPlaylist: (Song) -> Unit = remember(playlistPickerRequests) {
         { song -> songPendingPlaylistAdd = song }
     }
-    val onShowBulkAddToPlaylist: (List<Song>) -> Unit = remember {
-        { targets -> songsPendingPlaylistAdd = targets }
+    val onShowBulkAddToPlaylist: (List<Song>) -> Unit = remember(playlistPickerRequests) {
+        { targets -> songsPendingPlaylistAdd = targets.toList() }
     }
     val onShowCreatePlaylist: (Long?) -> Unit = remember {
         { folderId ->
@@ -926,6 +931,9 @@ internal fun MusicScreen(
             },
             onCreatePlaylistClick = onCreatePlaylistClick,
             onCreatePlaylistWithSongsClick = onCreatePlaylistWithSongsClick,
+            playlistFolders = playlistFolders,
+            playlistPickerSort = playlistPickerSort,
+            onPlaylistPickerSortSelected = onPlaylistPickerSortSelected,
             songPendingPlaylistAdd = songPendingPlaylistAdd,
             onDismissAddToPlaylistDialog = { songPendingPlaylistAdd = null },
             onAddSongToPlaylistClick = { playlist, song ->

@@ -33,7 +33,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,6 +45,25 @@ class SmartPlaylistRepositoryTest {
     private lateinit var context: Context
     private lateinit var database: AppDatabase
     private var now = 2_000_000_000_000L
+
+    @Test
+    fun creatingWithSongsKeepsOrderAndNeverFallsBackToRootForADeletedFolder() = runBlocking {
+        val repository = PlaylistsRepository(database.playlistDao())
+        val library = database.cachedSongDao().getAllCachedSongs().map { it.toSong() }
+        val ordered = listOf(library.first { it.id == 2L }, library.first { it.id == 1L })
+        assertTrue(repository.createPlaylistFolder("Road trips"))
+        val folderId = repository.getPlaylistFolders().single().folderId
+        val playlist = requireNotNull(repository.createPlaylist("Travel", ordered + ordered.first(), folderId))
+        assertEquals(folderId, playlist.folderId)
+        assertEquals(ordered.map { it.title }, repository.getPlaylistSongs(playlist.playlistId).map { it.title })
+        assertNull(repository.createPlaylist("travel", ordered))
+
+        repository.deletePlaylistFolder(folderId)
+        assertNull(repository.createPlaylist("Stale target", ordered, folderId))
+        val remaining = database.playlistDao().getAllPlaylistEntities().single()
+        assertEquals(playlist.playlistId, remaining.playlistId)
+        assertNull(remaining.folderId)
+    }
 
     @Before
     fun setUp() = runBlocking {

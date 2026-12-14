@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playlist_picker_search">Search playlists</string>
+    <string name="playlist_picker_sort">Sort playlists, %1$s</string>
+    <string name="playlist_picker_sort_recent">Recently modified</string>
+    <string name="playlist_picker_sort_ascending">Name A–Z</string>
+    <string name="playlist_picker_sort_descending">Name Z–A</string>
+    <string name="playlist_picker_root">Top level</string>
+    <string name="playlist_picker_no_results">No matching playlists.</string>
+    <string name="playlist_picker_folder_empty">No manual playlists in this folder.</string>
+    <string name="playlist_picker_create_failed">Couldn’t create the playlist.</string>
+    <string name="playlist_picker_folder_create_failed">Couldn’t create the playlist in the selected folder.</string>
+    <string name="playlist_picker_added_song">Added “%1$s” to “%2$s”.</string>
+    <plurals name="playlist_picker_folder_destinations">
+        <item quantity="one">%d manual playlist</item>
+        <item quantity="other">%d manual playlists</item>
+    </plurals>
+    <plurals name="playlist_picker_selected_songs">
+        <item quantity="one">%d song selected</item>
+        <item quantity="other">%d songs selected</item>
+    </plurals>
+    <plurals name="playlist_picker_added_songs">
+        <item quantity="one">Added %1$d song to “%2$s”.</item>
+        <item quantity="other">Added %1$d songs to “%2$s”.</item>
+    </plurals>
+</resources>

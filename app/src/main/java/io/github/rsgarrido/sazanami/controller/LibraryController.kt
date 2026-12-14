@@ -997,6 +997,7 @@ class LibraryController(
     fun createPlaylistWithSongs(
         playlistName: String,
         initialSongs: List<Song>,
+        folderId: Long? = null,
         onComplete: (Result<Playlist>) -> Unit = {}
     ) {
         coroutineScope.launch {
@@ -1004,7 +1005,8 @@ class LibraryController(
                 checkNotNull(
                     playlistsRepository.createPlaylist(
                         name = playlistName,
-                        initialSongs = initialSongs
+                        initialSongs = initialSongs,
+                        folderId = folderId
                     )
                 ) { "Unable to create playlist." }
             }

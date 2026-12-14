@@ -516,7 +516,7 @@ class NowPlayingMoreDialogTest {
                     })
                 pending.value?.let {
                     AddToPlaylistDialog(emptyList(), listOf(it), onDismiss = { pending.value = null },
-                        onPlaylistSelected = { _, _ -> }, onCreatePlaylist = { _, _ -> })
+                        onPlaylistSelected = { _, _ -> }, onCreatePlaylist = { _, _, _ -> })
                 }
             }
         }

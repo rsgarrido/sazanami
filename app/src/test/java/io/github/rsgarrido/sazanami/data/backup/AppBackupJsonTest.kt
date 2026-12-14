@@ -3,12 +3,32 @@ package io.github.rsgarrido.sazanami.data.backup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.player.audio.AudioOffloadPreference
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkTransitionStyle
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.fail
 import org.junit.Test
 
 class AppBackupJsonTest {
+    @Test
+    fun pickerSortIsOptionalInOlderBackupsAndRoundTripsIndependently() {
+        val backup = emptyBackup().copy(preferences = BackupPreferences(playlistsViewMode = "grid"))
+        val currentJson = Json.parseToJsonElement(AppBackupJson.encodeBackup(backup)).jsonObject
+        val oldPreferences = JsonObject(currentJson.getValue("preferences").jsonObject - "playlistPickerSort")
+        val oldJson = JsonObject(currentJson + ("preferences" to oldPreferences)).toString()
+        val old = AppBackupJson.decodeBackup(oldJson)
+        assertEquals(PlaylistPickerSort.RECENTLY_MODIFIED, PlaylistPickerSort.fromStorageValue(old.preferences.playlistPickerSort))
+        val updated = emptyBackup().copy(
+            preferences = old.preferences.copy(playlistPickerSort = PlaylistPickerSort.NAME_ASCENDING.storageValue)
+        )
+        val restored = AppBackupJson.decodeBackup(AppBackupJson.encodeBackup(updated))
+        assertEquals("grid", restored.preferences.playlistsViewMode)
+        assertEquals(PlaylistPickerSort.NAME_ASCENDING, PlaylistPickerSort.fromStorageValue(restored.preferences.playlistPickerSort))
+    }
+
     @Test
     fun legacyParallaxBackupDecodesAndResolvesToDefaultSlide() {
         val backup = emptyBackup().copy(

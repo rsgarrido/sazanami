@@ -21,6 +21,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import io.github.rsgarrido.sazanami.player.IntegratedDirectPlaybackBridge
 import io.github.rsgarrido.sazanami.player.IntegratedDirectPhase
 import io.github.rsgarrido.sazanami.ui.state.DirectSeekGestureEnvironment
+import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.ui.state.LocalDirectSeekGestureEnvironment
 import io.github.rsgarrido.sazanami.ui.state.DirectScrubAuthority
 import io.github.rsgarrido.sazanami.ui.state.LocalDirectSeekPreview
@@ -35,6 +36,7 @@ import io.github.rsgarrido.sazanami.ui.state.committedDefaultPlayerConfiguration
 import io.github.rsgarrido.sazanami.ui.state.displayText
 import io.github.rsgarrido.sazanami.ui.playlist.rememberPlaylistExportActions
 import io.github.rsgarrido.sazanami.ui.playlist.rememberPlaylistImportActions
+import io.github.rsgarrido.sazanami.ui.playlist.playlistAdditionMessage
 import io.github.rsgarrido.sazanami.ui.settings.rememberBackupExportActions
 import io.github.rsgarrido.sazanami.ui.settings.rememberBackupRestoreActions
 import io.github.rsgarrido.sazanami.ui.settings.SpotifyImportUiActions
@@ -104,6 +106,7 @@ internal fun MusicRoute(
     val appAppearance by musicViewModel.appAppearance.collectAsStateWithLifecycle()
     val libraryAppearanceUiState by
     musicViewModel.libraryAppearanceUiState.collectAsStateWithLifecycle()
+    val playlistPickerSort by musicViewModel.playlistPickerSort.collectAsStateWithLifecycle()
     val audioOffloadPreference by
     musicViewModel.audioOffloadPreference.collectAsStateWithLifecycle()
     val smoothPlayPauseEnabled by
@@ -579,23 +582,26 @@ internal fun MusicRoute(
             onCreatePlaylistClick = { playlistName, folderId ->
                 musicViewModel.createPlaylist(playlistName, folderId)
             },
-            onCreatePlaylistWithSongsClick = { playlistName, initialSongs ->
+            playlistPickerRequests = musicViewModel.playlistPickerRequests,
+            playlistPickerSort = playlistPickerSort,
+            onPlaylistPickerSortSelected = musicViewModel::selectPlaylistPickerSort,
+            onCreatePlaylistWithSongsClick = { playlistName, initialSongs, folderId ->
                 musicViewModel.createPlaylistWithSongs(
                     playlistName = playlistName,
-                    initialSongs = initialSongs
+                    initialSongs = initialSongs,
+                    folderId = folderId
                 ) { result ->
                     result.onSuccess { musicViewModel.clearLibrarySelection() }
                     routeScope.launch {
                         snackbarHostState.showSnackbar(
                             result.fold(
-                                onSuccess = { playlist ->
-                                    if (initialSongs.size == 1) {
-                                        "\"${initialSongs.first().title}\" added to \"${playlist.name}\""
-                                    } else {
-                                        "${initialSongs.size} songs added to \"${playlist.name}\""
-                                    }
-                                },
-                                onFailure = { it.message ?: "Unable to create playlist." }
+                                onSuccess = { playlist -> playlistAdditionMessage(resources, playlist.name, initialSongs) },
+                                onFailure = {
+                                    resources.getString(
+                                        if (folderId == null) R.string.playlist_picker_create_failed
+                                        else R.string.playlist_picker_folder_create_failed
+                                    )
+                                }
                             )
                         )
                     }

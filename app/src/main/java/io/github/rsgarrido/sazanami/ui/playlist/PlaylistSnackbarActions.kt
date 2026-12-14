@@ -1,9 +1,12 @@
 package io.github.rsgarrido.sazanami.ui.playlist
 
+import android.content.res.Resources
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalResources
+import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.Playlist
 import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.Song
@@ -23,20 +26,15 @@ fun rememberPlaylistSnackbarActions(
     onRemovePlaylistSongClick: (PlaylistSong) -> Unit
 ): PlaylistSnackbarActions {
     val coroutineScope = rememberCoroutineScope()
+    val resources = LocalResources.current
 
     fun showAddedSnackbar(
         playlist: Playlist,
         songs: List<Song>
     ) {
         coroutineScope.launch {
-            val message = if (songs.size == 1) {
-                "\"${songs.first().title}\" added to \"${playlist.name}\""
-            } else {
-                "${songs.size} songs added to \"${playlist.name}\""
-            }
-
             snackbarHostState.showSnackbar(
-                message = message,
+                message = playlistAdditionMessage(resources, playlist.name, songs),
                 duration = SnackbarDuration.Short,
                 withDismissAction = true
             )
@@ -73,3 +71,10 @@ fun rememberPlaylistSnackbarActions(
         }
     )
 }
+
+internal fun playlistAdditionMessage(resources: Resources, playlistName: String, songs: List<Song>): String =
+    if (songs.size == 1) {
+        resources.getString(R.string.playlist_picker_added_song, songs.single().title, playlistName)
+    } else {
+        resources.getQuantityString(R.plurals.playlist_picker_added_songs, songs.size, songs.size, playlistName)
+    }

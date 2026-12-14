@@ -24,6 +24,7 @@ import io.github.rsgarrido.sazanami.data.PocketAdvanceLcdPalette
 import io.github.rsgarrido.sazanami.data.PocketAdvanceControlsFinish
 import io.github.rsgarrido.sazanami.data.PlaylistsRepository
 import io.github.rsgarrido.sazanami.data.PlaylistArtworkMode
+import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetOwnerType
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetStore
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetVariant
@@ -147,6 +148,7 @@ class BackupRepository(
                 albumsViewMode = appPreferences.albumsViewMode.storageValue,
                 artistsViewMode = appPreferences.artistsViewMode.storageValue,
                 playlistsViewMode = appPreferences.playlistsViewMode.storageValue,
+                playlistPickerSort = appPreferences.playlistPickerSort.storageValue,
                 songsGridColumnCount = appPreferences.songsGridColumnCount,
                 albumsGridColumnCount = appPreferences.albumsGridColumnCount,
                 artistsGridColumnCount = appPreferences.artistsGridColumnCount,
@@ -510,6 +512,7 @@ class BackupRepository(
                 albumsViewMode = LibraryViewMode.fromStorageValue(preferences.albumsViewMode),
                 artistsViewMode = LibraryViewMode.fromStorageValue(preferences.artistsViewMode),
                 playlistsViewMode = LibraryViewMode.fromStorageValue(preferences.playlistsViewMode),
+                playlistPickerSort = PlaylistPickerSort.fromStorageValue(preferences.playlistPickerSort),
                 songsGridColumnCount = preferences.songsGridColumnCount,
                 albumsGridColumnCount = preferences.albumsGridColumnCount,
                 artistsGridColumnCount = preferences.artistsGridColumnCount,

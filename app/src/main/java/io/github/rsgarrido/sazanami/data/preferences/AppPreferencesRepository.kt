@@ -22,6 +22,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import io.github.rsgarrido.sazanami.data.PlayerTheme
+import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.TabletLandscapeTheme
 import io.github.rsgarrido.sazanami.data.PocketAdvanceAppearance
 import io.github.rsgarrido.sazanami.data.PocketAdvanceConsoleFinish
@@ -126,6 +127,7 @@ data class AppPreferencesState(
     val albumsViewMode: LibraryViewMode = LibraryViewMode.LIST,
     val artistsViewMode: LibraryViewMode = LibraryViewMode.LIST,
     val playlistsViewMode: LibraryViewMode = LibraryViewMode.LIST,
+    val playlistPickerSort: PlaylistPickerSort = PlaylistPickerSort.RECENTLY_MODIFIED,
     val songsGridColumnCount: Int = LibraryGridColumns.DEFAULT,
     val albumsGridColumnCount: Int = LibraryGridColumns.DEFAULT,
     val artistsGridColumnCount: Int = LibraryGridColumns.DEFAULT,
@@ -604,6 +606,10 @@ class AppPreferencesRepository internal constructor(
         preferences[Keys.gridColumns(category)] = LibraryGridColumns.normalize(gridColumnCount)
     }
 
+    suspend fun setPlaylistPickerSort(sort: PlaylistPickerSort) = edit {
+        it[Keys.playlistPickerSort] = sort.storageValue
+    }
+
     suspend fun addHomePin(pin: HomePin) = edit { preferences ->
         val current = decodeAppPreferences(preferences).homePins
         val updated = sanitizeHomePins(current + pin)
@@ -710,6 +716,7 @@ class AppPreferencesRepository internal constructor(
             preferences[Keys.viewMode(category)] = mode.storageValue
             preferences[Keys.gridColumns(category)] = LibraryGridColumns.normalize(columns)
         }
+        preferences[Keys.playlistPickerSort] = restored.playlistPickerSort.storageValue
         preferences.writeHomePins(restored.homePins)
         preferences[Keys.showRecentlyAddedOnHome] = restored.showRecentlyAddedOnHome
         preferences[Keys.showNotCountedPlays] = restored.showNotCountedPlays
@@ -828,6 +835,7 @@ internal fun decodeAppPreferences(preferences: Preferences): AppPreferencesState
         albumsViewMode = LibraryViewMode.fromStorageValue(preferences[Keys.albumsViewMode]),
         artistsViewMode = LibraryViewMode.fromStorageValue(preferences[Keys.artistsViewMode]),
         playlistsViewMode = LibraryViewMode.fromStorageValue(preferences[Keys.playlistsViewMode]),
+        playlistPickerSort = PlaylistPickerSort.fromStorageValue(preferences[Keys.playlistPickerSort]),
         songsGridColumnCount = LibraryGridColumns.normalize(
             preferences[Keys.songsGridColumns] ?: LibraryGridColumns.DEFAULT
         ),
@@ -1420,6 +1428,7 @@ private object Keys {
     val albumsViewMode = stringPreferencesKey("albums_view_mode")
     val artistsViewMode = stringPreferencesKey("artists_view_mode")
     val playlistsViewMode = stringPreferencesKey("playlists_view_mode")
+    val playlistPickerSort = stringPreferencesKey("playlist_picker_sort")
     val songsGridColumns = intPreferencesKey("songs_view_mode_columns")
     val albumsGridColumns = intPreferencesKey("albums_view_mode_columns")
     val artistsGridColumns = intPreferencesKey("artists_view_mode_columns")

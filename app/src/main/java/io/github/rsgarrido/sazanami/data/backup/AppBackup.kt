@@ -87,6 +87,7 @@ data class BackupPreferences(
     val albumsViewMode: String = "list",
     val artistsViewMode: String = "list",
     val playlistsViewMode: String = "list",
+    val playlistPickerSort: String? = null,
     val songsGridColumnCount: Int = 2,
     val albumsGridColumnCount: Int = 2,
     val artistsGridColumnCount: Int = 2,

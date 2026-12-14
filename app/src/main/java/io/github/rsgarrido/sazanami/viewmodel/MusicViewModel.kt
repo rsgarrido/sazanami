@@ -35,6 +35,7 @@ import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.Playlist
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
+import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.PlaybackQueueRepository
 import io.github.rsgarrido.sazanami.data.TagEditorRepository
@@ -134,6 +135,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
 import io.github.rsgarrido.sazanami.ui.state.LibraryAppearanceUiState
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistPickerRequests
 import io.github.rsgarrido.sazanami.ui.state.LibraryCategoryAppearance
 import io.github.rsgarrido.sazanami.ui.state.PlayerAppearanceUiState
 import io.github.rsgarrido.sazanami.data.preferences.AppFont
@@ -159,6 +161,9 @@ class MusicViewModel(
     private var refreshOpenHistoryReconciliation: () -> Unit = {}
 
     private val appPreferencesRepository = AppPreferencesRepository.getInstance(appContext)
+    internal val playlistPickerRequests = PlaylistPickerRequests()
+    internal val playlistPickerSort = appPreferencesRepository.state.map { it.playlistPickerSort }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PlaylistPickerSort.RECENTLY_MODIFIED)
     private val defaultPlayerPresets = appPreferencesRepository.defaultPlayerPresets
     internal val defaultPlayerPresetAuthority = DefaultPlayerPresetAuthority(defaultPlayerPresets, viewModelScope)
     private val tagEditorRepository = TagEditorRepository()
@@ -546,6 +551,10 @@ class MusicViewModel(
                 gridColumnCount = option.gridColumnCount ?: current.gridColumnCount
             )
         }
+    }
+
+    internal fun selectPlaylistPickerSort(sort: PlaylistPickerSort) {
+        viewModelScope.launch { appPreferencesRepository.setPlaylistPickerSort(sort) }
     }
 
     fun addHomePin(pin: HomePin) {
@@ -1252,9 +1261,10 @@ class MusicViewModel(
     fun createPlaylistWithSongs(
         playlistName: String,
         initialSongs: List<Song>,
+        folderId: Long? = null,
         onComplete: (Result<Playlist>) -> Unit = {}
     ) {
-        libraryController.createPlaylistWithSongs(playlistName, initialSongs, onComplete)
+        libraryController.createPlaylistWithSongs(playlistName, initialSongs, folderId, onComplete)
     }
 
     fun createPlaylistFolder(name: String) {
