@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playlist_picker_search">Buscar listas de reproducción</string>
+    <string name="playlist_picker_sort">Ordenar listas de reproducción, %1$s</string>
+    <string name="playlist_picker_sort_recent">Modificación reciente</string>
+    <string name="playlist_picker_sort_ascending">Nombre A–Z</string>
+    <string name="playlist_picker_sort_descending">Nombre Z–A</string>
+    <string name="playlist_picker_root">Nivel principal</string>
+    <string name="playlist_picker_no_results">No se encontraron listas de reproducción.</string>
+    <string name="playlist_picker_folder_empty">No hay listas de reproducción manuales en esta carpeta.</string>
+    <string name="playlist_picker_create_failed">No se pudo crear la lista de reproducción.</string>
+    <string name="playlist_picker_folder_create_failed">No se pudo crear la lista de reproducción en la carpeta seleccionada.</string>
+    <string name="playlist_picker_added_song">Se agregó «%1$s» a «%2$s».</string>
+    <string name="playlist_picker_confirm_empty">Agregar a listas</string>
+    <string name="playlist_picker_create_separately">Al crear la lista, las canciones solo se agregan a la nueva lista y el selector se cierra.</string>
+    <string name="playlist_addition_in_progress">Agregando canciones…</string>
+    <string name="playlist_addition_failed">No se pudieron agregar las canciones. Inténtalo de nuevo.</string>
+    <string name="playlist_addition_review_destinations">Algunas listas seleccionadas ya no admiten estas canciones.</string>
+    <string name="playlist_addition_multiple_destinations">Se agregaron canciones a %d listas.</string>
+    <plurals name="playlist_picker_selected_destinations">
+        <item quantity="one">%d lista seleccionada</item>
+        <item quantity="many">%d listas seleccionadas</item>
+        <item quantity="other">%d listas seleccionadas</item>
+    </plurals>
+    <plurals name="playlist_picker_confirm_destinations">
+        <item quantity="one">Agregar a la lista</item>
+        <item quantity="many">Agregar a %d listas</item>
+        <item quantity="other">Agregar a %d listas</item>
+    </plurals>
+    <plurals name="playlist_addition_unavailable">
+        <item quantity="one">%d destino ya no está disponible. Elige una lista disponible.</item>
+        <item quantity="many">%d destinos ya no están disponibles. Elige listas disponibles.</item>
+        <item quantity="other">%d destinos ya no están disponibles. Elige listas disponibles.</item>
+    </plurals>
+    <plurals name="playlist_addition_already_present">
+        <item quantity="one">Todas las canciones seleccionadas ya están en esta lista.</item>
+        <item quantity="many">Todas las canciones seleccionadas ya están en estas listas.</item>
+        <item quantity="other">Todas las canciones seleccionadas ya están en estas listas.</item>
+    </plurals>
+    <plurals name="playlist_addition_same_songs">
+        <item quantity="one">Se agregó %1$d canción a %2$d listas.</item>
+        <item quantity="many">Se agregaron %1$d canciones a %2$d listas.</item>
+        <item quantity="other">Se agregaron %1$d canciones a %2$d listas.</item>
+    </plurals>
+    <plurals name="playlist_picker_folder_destinations">
+        <item quantity="one">%d lista de reproducción manual</item>
+        <item quantity="many">%d listas de reproducción manuales</item>
+        <item quantity="other">%d listas de reproducción manuales</item>
+    </plurals>
+    <plurals name="playlist_picker_selected_songs">
+        <item quantity="one">%d canción seleccionada</item>
+        <item quantity="many">%d canciones seleccionadas</item>
+        <item quantity="other">%d canciones seleccionadas</item>
+    </plurals>
+    <plurals name="playlist_picker_added_songs">
+        <item quantity="one">Se agregó %1$d canción a «%2$s».</item>
+        <item quantity="many">Se agregaron %1$d canciones a «%2$s».</item>
+        <item quantity="other">Se agregaron %1$d canciones a «%2$s».</item>
+    </plurals>
+</resources>

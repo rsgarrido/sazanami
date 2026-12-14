@@ -24,11 +24,13 @@ import io.github.rsgarrido.sazanami.ui.AppShellAccent
 @Composable
 fun LibrarySearchBar(
     searchQuery: String,
+    enabled: Boolean = true,
     onSearchQueryChange: (String) -> Unit
 ) {
     OutlinedTextField(
         value = searchQuery,
         onValueChange = onSearchQueryChange,
+        enabled = enabled,
         modifier = Modifier
             .readableContentWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -43,6 +45,7 @@ fun LibrarySearchBar(
         trailingIcon = {
             if (searchQuery.isNotEmpty()) {
                 IconButton(
+                    enabled = enabled,
                     onClick = {
                         onSearchQueryChange("")
                     }

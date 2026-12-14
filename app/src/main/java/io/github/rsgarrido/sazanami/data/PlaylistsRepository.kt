@@ -10,6 +10,7 @@ import io.github.rsgarrido.sazanami.data.local.PlaylistDao
 import io.github.rsgarrido.sazanami.data.local.PlaylistEntity
 import io.github.rsgarrido.sazanami.data.local.PlaylistFolderEntity
 import io.github.rsgarrido.sazanami.data.local.PlaylistSongEntity
+import io.github.rsgarrido.sazanami.data.local.PlaylistSongReferenceUpdate
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -369,43 +370,29 @@ class PlaylistsRepository(
     suspend fun addSongsToPlaylist(
         playlistId: Long,
         songs: List<Song>
-    ): Int = membershipMutationMutex.withLock {
-        requireManualPlaylist(playlistId)
-        if (songs.isEmpty()) {
-            return@withLock 0
+    ): Int {
+        val result = addSongsToPlaylists(listOf(playlistId), songs)
+        require(result is PlaylistAdditionResult.Committed) { "Playlist $playlistId is unavailable for manual additions." }
+        return result.destinations.single().insertedCount
+    }
+
+    suspend fun addSongsToPlaylists(
+        playlistIds: List<Long>,
+        songs: List<Song>,
+        librarySongs: Collection<Song> = emptyList()
+    ): PlaylistAdditionResult = withContext(Dispatchers.Default) {
+        val incoming = linkedMapOf<String, Song>()
+        songs.forEach { incoming.putIfAbsent(it.membershipKey(), it) }
+        val libraryIndex = SongReferenceIndex.build(librarySongs)
+        val extraInputKeys = incoming.keys.toMutableSet()
+        for (librarySong in librarySongs) {
+            extraInputKeys.remove(librarySong.membershipKey())
+            if (extraInputKeys.isEmpty()) break
         }
-
-        val distinctSongs = songs.distinctBy(Song::membershipKey)
-        val incomingIndex = SongReferenceIndex.build(distinctSongs)
-        val existingMembershipKeys = playlistDao.getPlaylistSongs(playlistId)
-            .mapNotNullTo(mutableSetOf()) { existing ->
-                (incomingIndex.resolve(existing.toSongReference()) as? SongReferenceResolution.Resolved)
-                    ?.song
-                    ?.membershipKey()
-            }
-        val songsToInsert = distinctSongs.filter { it.membershipKey() !in existingMembershipKeys }
-        if (songsToInsert.isEmpty()) return@withLock 0
-
-        val now = System.currentTimeMillis()
-        val firstPosition = playlistDao.getLastPositionForPlaylist(playlistId) + 1
-
-        val playlistSongEntities = songsToInsert.mapIndexed { index, song ->
-            playlistSongEntity(
-                playlistId = playlistId,
-                position = firstPosition + index,
-                song = song,
-                addedAt = now
-            )
+        val extraInputIndex = SongReferenceIndex.build(extraInputKeys.map(incoming::getValue))
+        membershipMutationMutex.withLock {
+            playlistDao.appendSongsToPlaylists(playlistIds.distinct(), incoming, libraryIndex, extraInputIndex)
         }
-
-        playlistDao.insertPlaylistSongs(playlistSongEntities)
-
-        playlistDao.updatePlaylistTimestamp(
-            playlistId = playlistId,
-            updatedAt = now
-        )
-
-        songsToInsert.size
     }
 
     suspend fun removePlaylistSong(
@@ -422,15 +409,13 @@ class PlaylistsRepository(
 
     suspend fun reorderPlaylistSongs(
         playlistId: Long,
-        orderedPlaylistSongIds: List<Long>
-    ): Boolean {
-        requireManualPlaylist(playlistId)
-        return playlistDao.updatePlaylistSongOrder(
+        change: PlaylistOrderChange
+    ): PlaylistOrderResult =
+        playlistDao.updatePlaylistSongOrder(
             playlistId = playlistId,
-            orderedPlaylistSongIds = orderedPlaylistSongIds,
+            change = change,
             updatedAt = System.currentTimeMillis()
         )
-    }
 
     suspend fun updateSongReferencesAfterTagEdit(
         originalSong: Song,
@@ -449,7 +434,7 @@ class PlaylistsRepository(
                 playlistSong.withSongReference(updatedSong).takeIf { it != playlistSong }
             } else null
         }
-        if (updates.isNotEmpty()) playlistDao.updatePlaylistSongs(updates)
+        if (updates.isNotEmpty()) playlistDao.updatePlaylistSongReferences(updates.map(::PlaylistSongReferenceUpdate))
     }
 
     suspend fun reconcileSongReferences(songs: Collection<Song>): SongReferenceReconciliation {
@@ -468,7 +453,7 @@ class PlaylistsRepository(
         playlistDao.getAllPlaylistSongEntities()
 
     internal suspend fun applyReferenceBackfill(plan: PlaylistReferenceBackfill) {
-        if (plan.rows.isNotEmpty()) playlistDao.updatePlaylistSongs(plan.rows)
+        if (plan.rows.isNotEmpty()) playlistDao.updatePlaylistSongReferences(plan.rows.map(::PlaylistSongReferenceUpdate))
     }
 
     private suspend fun requireManualPlaylist(playlistId: Long) {
@@ -521,7 +506,7 @@ private fun BackupPlaylistSong.toEntity(playlistId: Long): PlaylistSongEntity {
     )
 }
 
-private fun playlistSongEntity(
+internal fun playlistSongEntity(
     playlistId: Long,
     position: Int,
     song: Song,

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.rsgarrido.sazanami.data.PlayerTheme
+import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.TabletLandscapeTheme
 import androidx.datastore.preferences.preferencesDataStoreFile
 import io.github.rsgarrido.sazanami.data.FolderSelection
@@ -19,6 +20,7 @@ import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerPresetIden
 import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerPresetIdentity.User
 import io.github.rsgarrido.sazanami.ui.library.LibraryViewCategory
 import io.github.rsgarrido.sazanami.ui.library.LibraryViewMode
+import io.github.rsgarrido.sazanami.ui.library.LibraryViewOption
 import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerPresetEditorCommit
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkTransitionStyle
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernSeekbarStyle
@@ -45,6 +47,99 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AppPreferencesMigrationTest {
+    @Test
+    fun explicitPlaylistPresentationPersistsAndOlderRestoreClearsIt() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val filename = "playlist_presentation_${System.nanoTime()}"
+        val writer = SupervisorJob()
+        val reader = SupervisorJob()
+        try {
+            val repository = AppPreferencesRepository.create(
+                context, CoroutineScope(writer + Dispatchers.IO), filename, emptyList()
+            )
+            repository.setLibraryView(LibraryViewCategory.SONGS, LibraryViewMode.GRID, 3)
+            repository.setPlaylistPresentation(LibraryViewOption.COMPACT_LIST)
+            repository.setPlaylistPresentation(LibraryViewOption.GRID_2)
+            writer.cancelAndJoin()
+
+            val reopened = AppPreferencesRepository.create(
+                context, CoroutineScope(reader + Dispatchers.IO), filename, emptyList()
+            )
+            val saved = withTimeout(5_000) { reopened.awaitLoadedState() }
+            assertEquals(LibraryViewOption.GRID_2, saved.playlistPresentation)
+            assertEquals(LibraryViewMode.GRID, saved.songsViewMode)
+            assertEquals(3, saved.songsGridColumnCount)
+
+            // Session 4E stores the active grid but has no separate remembered preference.
+            reopened.replaceAll(saved.copy(rememberedPlaylistGrid = null))
+            reopened.setPlaylistPresentation(LibraryViewOption.COMPACT_LIST)
+            val compact = withTimeout(5_000) {
+                reopened.state.first { it.playlistPresentation == LibraryViewOption.COMPACT_LIST }
+            }
+            assertEquals(LibraryViewOption.GRID_2, compact.rememberedPlaylistGrid)
+            reopened.setPlaylistPresentation(LibraryViewOption.ADAPTIVE_GRID)
+            val automatic = withTimeout(5_000) {
+                reopened.state.first { it.playlistPresentation == LibraryViewOption.ADAPTIVE_GRID }
+            }
+            assertEquals(LibraryViewOption.ADAPTIVE_GRID, automatic.rememberedPlaylistGrid)
+            reopened.replaceAll(compact)
+            val restoredCompact = withTimeout(5_000) {
+                reopened.state.first { it.playlistPresentation == LibraryViewOption.COMPACT_LIST }
+            }
+            assertEquals(LibraryViewOption.GRID_2, restoredCompact.rememberedPlaylistGrid)
+
+            // An older backup supplies the legacy view and column count only.
+            reopened.replaceAll(saved.copy(playlistPresentation = null, rememberedPlaylistGrid = null))
+            val restored = withTimeout(5_000) { reopened.state.first { it.isLoaded && it.playlistPresentation == null } }
+            assertEquals(2, restored.playlistsGridColumnCount)
+            assertEquals(null, restored.rememberedPlaylistGrid)
+            assertEquals(LibraryViewOption.ADAPTIVE_GRID,
+                LibraryViewOption.playlistFromStorage(null, restored.playlistsViewMode))
+            assertEquals(3, restored.songsGridColumnCount)
+        } finally {
+            writer.cancelAndJoin()
+            reader.cancelAndJoin()
+            context.preferencesDataStoreFile(filename).delete()
+        }
+    }
+
+    @Test
+    fun playlistPickerSortPersistsIndependentlyFromLibraryViewPreferences() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val filename = "playlist_picker_sort_${System.nanoTime()}"
+        val writer = SupervisorJob()
+        val reader = SupervisorJob()
+        try {
+            val repository = AppPreferencesRepository.create(
+                context, CoroutineScope(writer + Dispatchers.IO), filename, emptyList()
+            )
+            assertEquals(
+                PlaylistPickerSort.RECENTLY_MODIFIED,
+                withTimeout(5_000) { repository.awaitLoadedState() }.playlistPickerSort
+            )
+            repository.setLibraryView(LibraryViewCategory.PLAYLISTS, LibraryViewMode.GRID, 3)
+            repository.setPlaylistPickerSort(PlaylistPickerSort.NAME_DESCENDING)
+            writer.cancelAndJoin()
+
+            val reopened = AppPreferencesRepository.create(
+                context, CoroutineScope(reader + Dispatchers.IO), filename, emptyList()
+            )
+            val restored = withTimeout(5_000) { reopened.awaitLoadedState() }
+            assertEquals(PlaylistPickerSort.NAME_DESCENDING, restored.playlistPickerSort)
+            assertEquals(LibraryViewMode.GRID, restored.playlistsViewMode)
+            assertEquals(3, restored.playlistsGridColumnCount)
+            assertEquals(
+                PlaylistPickerSort.RECENTLY_MODIFIED,
+                decodeAppPreferences(mutablePreferencesOf(stringPreferencesKey("playlist_picker_sort") to "unknown"))
+                    .playlistPickerSort
+            )
+        } finally {
+            writer.cancelAndJoin()
+            reader.cancelAndJoin()
+            context.preferencesDataStoreFile(filename).delete()
+        }
+    }
+
     @Test
     fun tabletLandscapePreferencePersistsAcrossReopenWithoutReplacingNormalThemeOrColors() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()

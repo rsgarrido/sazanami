@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
 import io.github.rsgarrido.sazanami.ui.library.playlistQueueActions
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistArtworkMode
@@ -105,7 +106,7 @@ fun PlaylistDetailScreen(
     onResetArtworkClick: (Playlist) -> Unit,
     onMovePlaylistClick: (Playlist, Long?) -> Unit,
     onAddSongsClick: (List<Song>) -> Unit,
-    onReorderPlaylistSongs: (Long, List<Long>) -> Unit,
+    onReorderPlaylistSongs: (Long, PlaylistOrderChange) -> Unit,
     onSongClick: (Song, List<Song>) -> Unit,
     onPlayNextClick: (Song) -> Unit,
     onAddToQueueClick: (Song) -> Unit,
@@ -121,9 +122,9 @@ fun PlaylistDetailScreen(
     var actionSheetTarget by remember { mutableStateOf<LibraryItemActionSheetTarget?>(null) }
     var renameDialogVisible by remember { mutableStateOf(false) }
     var deleteDialogVisible by remember { mutableStateOf(false) }
-    var addSongsVisible by remember { mutableStateOf(false) }
+    var addSongsVisible by rememberSaveable(playlist.playlistId) { mutableStateOf(false) }
     var movePlaylistVisible by remember { mutableStateOf(false) }
-    var isEditingOrder by remember { mutableStateOf(false) }
+    var isEditingOrder by rememberSaveable(playlist.playlistId) { mutableStateOf(false) }
     var smartEditorData by remember(playlist.playlistId) { mutableStateOf<io.github.rsgarrido.sazanami.controller.SmartPlaylistUiData?>(null) }
     var smartActionError by remember(playlist.playlistId) { mutableStateOf<Int?>(null) }
     var isRefreshingSnapshot by remember(playlist.playlistId) { mutableStateOf(false) }
@@ -167,6 +168,7 @@ fun PlaylistDetailScreen(
                     })
                     add(LibraryItemAction(resources.getString(R.string.playlist_edit_order), Icons.Filled.DragHandle) {
                         sortFieldName = PlaylistSongSortField.CUSTOM.name
+                        sortDirectionName = LibrarySortDirection.ASCENDING.name
                         isEditingOrder = true
                     })
                 }
@@ -256,10 +258,10 @@ fun PlaylistDetailScreen(
         )
 
         when {
-            isEditingOrder -> PlaylistReorderSongList(
+            isEditingOrder && !isLoading -> PlaylistReorderSongList(
                 playlistSongRows = playlistSongRows,
-                onOrderCommitted = { orderedIds ->
-                    onReorderPlaylistSongs(playlist.playlistId, orderedIds)
+                onOrderCommitted = { change ->
+                    onReorderPlaylistSongs(playlist.playlistId, change)
                 },
                 bottomContentPadding = bottomContentPadding,
                 modifier = Modifier.fillMaxSize()
@@ -279,6 +281,7 @@ fun PlaylistDetailScreen(
                 allowManualRemoval = allowsManualPlaylistActions(playlist),
                 onEditSongTagsClick = onEditSongTagsClick,
                 listState = listState,
+                fastScrollSessionKey = Triple(playlist.playlistId, sortField, sortDirection),
                 headerContent = {
                     PlaylistDetailHero(
                         playlist = playlist,
@@ -356,9 +359,10 @@ fun PlaylistDetailScreen(
 
     if (addSongsVisible) {
         PlaylistAddSongsScreen(
+            playlistId = playlist.playlistId,
             playlistName = playlist.name,
             allSongs = allSongs,
-            playlistSongRows = playlistSongRows,
+            existingMembershipKeys = playlist.songMembershipKeys,
             onDismiss = { addSongsVisible = false },
             onAddSongs = onAddSongsClick
         )

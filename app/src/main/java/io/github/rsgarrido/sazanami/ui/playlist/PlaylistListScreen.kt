@@ -1,6 +1,5 @@
 package io.github.rsgarrido.sazanami.ui.playlist
 
-import io.github.rsgarrido.sazanami.ui.readableContentWidth
 import android.content.res.Resources
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
@@ -9,27 +8,25 @@ import io.github.rsgarrido.sazanami.R
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
@@ -61,12 +58,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
-import io.github.rsgarrido.sazanami.ui.library.collectionGridMinimumWidth
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -92,11 +89,9 @@ import io.github.rsgarrido.sazanami.ui.library.LibrarySharedArtworkSourceScope
 import io.github.rsgarrido.sazanami.ui.library.LibrarySharedArtworkSourceSlotTreatment
 import io.github.rsgarrido.sazanami.ui.library.LocalLibraryQueueUi
 import io.github.rsgarrido.sazanami.ui.library.libraryItemActions
-import io.github.rsgarrido.sazanami.ui.library.LibraryViewMode
+import io.github.rsgarrido.sazanami.ui.library.LibraryViewOption
 import io.github.rsgarrido.sazanami.ui.library.LibraryLayoutMotionDurationMillis
 import io.github.rsgarrido.sazanami.ui.library.LibrarySortDirection
-import io.github.rsgarrido.sazanami.ui.library.ResetLazyGridOnSortChange
-import io.github.rsgarrido.sazanami.ui.library.ResetLazyListOnSortChange
 import io.github.rsgarrido.sazanami.ui.library.compareKnownPositiveLong
 import io.github.rsgarrido.sazanami.ui.library.compareLibraryText
 
@@ -126,9 +121,10 @@ fun PlaylistListScreen(
     onImportPlaylistClick: () -> Unit,
     onChangeArtworkClick: (Playlist) -> Unit,
     onResetArtworkClick: (Playlist) -> Unit,
-    viewMode: LibraryViewMode,
+    presentation: LibraryViewOption,
     bottomContentPadding: Dp = 0.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onGridColumnsChanged: (Int?) -> Unit = {}
 ) {
     val resources = LocalResources.current
     val homePinUi = LocalHomePinUi.current
@@ -150,11 +146,8 @@ fun PlaylistListScreen(
     }
     val sortField = PlaylistSortField.valueOf(sortFieldName)
     val sortDirection = LibrarySortDirection.valueOf(sortDirectionName)
-    val sortKey = sortField to sortDirection
-    val listState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
-    ResetLazyListOnSortChange(sortKey, listState)
-    ResetLazyGridOnSortChange(sortKey, gridState)
+    val sortKey = "${sortField.name}:${sortDirection.name}"
+    val collectionStates = rememberSaveableStateHolder()
     val currentFolder = folders.firstOrNull { it.folderId == selectedFolderId }
     val visiblePlaylists = remember(playlists, selectedFolderId, sortField, sortDirection) {
         sortField.sort(
@@ -360,103 +353,91 @@ fun PlaylistListScreen(
             }
         }
 
-        val collectionIsEmpty = visiblePlaylists.isEmpty() &&
-            (currentFolder != null || folders.isEmpty())
-        if (collectionIsEmpty) {
+        val shownFolders = if (currentFolder == null) folders else emptyList()
+        if (visiblePlaylists.isEmpty() && shownFolders.isEmpty()) {
             PlaylistCollectionEmptyState(inFolder = currentFolder != null)
-        } else if (viewMode == LibraryViewMode.LIST) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).readableContentWidth(),
-                contentPadding = PaddingValues(bottom = bottomContentPadding + 8.dp)
-            ) {
-                if (currentFolder == null) {
-                    items(
-                        items = folders,
-                        key = { folder -> playlistFolderLazyListKey(folder.folderId) }
-                    ) { folder ->
-                        PlaylistFolderRow(
-                            folder = folder,
-                            onClick = { onFolderSelected(folder.folderId) },
-                            onMoreClick = { showFolderActions(folder) },
-                            modifier = Modifier.animateItem(
-                                placementSpec = tween(
-                                    durationMillis = LibraryLayoutMotionDurationMillis,
-                                    easing = FastOutSlowInEasing
-                                )
-                            )
-                        )
-                    }
-                }
-                items(
-                    items = visiblePlaylists,
-                    key = { playlist -> playlistLazyListKey(playlist.playlistId) }
-                ) { playlist ->
-                    PlaylistRow(
-                        playlist = playlist,
-                        onClick = { onPlaylistClick(playlist) },
-                        onMoreClick = { showPlaylistActions(playlist) },
-                        modifier = Modifier.animateItem(
-                            placementSpec = tween(
-                                durationMillis = LibraryLayoutMotionDurationMillis,
-                                easing = FastOutSlowInEasing
-                            )
-                        )
-                    )
-                }
-            }
         } else {
-            val fontScale = LocalDensity.current.fontScale
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Adaptive(collectionGridMinimumWidth(
-                        maxWidth, PlaylistGridLayout.minimumTileWidth, fontScale
-                    )),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 8.dp,
-                        end = 8.dp,
-                        bottom = bottomContentPadding + 8.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (currentFolder == null) {
-                        gridItems(
-                            items = folders,
-                            key = { folder -> playlistFolderLazyListKey(folder.folderId) }
-                        ) { folder ->
-                            PlaylistFolderGridTile(
-                                folder = folder,
-                                onClick = { onFolderSelected(folder.folderId) },
-                                onMoreClick = { showFolderActions(folder) },
-                                modifier = Modifier.animateItem(
-                                    placementSpec = tween(
-                                        durationMillis = LibraryLayoutMotionDurationMillis,
-                                        easing = FastOutSlowInEasing
+            val itemKeys = remember(shownFolders, visiblePlaylists) {
+                shownFolders.map { playlistFolderLazyListKey(it.folderId) } +
+                    visiblePlaylists.map { playlistLazyListKey(it.playlistId) }
+            }
+            collectionStates.SaveableStateProvider(currentFolder?.folderId ?: "root") {
+                PlaylistCollectionViewport(
+                    presentation = presentation,
+                    sortKey = sortKey,
+                    itemKeys = itemKeys,
+                    bottomInset = bottomContentPadding,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    onGridColumnsChanged = onGridColumnsChanged,
+                    list = { listState ->
+                        val compact = presentation == LibraryViewOption.COMPACT_LIST
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = bottomContentPadding + 8.dp)
+                        ) {
+                            items(shownFolders, key = { playlistFolderLazyListKey(it.folderId) }) { folder ->
+                                PlaylistFolderRow(
+                                    folder = folder,
+                                    onClick = { onFolderSelected(folder.folderId) },
+                                    onMoreClick = { showFolderActions(folder) },
+                                    compact = compact,
+                                    modifier = Modifier.animateItem(
+                                        placementSpec = tween(LibraryLayoutMotionDurationMillis, easing = FastOutSlowInEasing)
                                     )
                                 )
-                            )
+                            }
+                            items(visiblePlaylists, key = { playlistLazyListKey(it.playlistId) }) { playlist ->
+                                PlaylistRow(
+                                    playlist = playlist,
+                                    onClick = { onPlaylistClick(playlist) },
+                                    onMoreClick = { showPlaylistActions(playlist) },
+                                    compact = compact,
+                                    modifier = Modifier.animateItem(
+                                        placementSpec = tween(LibraryLayoutMotionDurationMillis, easing = FastOutSlowInEasing)
+                                    )
+                                )
+                            }
+                        }
+                    },
+                    grid = { gridState, sizing ->
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(sizing.columns),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = PlaylistGridPadding,
+                                end = PlaylistGridPadding,
+                                bottom = bottomContentPadding + 8.dp
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(PlaylistGridSpacing),
+                            verticalArrangement = Arrangement.spacedBy(PlaylistGridSpacing)
+                        ) {
+                            gridItems(shownFolders, key = { playlistFolderLazyListKey(it.folderId) }) { folder ->
+                                PlaylistFolderGridTile(
+                                    folder = folder,
+                                    onClick = { onFolderSelected(folder.folderId) },
+                                    onMoreClick = { showFolderActions(folder) },
+                                    dense = sizing.dense,
+                                    modifier = Modifier.animateItem(
+                                        placementSpec = tween(LibraryLayoutMotionDurationMillis, easing = FastOutSlowInEasing)
+                                    )
+                                )
+                            }
+                            gridItems(visiblePlaylists, key = { playlistLazyListKey(it.playlistId) }) { playlist ->
+                                PlaylistGridTile(
+                                    playlist = playlist,
+                                    onClick = { onPlaylistClick(playlist) },
+                                    onMoreClick = { showPlaylistActions(playlist) },
+                                    dense = sizing.dense,
+                                    modifier = Modifier.animateItem(
+                                        placementSpec = tween(LibraryLayoutMotionDurationMillis, easing = FastOutSlowInEasing)
+                                    )
+                                )
+                            }
                         }
                     }
-                    gridItems(
-                        items = visiblePlaylists,
-                        key = { playlist -> playlistLazyListKey(playlist.playlistId) }
-                    ) { playlist ->
-                        PlaylistGridTile(
-                            playlist = playlist,
-                            onClick = { onPlaylistClick(playlist) },
-                            onMoreClick = { showPlaylistActions(playlist) },
-                            modifier = Modifier.animateItem(
-                                placementSpec = tween(
-                                    durationMillis = LibraryLayoutMotionDurationMillis,
-                                    easing = FastOutSlowInEasing
-                                )
-                            )
-                        )
-                    }
-                }
+                )
             }
         }
     }
@@ -549,12 +530,13 @@ private fun PlaylistFolderRow(
     folder: PlaylistFolder,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
+    compact: Boolean,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .padding(horizontal = 12.dp, vertical = if (compact) 3.dp else 5.dp)
             .libraryItemActions(
                 clickLabel = stringResource(R.string.playlist_open_item, folder.name),
                 onClick = onClick,
@@ -565,22 +547,22 @@ private fun PlaylistFolderRow(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(if (compact) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
         ) {
-            Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.size(if (compact) 44.dp else 72.dp), contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.Filled.Folder,
                     contentDescription = null,
-                    modifier = Modifier.size(52.dp),
+                    modifier = Modifier.size(if (compact) 32.dp else 52.dp),
                     tint = AppShellAccent
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = folder.name,
-                    style = AppShellTypography.FeaturedSongTitle,
+                    style = if (compact) MaterialTheme.typography.titleSmall else AppShellTypography.FeaturedSongTitle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -602,12 +584,13 @@ private fun PlaylistRow(
     playlist: Playlist,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
+    compact: Boolean,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .padding(horizontal = 12.dp, vertical = if (compact) 3.dp else 5.dp)
             .libraryItemActions(
                 clickLabel = stringResource(R.string.playlist_open_item, playlist.name),
                 onClick = onClick,
@@ -621,9 +604,9 @@ private fun PlaylistRow(
         )
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(if (compact) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
         ) {
             LibrarySharedArtworkSource(
                 key = LibrarySharedArtworkKey.Playlist(
@@ -631,19 +614,20 @@ private fun PlaylistRow(
                     sourceScope = LibrarySharedArtworkSourceScope.LIBRARY_COLLECTION
                 ),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.size(72.dp),
+                modifier = Modifier.size(if (compact) 44.dp else 72.dp),
                 slotTreatment = LibrarySharedArtworkSourceSlotTreatment.SUBDUED_ARTWORK
             ) { artworkModifier ->
                 PlaylistArtwork(
                     playlist = playlist,
                     contentDescription = stringResource(R.string.playlist_artwork_for, playlist.name),
-                    modifier = artworkModifier
+                    modifier = artworkModifier,
+                    prefetchDisplay = !compact
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = playlist.name,
-                    style = AppShellTypography.FeaturedSongTitle,
+                    style = if (compact) MaterialTheme.typography.titleSmall else AppShellTypography.FeaturedSongTitle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -654,7 +638,7 @@ private fun PlaylistRow(
                 )
                 if (playlist.type == PlaylistType.SMART) {
                     Text(
-                        text = playlistCollectionKindText(playlist),
+                        text = if (compact) stringResource(compactPlaylistKindRes(playlist)) else playlistCollectionKindText(playlist),
                         style = MaterialTheme.typography.labelSmall,
                         color = AppShellAccent
                     )
@@ -675,6 +659,7 @@ private fun PlaylistFolderGridTile(
     folder: PlaylistFolder,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
+    dense: Boolean,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -689,7 +674,9 @@ private fun PlaylistFolderGridTile(
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = if (dense) 5.dp else 10.dp, vertical = if (dense) 6.dp else 10.dp)
+        ) {
             Box(
                 modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                 contentAlignment = Alignment.Center
@@ -697,30 +684,30 @@ private fun PlaylistFolderGridTile(
                 Icon(
                     Icons.Filled.Folder,
                     contentDescription = null,
-                    modifier = Modifier.size(72.dp),
+                    modifier = Modifier.size(if (dense) 40.dp else 72.dp),
                     tint = AppShellAccent
                 )
                 IconButton(onClick = onMoreClick, modifier = Modifier.align(Alignment.TopEnd)) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.playlist_more_options_for, folder.name))
+                    PlaylistGridOverflowIcon(folder.name, dense)
                 }
             }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = PlaylistGridLayout.metadataHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
-                    .padding(top = 8.dp)
+                    .heightIn(min = playlistGridMetadataHeight(dense))
+                    .padding(top = if (dense) 4.dp else 8.dp)
             ) {
                 Text(
                     folder.name,
-                    style = AppShellTypography.FeaturedSongTitle,
+                    style = if (dense) MaterialTheme.typography.titleSmall else AppShellTypography.FeaturedSongTitle,
                     maxLines = PlaylistGridLayout.titleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     pluralStringResource(R.plurals.playlist_folder_count, folder.playlistCount, folder.playlistCount),
-                    style = AppShellTypography.SongSubtitle,
+                    style = if (dense) MaterialTheme.typography.labelSmall else AppShellTypography.SongSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = PlaylistGridLayout.secondaryMaxLines,
+                    maxLines = if (dense) 2 else PlaylistGridLayout.secondaryMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -733,6 +720,7 @@ private fun PlaylistGridTile(
     playlist: Playlist,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
+    dense: Boolean,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -747,7 +735,9 @@ private fun PlaylistGridTile(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = if (dense) 5.dp else 10.dp, vertical = if (dense) 6.dp else 10.dp)
+        ) {
             Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
                 LibrarySharedArtworkSource(
                     key = LibrarySharedArtworkKey.Playlist(
@@ -761,39 +751,76 @@ private fun PlaylistGridTile(
                     PlaylistArtwork(
                         playlist = playlist,
                         contentDescription = stringResource(R.string.playlist_artwork_for, playlist.name),
-                        modifier = artworkModifier
+                        modifier = artworkModifier,
+                        prefetchDisplay = !dense
                     )
                 }
                 IconButton(onClick = onMoreClick, modifier = Modifier.align(Alignment.TopEnd)) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.playlist_more_options_for, playlist.name))
+                    PlaylistGridOverflowIcon(playlist.name, dense)
                 }
             }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = PlaylistGridLayout.metadataHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
-                    .padding(top = 8.dp)
+                    .heightIn(min = playlistGridMetadataHeight(dense))
+                    .padding(top = if (dense) 4.dp else 8.dp)
             ) {
                 Text(
                     playlist.name,
-                    style = AppShellTypography.FeaturedSongTitle,
+                    style = if (dense) MaterialTheme.typography.titleSmall else AppShellTypography.FeaturedSongTitle,
                     maxLines = PlaylistGridLayout.titleMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    playlistGridMetadataText(LocalResources.current, playlist),
-                    style = AppShellTypography.SongSubtitle,
-                    color = if (playlist.type == PlaylistType.SMART) {
-                        AppShellAccent
+                    text = if (dense || playlist.type == PlaylistType.SMART) {
+                        pluralStringResource(R.plurals.song_count, playlist.songCount, playlist.songCount)
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        playlistGridMetadataText(LocalResources.current, playlist)
                     },
-                    maxLines = PlaylistGridLayout.secondaryMaxLines,
+                    style = if (dense) MaterialTheme.typography.labelSmall else AppShellTypography.SongSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (dense) 2 else PlaylistGridLayout.secondaryMaxLines,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (playlist.type == PlaylistType.SMART) {
+                    Text(
+                        text = if (dense) stringResource(compactPlaylistKindRes(playlist))
+                        else playlistGridMetadataText(LocalResources.current, playlist),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppShellAccent,
+                        maxLines = if (dense) 2 else 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun PlaylistGridOverflowIcon(name: String, dense: Boolean) {
+    Icon(
+        Icons.Filled.MoreVert,
+        contentDescription = stringResource(R.string.playlist_more_options_for, name),
+        modifier = if (dense) {
+            Modifier.size(26.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                .padding(2.dp)
+        } else {
+            Modifier
+        }
+    )
+}
+
+@Composable
+private fun playlistGridMetadataHeight(dense: Boolean): Dp =
+    (if (dense) 80.dp else PlaylistGridLayout.metadataHeight) * LocalDensity.current.fontScale.coerceAtLeast(1f)
+
+@StringRes
+private fun compactPlaylistKindRes(playlist: Playlist): Int = when (playlist.membershipBehavior) {
+    PlaylistMembershipBehavior.GENERATED_SMART_LIVE,
+    PlaylistMembershipBehavior.GENERATED_SMART_SNAPSHOT -> R.string.playlist_collection_generated
+    else -> R.string.smart_playlist_collection_smart
 }
 
 @Composable

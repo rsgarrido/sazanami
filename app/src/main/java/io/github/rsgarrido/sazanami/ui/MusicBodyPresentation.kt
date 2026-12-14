@@ -31,6 +31,7 @@ import io.github.rsgarrido.sazanami.data.PocketAdvanceConsoleFinish
 import io.github.rsgarrido.sazanami.data.PocketAdvanceLcdPalette
 import io.github.rsgarrido.sazanami.data.PocketAdvanceControlsFinish
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.Song
@@ -137,7 +138,7 @@ internal fun prepareMusicBodyPresentation(
     onExportBackupClick: () -> Unit,
     onRestoreBackupClick: () -> Unit,
     onPlaylistSelected: (Playlist) -> Unit,
-    onReorderPlaylistSongs: (Long, List<Long>) -> Unit,
+    onReorderPlaylistSongs: (Long, PlaylistOrderChange) -> Unit,
     isSleepTimerActive: Boolean,
     sleepTimerDisplayText: String,
     recentlyPlayedSongs: List<Song>,

@@ -34,7 +34,10 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
+import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
+import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.PlaybackQueueRepository
 import io.github.rsgarrido.sazanami.data.TagEditorRepository
@@ -134,6 +137,9 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
 import io.github.rsgarrido.sazanami.ui.state.LibraryAppearanceUiState
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistPickerRequests
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditionSource
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditions
 import io.github.rsgarrido.sazanami.ui.state.LibraryCategoryAppearance
 import io.github.rsgarrido.sazanami.ui.state.PlayerAppearanceUiState
 import io.github.rsgarrido.sazanami.data.preferences.AppFont
@@ -159,6 +165,9 @@ class MusicViewModel(
     private var refreshOpenHistoryReconciliation: () -> Unit = {}
 
     private val appPreferencesRepository = AppPreferencesRepository.getInstance(appContext)
+    internal val playlistPickerRequests = PlaylistPickerRequests()
+    internal val playlistPickerSort = appPreferencesRepository.state.map { it.playlistPickerSort }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PlaylistPickerSort.RECENTLY_MODIFIED)
     private val defaultPlayerPresets = appPreferencesRepository.defaultPlayerPresets
     internal val defaultPlayerPresetAuthority = DefaultPlayerPresetAuthority(defaultPlayerPresets, viewModelScope)
     private val tagEditorRepository = TagEditorRepository()
@@ -346,8 +355,10 @@ class MusicViewModel(
                 preferences.artistsGridColumnCount
             ),
             playlists = LibraryCategoryAppearance(
-                preferences.playlistsViewMode,
-                preferences.playlistsGridColumnCount
+                preferences.playlistPresentation?.viewMode ?: preferences.playlistsViewMode,
+                preferences.playlistPresentation?.gridColumnCount ?: preferences.playlistsGridColumnCount,
+                preferences.playlistPresentation,
+                preferences.rememberedPlaylistGrid
             ),
             isLoaded = preferences.isLoaded
         )
@@ -540,12 +551,20 @@ class MusicViewModel(
     fun selectLibraryViewOption(category: LibraryViewCategory, option: LibraryViewOption) {
         val current = libraryAppearanceUiState.value.category(category)
         viewModelScope.launch {
-            appPreferencesRepository.setLibraryView(
-                category = category,
-                mode = option.viewMode,
-                gridColumnCount = option.gridColumnCount ?: current.gridColumnCount
-            )
+            if (category == LibraryViewCategory.PLAYLISTS) {
+                appPreferencesRepository.setPlaylistPresentation(option)
+            } else {
+                appPreferencesRepository.setLibraryView(
+                    category = category,
+                    mode = option.viewMode,
+                    gridColumnCount = option.gridColumnCount ?: current.gridColumnCount
+                )
+            }
         }
+    }
+
+    internal fun selectPlaylistPickerSort(sort: PlaylistPickerSort) {
+        viewModelScope.launch { appPreferencesRepository.setPlaylistPickerSort(sort) }
     }
 
     fun addHomePin(pin: HomePin) {
@@ -670,6 +689,16 @@ class MusicViewModel(
         }
     )
     private val librarySelectionController = LibrarySelectionController()
+    internal val playlistAdditions = PlaylistAdditions(viewModelScope) { source, playlistIds, targetSongs ->
+        val originalSelection = playlistPickerRequests.bulkLibrarySelection
+        libraryController.addSongsToPlaylists(playlistIds, targetSongs).also { result ->
+            if (source == PlaylistAdditionSource.BulkPicker && result is PlaylistAdditionResult.Committed &&
+                originalSelection != null && librarySelectionController.uiState.value == originalSelection
+            ) {
+                librarySelectionController.clear()
+            }
+        }
+    }
     val lyricsEditor = io.github.rsgarrido.sazanami.lyrics.LyricsEditorController(
         storage = LocalLyricsServices.shared(appContext).overrides,
         repository = lyricsRepository,
@@ -1252,9 +1281,10 @@ class MusicViewModel(
     fun createPlaylistWithSongs(
         playlistName: String,
         initialSongs: List<Song>,
+        folderId: Long? = null,
         onComplete: (Result<Playlist>) -> Unit = {}
     ) {
-        libraryController.createPlaylistWithSongs(playlistName, initialSongs, onComplete)
+        libraryController.createPlaylistWithSongs(playlistName, initialSongs, folderId, onComplete)
     }
 
     fun createPlaylistFolder(name: String) {
@@ -1430,37 +1460,19 @@ class MusicViewModel(
         }
     }
 
-    fun addSongToPlaylist(
-        playlist: Playlist,
-        song: Song
-    ) {
-        libraryController.addSongToPlaylist(
-            playlist = playlist,
-            song = song
-        )
-    }
-
-    fun addSongsToPlaylist(
-        playlist: Playlist,
-        songs: List<Song>
-    ) {
-        libraryController.addSongsToPlaylist(
-            playlist = playlist,
-            songs = songs
-        )
-    }
-
     fun removePlaylistSong(playlistSong: PlaylistSong) {
         libraryController.removePlaylistSong(playlistSong)
     }
 
     fun reorderPlaylistSongs(
         playlistId: Long,
-        orderedPlaylistSongIds: List<Long>
+        change: PlaylistOrderChange,
+        onFailure: (Int) -> Unit
     ) {
         libraryController.reorderPlaylistSongs(
             playlistId = playlistId,
-            orderedPlaylistSongIds = orderedPlaylistSongIds
+            change = change,
+            onFailure = onFailure
         )
     }
 

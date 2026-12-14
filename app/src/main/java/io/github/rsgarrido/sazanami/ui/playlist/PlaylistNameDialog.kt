@@ -1,5 +1,7 @@
 package io.github.rsgarrido.sazanami.ui.playlist
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
@@ -7,9 +9,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import io.github.rsgarrido.sazanami.R
 
 @Composable
@@ -19,10 +22,11 @@ fun PlaylistNameDialog(
     initialName: String = "",
     existingPlaylistNames: List<String> = emptyList(),
     originalName: String? = null,
+    description: String? = null,
     onDismiss: () -> Unit,
     onConfirmClick: (String) -> Unit
 ) {
-    var playlistName by remember {
+    var playlistName by rememberSaveable(initialName) {
         mutableStateOf(initialName)
     }
 
@@ -45,22 +49,25 @@ fun PlaylistNameDialog(
             Text(text = title)
         },
         text = {
-            OutlinedTextField(
-                value = playlistName,
-                onValueChange = { value ->
-                    playlistName = value
-                },
-                label = {
-                    Text(text = stringResource(R.string.playlist_name_label))
-                },
-                singleLine = true,
-                isError = errorMessage != null,
-                supportingText = {
-                    if (errorMessage != null) {
-                        Text(text = errorMessage)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (description != null) Text(description)
+                OutlinedTextField(
+                    value = playlistName,
+                    onValueChange = { value ->
+                        playlistName = value
+                    },
+                    label = {
+                        Text(text = stringResource(R.string.playlist_name_label))
+                    },
+                    singleLine = true,
+                    isError = errorMessage != null,
+                    supportingText = {
+                        if (errorMessage != null) {
+                            Text(text = errorMessage)
+                        }
                     }
-                }
-            )
+                )
+            }
         },
         confirmButton = {
             Button(

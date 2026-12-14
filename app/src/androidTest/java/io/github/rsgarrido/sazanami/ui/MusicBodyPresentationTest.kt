@@ -484,7 +484,7 @@ class MusicBodyPresentationTest {
         lateinit var help: SettingsHelpNavigation
         val selectionState = mutableStateOf(LibrarySelectionUiState())
         val queueActions = QueueSnackbarActions(emptySet(), {}, {}, { _, _ -> }, { _, _ -> })
-        val playlistActions = PlaylistSnackbarActions({ _, _ -> }, { _, _ -> }, {})
+        val playlistActions = PlaylistSnackbarActions({ _, _ -> }, {})
         val equalizerActions = EqualizerUiActions(
             onBack = {},
             onEnabledChanged = {},

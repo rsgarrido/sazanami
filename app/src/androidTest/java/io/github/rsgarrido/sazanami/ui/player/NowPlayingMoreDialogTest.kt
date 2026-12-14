@@ -29,8 +29,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -51,6 +54,10 @@ import io.github.rsgarrido.sazanami.ui.ratings.LocalSongRatingUi
 import io.github.rsgarrido.sazanami.ui.ratings.SongRatingUiEnvironment
 import io.github.rsgarrido.sazanami.ui.ratings.SongRatingDialog
 import io.github.rsgarrido.sazanami.ui.playlist.AddToPlaylistDialog
+import io.github.rsgarrido.sazanami.ui.playlist.LocalPlaylistAdditions
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditionSource
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditions
+import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
 import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernExpandedPlayer
@@ -515,18 +522,25 @@ class NowPlayingMoreDialogTest {
                             onOpenLyrics = {}, onAddToPlaylist = openers.addToPlaylist)
                     })
                 pending.value?.let {
-                    AddToPlaylistDialog(emptyList(), listOf(it), onDismiss = { pending.value = null },
-                        onPlaylistSelected = { _, _ -> }, onCreatePlaylist = { _, _ -> })
+                    val scope = rememberCoroutineScope()
+                    val additions = remember(scope) { PlaylistAdditions(scope) { _, _, _ -> PlaylistAdditionResult.Failed } }
+                    CompositionLocalProvider(LocalPlaylistAdditions provides additions) {
+                        AddToPlaylistDialog(emptyList(), listOf(it), PlaylistAdditionSource.SinglePicker,
+                            onDismiss = { pending.value = null }, onCreatePlaylist = { _, _, _ -> })
+                    }
                 }
             }
         }
         composeRule.onNodeWithText("Add to playlist").performClick()
         composeRule.onNodeWithTag(NowPlayingMoreDialogTag).assertDoesNotExist()
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.playlist_add_to_title)).assertExists()
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.playlist_create_new)).assertExists()
+        val createLabel = composeRule.activity.getString(R.string.playlist_create_new)
+        composeRule.onNode(hasText(createLabel) or hasContentDescription(createLabel)).assertExists()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.playlist_picker_confirm_empty)).assertIsNotEnabled()
         composeRule.runOnIdle { assertSame(target, pending.value); current.value = song(2) }
         composeRule.runOnIdle { assertSame(target, pending.value) }
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.settings_cancel)).performClick()
+        val cancelLabel = composeRule.activity.getString(R.string.settings_cancel)
+        composeRule.onNode(hasText(cancelLabel) or hasContentDescription(cancelLabel)).performClick()
         composeRule.runOnIdle { assertEquals(null, pending.value) }
     }
 

@@ -36,6 +36,19 @@
     <string name="library_view_list">Lista</string>
     <string name="library_view_grid_columns">Cuadrícula: %1$d columnas</string>
     <string name="library_view_grid_responsive">Cuadrícula adaptable</string>
+    <string name="library_view_compact_list">Lista compacta</string>
+    <string name="library_view_current_compact_list">Opciones de vista: lista compacta</string>
+    <string name="playlist_view_grid">Cuadrícula</string>
+    <string name="playlist_view_columns">Columnas</string>
+    <string name="playlist_view_columns_auto">Auto</string>
+    <string name="playlist_view_column_number">%1$d</string>
+    <plurals name="playlist_view_rendered_columns">
+        <item quantity="one">Se muestra %1$d columna en esta pantalla.</item>
+        <item quantity="other">Se muestran %1$d columnas en esta pantalla.</item>
+    </plurals>
+    <string name="playlist_grid_preferred_columns">Opciones de vista, densidad de cuadrícula preferida: %d columnas</string>
+    <string name="playlist_collection_generated">Generada</string>
+    <string name="playlist_fast_scroll">Desplazamiento rápido</string>
     <string name="library_view_options">OPCIONES DE VISTA</string>
     <string name="library_view_current_list">Opciones de vista: lista</string>
     <string name="library_view_current_responsive_grid">Opciones de vista: cuadrícula adaptable</string>
@@ -375,6 +388,8 @@
     <string name="playlist_duration_hours">%1$d h</string>
     <string name="playlist_duration_hours_minutes">%1$d h %2$d min</string>
     <string name="playlist_edit_order">Editar orden</string>
+    <string name="playlist_reorder_conflict">La lista cambió. Revisa el orden actual e inténtalo de nuevo.</string>
+    <string name="playlist_reorder_failed">No se pudo guardar el orden de la lista. Inténtalo de nuevo.</string>
     <string name="playlist_done_uppercase">LISTO</string>
     <string name="playlist_play">Reproducir</string>
     <string name="playlist_shuffle">Aleatorio</string>

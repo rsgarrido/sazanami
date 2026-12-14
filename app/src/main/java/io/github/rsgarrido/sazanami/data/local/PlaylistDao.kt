@@ -5,6 +5,17 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
+import io.github.rsgarrido.sazanami.data.PlaylistDestinationAddition
+import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
+import io.github.rsgarrido.sazanami.data.PlaylistOrderResult
+import io.github.rsgarrido.sazanami.data.PlaylistType
+import io.github.rsgarrido.sazanami.data.Song
+import io.github.rsgarrido.sazanami.data.SongReferenceIndex
+import io.github.rsgarrido.sazanami.data.SongReferenceResolution
+import io.github.rsgarrido.sazanami.data.membershipKey
+import io.github.rsgarrido.sazanami.data.playlistSongEntity
+import io.github.rsgarrido.sazanami.data.toSongReference
 
 @Dao
 interface PlaylistDao {
@@ -57,11 +68,23 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists WHERE playlistId = :playlistId LIMIT 1")
     suspend fun getPlaylistById(playlistId: Long): PlaylistEntity?
 
+    @Query("SELECT * FROM playlists WHERE playlistId IN (:ids)")
+    suspend fun getPlaylistsByIds(ids: List<Long>): List<PlaylistEntity>
+
     @Query("SELECT * FROM playlist_folders WHERE folderId = :folderId LIMIT 1")
     suspend fun getPlaylistFolderById(folderId: Long): PlaylistFolderEntity?
 
-    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC")
+    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC, playlistSongId ASC")
     suspend fun getPlaylistSongs(playlistId: Long): List<PlaylistSongEntity>
+
+    @Query(
+        """
+        SELECT * FROM playlist_songs
+        WHERE playlistId = :playlistId AND playlistSongId > :afterId
+        ORDER BY playlistSongId ASC LIMIT :limit
+        """
+    )
+    suspend fun getPlaylistMembershipPage(playlistId: Long, afterId: Long, limit: Int): List<PlaylistSongEntity>
 
     @Query("SELECT COUNT(*) FROM playlists WHERE LOWER(name) = LOWER(:name)")
     suspend fun countPlaylistsWithName(name: String): Int
@@ -102,35 +125,95 @@ interface PlaylistDao {
     @Insert
     suspend fun insertPlaylistSongs(playlistSongs: List<PlaylistSongEntity>): List<Long>
 
+    @Transaction
+    suspend fun appendSongsToPlaylists(
+        playlistIds: List<Long>,
+        incoming: Map<String, Song>,
+        libraryIndex: SongReferenceIndex,
+        extraInputIndex: SongReferenceIndex
+    ): PlaylistAdditionResult {
+        val destinations = playlistIds.chunked(PlaylistAdditionPageSize)
+            .flatMap { getPlaylistsByIds(it) }
+            .associateBy(PlaylistEntity::playlistId)
+        val unavailable = playlistIds.filterTo(linkedSetOf()) {
+            destinations[it]?.type != PlaylistType.MANUAL.name
+        }
+        if (unavailable.isNotEmpty()) return PlaylistAdditionResult.Unavailable(unavailable)
+
+        val now = System.currentTimeMillis()
+        val results = playlistIds.map { playlistId ->
+            val missing = LinkedHashMap(incoming)
+            var afterId = Long.MIN_VALUE
+            while (missing.isNotEmpty()) {
+                val page = getPlaylistMembershipPage(playlistId, afterId, PlaylistAdditionPageSize)
+                for (row in page) {
+                    val reference = row.toSongReference()
+                    val libraryMatch = libraryIndex.resolve(reference)
+                    // Preserve an ambiguous library match even when only one candidate was submitted.
+                    val match = if (libraryMatch == SongReferenceResolution.NotFound) {
+                        extraInputIndex.resolve(reference)
+                    } else {
+                        libraryMatch
+                    }
+                    if (match is SongReferenceResolution.Resolved) missing.remove(match.song.membershipKey())
+                }
+                if (page.size < PlaylistAdditionPageSize) break
+                afterId = page.last().playlistSongId
+            }
+
+            if (missing.isNotEmpty()) {
+                val lastPosition = getLastPositionForPlaylist(playlistId).toLong()
+                check(lastPosition + missing.size <= Int.MAX_VALUE) { "Playlist positions exhausted" }
+                var position = lastPosition + 1
+                for (chunk in missing.values.asSequence().chunked(PlaylistAdditionPageSize)) {
+                    insertPlaylistSongs(chunk.map { song -> playlistSongEntity(playlistId, (position++).toInt(), song, now) })
+                }
+                updatePlaylistTimestamp(playlistId, now)
+            }
+            PlaylistDestinationAddition(
+                playlistId, destinations.getValue(playlistId).name, missing.size, incoming.size - missing.size
+            )
+        }
+        return PlaylistAdditionResult.Committed(results)
+    }
+
     @Update
     suspend fun updatePlaylistSong(playlistSong: PlaylistSongEntity)
 
-    @Update
-    suspend fun updatePlaylistSongs(playlistSongs: List<PlaylistSongEntity>)
+    @Update(entity = PlaylistSongEntity::class)
+    suspend fun updatePlaylistSongReferences(references: List<PlaylistSongReferenceUpdate>)
+
+    @Update(entity = PlaylistSongEntity::class)
+    suspend fun updatePlaylistSongPositions(positions: List<PlaylistSongPositionUpdate>): Int
 
     @Transaction
     suspend fun updatePlaylistSongOrder(
         playlistId: Long,
-        orderedPlaylistSongIds: List<Long>,
+        change: PlaylistOrderChange,
         updatedAt: Long
-    ): Boolean {
-        val playlistSongs = getPlaylistSongs(playlistId)
-        if (
-            orderedPlaylistSongIds.size != playlistSongs.size ||
-            orderedPlaylistSongIds.distinct().size != orderedPlaylistSongIds.size ||
-            orderedPlaylistSongIds.toSet() != playlistSongs
-                .mapTo(mutableSetOf(), PlaylistSongEntity::playlistSongId)
-        ) {
-            return false
+    ): PlaylistOrderResult {
+        if (getPlaylistById(playlistId)?.type != PlaylistType.MANUAL.name) {
+            return PlaylistOrderResult.Conflict
         }
+        val playlistSongs = getPlaylistSongs(playlistId)
+        val currentIds = playlistSongs.map(PlaylistSongEntity::playlistSongId)
+        val orderedIds = change.reorderedIds
+        if (
+            currentIds != change.expectedIds ||
+            orderedIds.size != currentIds.size ||
+            orderedIds.toSet() != currentIds.toSet()
+        ) {
+            return PlaylistOrderResult.Conflict
+        }
+        if (currentIds == orderedIds) return PlaylistOrderResult.Unchanged
+
         val songsById = playlistSongs.associateBy(PlaylistSongEntity::playlistSongId)
-        updatePlaylistSongs(
-            orderedPlaylistSongIds.mapIndexed { position, playlistSongId ->
-                checkNotNull(songsById[playlistSongId]).copy(position = position)
-            }
-        )
+        val updates = orderedIds.mapIndexedNotNull { position, id ->
+            PlaylistSongPositionUpdate(id, position).takeIf { songsById.getValue(id).position != position }
+        }
+        check(updatePlaylistSongPositions(updates) == updates.size)
         updatePlaylistTimestamp(playlistId, updatedAt)
-        return true
+        return PlaylistOrderResult.Changed
     }
 
     @Query("UPDATE playlists SET name = :name, updatedAt = :updatedAt WHERE playlistId = :playlistId")
@@ -224,3 +307,5 @@ interface PlaylistDao {
     @Query("UPDATE playlists SET updatedAt = :updatedAt WHERE playlistId = :playlistId")
     suspend fun updatePlaylistTimestamp(playlistId: Long, updatedAt: Long)
 }
+
+private const val PlaylistAdditionPageSize = 256

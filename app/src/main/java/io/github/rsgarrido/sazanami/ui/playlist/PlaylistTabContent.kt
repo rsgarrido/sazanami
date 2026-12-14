@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistSong
@@ -26,7 +27,7 @@ import io.github.rsgarrido.sazanami.data.SmartPlaylistTemplate
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.player.PlaybackShuffleMode
 import io.github.rsgarrido.sazanami.ui.library.LibraryDetailAnimatedContent
-import io.github.rsgarrido.sazanami.ui.library.LibraryViewMode
+import io.github.rsgarrido.sazanami.ui.library.LibraryViewOption
 
 @Composable
 fun PlaylistsTabContent(
@@ -41,7 +42,7 @@ fun PlaylistsTabContent(
     currentSong: Song?,
     recentlyAddedSongIds: Set<Long>,
     favoriteMembershipKeys: Set<String>,
-    viewMode: LibraryViewMode,
+    presentation: LibraryViewOption,
     onCreatePlaylistClick: (Long?) -> Unit,
     onCreateFolderClick: (String) -> Unit,
     onRenameFolderClick: (PlaylistFolder, String) -> Unit,
@@ -62,12 +63,13 @@ fun PlaylistsTabContent(
     onToggleFavoriteClick: (Song) -> Unit,
     onRemovePlaylistSongClick: (PlaylistSong) -> Unit,
     onRenamePlaylistClick: (Playlist, String) -> Unit,
-    onReorderPlaylistSongs: (Long, List<Long>) -> Unit,
+    onReorderPlaylistSongs: (Long, PlaylistOrderChange) -> Unit,
     onAddSongsToCurrentPlaylistClick: (Playlist, List<Song>) -> Unit,
     onEditSongTagsClick: (Song) -> Unit,
     collectionContentTopPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onGridColumnsChanged: (Int?) -> Unit = {}
 ) {
     val smartUi = LocalSmartPlaylistUi.current
     val templateNameSuggestions = SmartPlaylistTemplate.entries.associateWith { template ->
@@ -135,7 +137,8 @@ fun PlaylistsTabContent(
             onChangeArtworkClick = chooseArtwork,
             onResetArtworkClick = onResetPlaylistArtwork,
             onRenamePlaylistClick = onRenamePlaylistClick,
-            viewMode = viewMode,
+            presentation = presentation,
+            onGridColumnsChanged = onGridColumnsChanged,
             bottomContentPadding = bottomContentPadding,
             modifier = Modifier.fillMaxSize()
         )

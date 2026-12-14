@@ -10,6 +10,8 @@ import androidx.compose.ui.res.stringResource
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.controller.PlaybackQueueHubUiState
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistFolder
+import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.ui.player.NowPlayingAction
@@ -20,6 +22,7 @@ import io.github.rsgarrido.sazanami.ui.player.pocketadvance.PocketAdvanceOverlay
 import io.github.rsgarrido.sazanami.ui.player.NowPlayingMoreDialog
 import io.github.rsgarrido.sazanami.ui.player.nowPlayingActions
 import io.github.rsgarrido.sazanami.ui.playlist.AddToPlaylistDialog
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditionSource
 import io.github.rsgarrido.sazanami.ui.playlist.PlaylistNameDialog
 import io.github.rsgarrido.sazanami.ui.queue.QueueHubSheet
 import io.github.rsgarrido.sazanami.ui.queue.QueueScreen
@@ -63,19 +66,20 @@ internal fun MusicTransientOverlays(
     playlists: List<Playlist>,
     onDismissCreatePlaylistDialog: () -> Unit,
     onCreatePlaylistClick: (String, Long?) -> Unit,
-    onCreatePlaylistWithSongsClick: (String, List<Song>) -> Unit,
+    onCreatePlaylistWithSongsClick: (String, List<Song>, Long?) -> Unit,
     songPendingPlaylistAdd: Song?,
     onDismissAddToPlaylistDialog: () -> Unit,
-    onAddSongToPlaylistClick: (Playlist, Song) -> Unit,
     songsPendingPlaylistAdd: List<Song>,
     onDismissBulkAddToPlaylistDialog: () -> Unit,
-    onAddSongsToPlaylistClick: (Playlist, List<Song>) -> Unit,
     isSleepTimerDialogVisible: Boolean,
     isSleepTimerActive: Boolean,
     sleepTimerDisplayText: String,
     onStartSleepTimerClick: (Int) -> Unit,
     onCancelSleepTimerClick: () -> Unit,
     onDismissSleepTimerDialog: () -> Unit,
+    playlistFolders: List<PlaylistFolder> = emptyList(),
+    playlistPickerSort: PlaylistPickerSort = PlaylistPickerSort.RECENTLY_MODIFIED,
+    onPlaylistPickerSortSelected: (PlaylistPickerSort) -> Unit = {},
     playerPresentation: PlayerPresentationIdentity? = null
 ) {
     val advance = playerPresentation == PlayerPresentationIdentity.PocketAdvance
@@ -167,12 +171,12 @@ internal fun MusicTransientOverlays(
         AddToPlaylistDialog(
             playlists = playlists,
             songsToAdd = listOf(songPendingPlaylistAdd),
+            source = PlaylistAdditionSource.SinglePicker,
             onDismiss = onDismissAddToPlaylistDialog,
-            onPlaylistSelected = { playlist, songs ->
-                songs.singleOrNull()?.let { onAddSongToPlaylistClick(playlist, it) }
-                onDismissAddToPlaylistDialog()
-            },
-            onCreatePlaylist = onCreatePlaylistWithSongsClick
+            onCreatePlaylist = onCreatePlaylistWithSongsClick,
+            folders = playlistFolders,
+            sort = playlistPickerSort,
+            onSortSelected = onPlaylistPickerSortSelected
         )
     }
 
@@ -180,12 +184,12 @@ internal fun MusicTransientOverlays(
         AddToPlaylistDialog(
             playlists = playlists,
             songsToAdd = songsPendingPlaylistAdd,
+            source = PlaylistAdditionSource.BulkPicker,
             onDismiss = onDismissBulkAddToPlaylistDialog,
-            onPlaylistSelected = { playlist, songs ->
-                onAddSongsToPlaylistClick(playlist, songs)
-                onDismissBulkAddToPlaylistDialog()
-            },
-            onCreatePlaylist = onCreatePlaylistWithSongsClick
+            onCreatePlaylist = onCreatePlaylistWithSongsClick,
+            folders = playlistFolders,
+            sort = playlistPickerSort,
+            onSortSelected = onPlaylistPickerSortSelected
         )
     }
 }

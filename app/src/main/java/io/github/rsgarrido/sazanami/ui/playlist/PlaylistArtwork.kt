@@ -44,7 +44,8 @@ fun PlaylistArtwork(
     playlist: Playlist,
     contentDescription: String,
     modifier: Modifier = Modifier,
-    variant: VisualAssetVariant = VisualAssetVariant.THUMBNAIL
+    variant: VisualAssetVariant = VisualAssetVariant.THUMBNAIL,
+    prefetchDisplay: Boolean = true
 ) {
     val context = LocalContext.current
     val customArtwork = remember(playlist.playlistId, playlist.artworkMode, playlist.artworkReference, variant) {
@@ -57,8 +58,8 @@ fun PlaylistArtwork(
     val customIdentity = remember(playlist.playlistId, playlist.artworkReference) {
         PlaylistArtworkStore.identity(playlist.playlistId, playlist.artworkReference)
     }
-    val customDisplayArtwork = remember(playlist.playlistId, playlist.artworkMode, playlist.artworkReference) {
-        if (playlist.artworkMode == PlaylistArtworkMode.CUSTOM) {
+    val customDisplayArtwork = remember(playlist.playlistId, playlist.artworkMode, playlist.artworkReference, prefetchDisplay) {
+        if (prefetchDisplay && playlist.artworkMode == PlaylistArtworkMode.CUSTOM) {
             PlaylistArtworkStore.fileFor(
                 context,
                 playlist.playlistId,
@@ -72,7 +73,7 @@ fun PlaylistArtwork(
     VisualAssetDisplayPrefetchEffect(
         model = customDisplayArtwork,
         identity = customIdentity,
-        enabled = variant == VisualAssetVariant.THUMBNAIL
+        enabled = prefetchDisplay && variant == VisualAssetVariant.THUMBNAIL
     )
 
     Box(
@@ -94,7 +95,8 @@ fun PlaylistArtwork(
                 songs = playlist.automaticArtworkSongs,
                 contentDescription = contentDescription,
                 modifier = Modifier.fillMaxSize(),
-                variant = variant
+                variant = variant,
+                prefetchDisplay = prefetchDisplay
             )
         }
     }
@@ -106,7 +108,8 @@ private fun AutomaticPlaylistArtwork(
     songs: List<Song>,
     contentDescription: String,
     modifier: Modifier = Modifier,
-    variant: VisualAssetVariant
+    variant: VisualAssetVariant,
+    prefetchDisplay: Boolean
 ) {
     val artwork = songs.take(4)
     val signature = remember(playlistId, artwork) {
@@ -147,7 +150,7 @@ private fun AutomaticPlaylistArtwork(
     VisualAssetDisplayPrefetchEffect(
         model = asset?.displayFile,
         identity = asset?.identity,
-        enabled = variant == VisualAssetVariant.THUMBNAIL && requestEpoch > 0
+        enabled = prefetchDisplay && variant == VisualAssetVariant.THUMBNAIL && requestEpoch > 0
     )
     ArtworkTile(
         model = asset?.file(variant),
