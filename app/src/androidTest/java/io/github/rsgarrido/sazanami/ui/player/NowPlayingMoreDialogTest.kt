@@ -29,8 +29,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -531,10 +534,13 @@ class NowPlayingMoreDialogTest {
         composeRule.onNodeWithText("Add to playlist").performClick()
         composeRule.onNodeWithTag(NowPlayingMoreDialogTag).assertDoesNotExist()
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.playlist_add_to_title)).assertExists()
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.playlist_create_new)).assertExists()
+        val createLabel = composeRule.activity.getString(R.string.playlist_create_new)
+        composeRule.onNode(hasText(createLabel) or hasContentDescription(createLabel)).assertExists()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.playlist_picker_confirm_empty)).assertIsNotEnabled()
         composeRule.runOnIdle { assertSame(target, pending.value); current.value = song(2) }
         composeRule.runOnIdle { assertSame(target, pending.value) }
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.settings_cancel)).performClick()
+        val cancelLabel = composeRule.activity.getString(R.string.settings_cancel)
+        composeRule.onNode(hasText(cancelLabel) or hasContentDescription(cancelLabel)).performClick()
         composeRule.runOnIdle { assertEquals(null, pending.value) }
     }
 

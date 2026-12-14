@@ -11,8 +11,8 @@
     <string name="playlist_picker_create_failed">No se pudo crear la lista de reproducción.</string>
     <string name="playlist_picker_folder_create_failed">No se pudo crear la lista de reproducción en la carpeta seleccionada.</string>
     <string name="playlist_picker_added_song">Se agregó «%1$s» a «%2$s».</string>
-    <string name="playlist_picker_select_multiple">Seleccionar varias listas</string>
-    <string name="playlist_picker_cancel_selection">Cancelar selección</string>
+    <string name="playlist_picker_confirm_empty">Agregar a listas</string>
+    <string name="playlist_picker_create_separately">Al crear la lista, las canciones solo se agregan a la nueva lista y el selector se cierra.</string>
     <string name="playlist_addition_in_progress">Agregando canciones…</string>
     <string name="playlist_addition_failed">No se pudieron agregar las canciones. Inténtalo de nuevo.</string>
     <string name="playlist_addition_review_destinations">Algunas listas seleccionadas ya no admiten estas canciones.</string>
@@ -23,7 +23,7 @@
         <item quantity="other">%d listas seleccionadas</item>
     </plurals>
     <plurals name="playlist_picker_confirm_destinations">
-        <item quantity="one">Agregar a %d lista</item>
+        <item quantity="one">Agregar a la lista</item>
         <item quantity="many">Agregar a %d listas</item>
         <item quantity="other">Agregar a %d listas</item>
     </plurals>

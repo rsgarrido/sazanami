@@ -22,7 +22,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -107,7 +110,13 @@ class MusicTransientOverlaysTest {
             assertSame(fixture.first, fixture.singleTarget.value)
             fixture.current.value = fixture.second
         }
-        composeRule.onNodeWithText(fixture.playlists.value.single().name).performClick()
+        val destination = awaitPlaylistDestination(fixture.playlists.value.single().name)
+        composeRule.onNode(destination).assertIsOff()
+        pickerAction(text(R.string.playlist_picker_confirm_empty)).assertIsNotEnabled()
+        composeRule.onNode(destination).performClick().assertIsOn()
+        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_selected_destinations, 1)).assertExists()
+        composeRule.runOnIdle { assertTrue(fixture.submitted.isEmpty()) }
+        pickerAction(quantity(R.plurals.playlist_picker_confirm_destinations, 1)).performClick()
         composeRule.runOnIdle {
             assertSame(fixture.first, fixture.added.single().songs.single())
             assertNull(fixture.singleTarget.value)
@@ -197,11 +206,24 @@ class MusicTransientOverlaysTest {
     }
 
     @Test
-    fun singlePickerCreationEntryKeepsItsTargetAcrossPlaybackChanges() {
+    fun pickerCreationCancellationPreservesPendingSelectionAndCreationKeepsItsCapturedSong() {
         val fixture = fixture()
         fixture.singleTarget.value = fixture.first
         composeRule.setContent { fixture.Content() }
-        composeRule.onNodeWithText(text(R.string.playlist_create_new)).performClick()
+        val destination = awaitPlaylistDestination(fixture.playlists.value.single().name)
+        composeRule.onNode(destination).performClick().assertIsOn()
+        pickerAction(text(R.string.playlist_create_new)).performClick()
+        composeRule.onNodeWithText(text(R.string.playlist_picker_create_separately)).assertExists()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("Cancel this name")
+        pickerAction(text(R.string.settings_cancel)).performClick()
+        composeRule.onNode(destination).assertIsOn()
+        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_selected_destinations, 1)).assertExists()
+        composeRule.runOnIdle {
+            assertTrue(fixture.submitted.isEmpty())
+            assertTrue(fixture.createdWithSongs.isEmpty())
+        }
+
+        pickerAction(text(R.string.playlist_create_new)).performClick()
         composeRule.onNode(hasSetTextAction()).performTextReplacement("From picker")
         composeRule.runOnIdle { fixture.current.value = fixture.second }
         composeRule.onNodeWithText(text(R.string.playlist_create_action)).performClick()
@@ -210,6 +232,7 @@ class MusicTransientOverlaysTest {
             assertSame(fixture.first, fixture.createdWithSongs.single().songs.single())
             assertNull(fixture.createdWithSongs.single().folderId)
             assertNull(fixture.singleTarget.value)
+            assertTrue(fixture.submitted.isEmpty())
             assertEquals(listOf("create-with-songs", "single-dismiss"), fixture.calls)
         }
     }
@@ -222,11 +245,24 @@ class MusicTransientOverlaysTest {
             songCount = 1, songMembershipKeys = setOf(fixture.first.membershipKey())
         ))
         composeRule.setContent { fixture.Content() }
-        awaitText(fixture.playlists.value.single().name)
+        val destination = awaitPlaylistDestination(fixture.playlists.value.single().name)
         composeRule.onNodeWithText(
             composeRule.activity.resources.getQuantityString(R.plurals.playlist_song_count_part_added, 1, 1, 1)
         ).assertExists()
-        composeRule.onNodeWithText(fixture.playlists.value.single().name).performClick()
+        composeRule.onNode(destination).assertIsOff().performClick().assertIsOn()
+        val pending = CompletableDeferred<PlaylistAdditionResult?>()
+        composeRule.runOnIdle {
+            assertTrue(fixture.submitted.isEmpty())
+            fixture.pendingResult = pending
+        }
+        pickerAction(quantity(R.plurals.playlist_picker_confirm_destinations, 1)).performClick()
+        pickerAction(text(R.string.playlist_addition_in_progress)).assertIsNotEnabled()
+        composeRule.runOnIdle {
+            assertEquals(1, fixture.submitted.size)
+            assertTrue(fixture.added.isEmpty())
+            assertTrue(fixture.bulkTargets.value.isNotEmpty())
+            pending.complete(null)
+        }
         composeRule.runOnIdle {
             assertEquals(listOf(fixture.first, fixture.second), fixture.submitted.single().second)
             assertEquals(listOf(fixture.second), fixture.added.single().songs)
@@ -247,21 +283,24 @@ class MusicTransientOverlaysTest {
         )
         val restoration = StateRestorationTester(composeRule)
         restoration.setContent { fixture.Content() }
-        awaitText("Root Mix")
-        selectMultiple()
-        val rootMix = playlistDestination("Root Mix")
+        val rootMix = awaitPlaylistDestination("Root Mix")
         val drivingMix = playlistDestination("Driving Mix")
-        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_confirm_destinations, 0)).assertIsNotEnabled()
+        pickerAction(text(R.string.playlist_picker_confirm_empty)).assertIsNotEnabled()
+        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_selected_destinations, 0)).assertExists()
         composeRule.onNode(rootMix).performClick()
         composeRule.onNode(rootMix).assertIsOn()
         composeRule.onNodeWithText("Road trips").performClick()
-        composeRule.onNode(playlistDestination("Complete Mix")).assertIsNotEnabled()
+        composeRule.onNodeWithText("Complete Mix").assertIsNotEnabled()
+        composeRule.onNode(playlistDestination("Complete Mix")).assertDoesNotExist()
+        composeRule.onNodeWithText(
+            composeRule.activity.resources.getQuantityString(R.plurals.playlist_song_count_all_added, 1, 1)
+        ).assertExists()
         composeRule.onNode(drivingMix).performClick()
-        composeRule.onNode(drivingMix).performClick()
+        composeRule.onNode(drivingMix).performClick().assertIsOff()
         composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_selected_destinations, 1)).assertExists()
         composeRule.onNode(drivingMix).performClick()
         composeRule.onNode(hasSetTextAction()).performTextReplacement("Root Mix")
-        composeRule.waitUntil { composeRule.onAllNodes(rootMix).fetchSemanticsNodes().isNotEmpty() }
+        awaitPlaylistDestination("Root Mix")
         composeRule.onNodeWithContentDescription(
             text(R.string.playlist_picker_sort, text(R.string.playlist_picker_sort_recent))
         ).performClick()
@@ -269,12 +308,12 @@ class MusicTransientOverlaysTest {
         composeRule.runOnIdle { assertTrue(fixture.submitted.isEmpty()) }
 
         restoration.emulateSavedInstanceStateRestore()
-        composeRule.waitUntil { composeRule.onAllNodes(rootMix).fetchSemanticsNodes().isNotEmpty() }
+        awaitPlaylistDestination("Root Mix")
         composeRule.onNode(rootMix).assertIsOn()
         composeRule.onNodeWithContentDescription(text(R.string.library_search_clear)).performClick()
-        composeRule.waitUntil { composeRule.onAllNodes(drivingMix).fetchSemanticsNodes().isNotEmpty() }
+        awaitPlaylistDestination("Driving Mix")
         composeRule.onNode(drivingMix).assertIsOn()
-        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_confirm_destinations, 2)).performClick()
+        pickerAction(quantity(R.plurals.playlist_picker_confirm_destinations, 2)).performClick()
         composeRule.runOnIdle {
             assertEquals(listOf(7L, 8L), fixture.submitted.single().first)
             assertEquals(listOf(fixture.first), fixture.submitted.single().second)
@@ -288,25 +327,26 @@ class MusicTransientOverlaysTest {
         fixture.bulkTargets.value = listOf(fixture.first, fixture.second)
         fixture.playlists.value = listOf(Playlist(7, "Active Mix", 0), Playlist(8, "Deleted Mix", 0))
         composeRule.setContent { fixture.Content() }
-        awaitText("Active Mix")
-        selectMultiple()
-        composeRule.onNodeWithText("Active Mix").performClick()
-        val cancelLabel = text(R.string.playlist_picker_cancel_selection)
-        if (composeRule.onAllNodesWithText(cancelLabel).fetchSemanticsNodes().isNotEmpty()) {
-            composeRule.onNodeWithText(cancelLabel).performClick()
-        } else {
-            composeRule.onNodeWithContentDescription(cancelLabel).performClick()
+        val activeMix = awaitPlaylistDestination("Active Mix")
+        composeRule.onNode(activeMix).performClick()
+        pickerAction(text(R.string.settings_cancel)).performClick()
+        composeRule.runOnIdle {
+            assertTrue(fixture.submitted.isEmpty())
+            assertTrue(fixture.bulkTargets.value.isEmpty())
+            fixture.bulkTargets.value = listOf(fixture.first, fixture.second)
         }
-        composeRule.runOnIdle { assertTrue(fixture.submitted.isEmpty()) }
 
-        selectMultiple()
-        composeRule.onNodeWithText("Active Mix").performClick()
-        composeRule.onNodeWithText("Deleted Mix").performClick()
+        awaitPlaylistDestination("Active Mix")
+        composeRule.onNode(activeMix).assertIsOff()
+        pickerAction(text(R.string.playlist_picker_confirm_empty)).assertIsNotEnabled()
+        composeRule.onNode(activeMix).performClick()
+        val deletedMix = playlistDestination("Deleted Mix")
+        composeRule.onNode(deletedMix).performClick()
         val unavailable = CompletableDeferred<PlaylistAdditionResult?>()
         composeRule.runOnIdle { fixture.pendingResult = unavailable }
-        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_confirm_destinations, 2)).performClick()
-        composeRule.onNodeWithText(text(R.string.playlist_addition_in_progress)).assertIsNotEnabled()
-        composeRule.onNodeWithText("Active Mix").assertIsNotEnabled()
+        pickerAction(quantity(R.plurals.playlist_picker_confirm_destinations, 2)).performClick()
+        pickerAction(text(R.string.playlist_addition_in_progress)).assertIsNotEnabled()
+        composeRule.onNode(activeMix).assertIsNotEnabled()
         composeRule.runOnIdle {
             assertEquals(1, fixture.submitted.size)
             assertTrue(fixture.added.isEmpty())
@@ -314,15 +354,43 @@ class MusicTransientOverlaysTest {
         }
         awaitText(quantity(R.plurals.playlist_addition_unavailable, 1))
         composeRule.onAllNodesWithText("Deleted Mix", useUnmergedTree = true).assertCountEquals(2)
-        composeRule.onNodeWithText("Active Mix").assertIsOn()
+        composeRule.onNode(activeMix).assertIsOn()
+        composeRule.onNode(deletedMix).assertIsNotEnabled()
         composeRule.runOnIdle {
             assertEquals(listOf(fixture.first, fixture.second), fixture.bulkTargets.value)
             fixture.pendingResult = null
         }
-        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_confirm_destinations, 1)).performClick()
+        pickerAction(quantity(R.plurals.playlist_picker_confirm_destinations, 1)).performClick()
         composeRule.runOnIdle {
             assertEquals(listOf(listOf(7L, 8L), listOf(7L)), fixture.submitted.map { it.first })
-            assertEquals(listOf("add-bulk", "bulk-dismiss"), fixture.calls)
+            assertEquals(listOf("bulk-dismiss", "add-bulk", "bulk-dismiss"), fixture.calls)
+        }
+    }
+
+    @Test
+    fun pickerWriteFailureKeepsTheCheckedDestinationAvailableForRetry() {
+        val fixture = fixture()
+        fixture.singleTarget.value = fixture.first
+        val failed = CompletableDeferred<PlaylistAdditionResult?>(PlaylistAdditionResult.Failed)
+        fixture.pendingResult = failed
+        composeRule.setContent { fixture.Content() }
+        val destination = awaitPlaylistDestination(fixture.playlists.value.single().name)
+        composeRule.onNode(destination).performClick()
+        val confirm = quantity(R.plurals.playlist_picker_confirm_destinations, 1)
+        pickerAction(confirm).performClick()
+        awaitText(text(R.string.playlist_addition_failed))
+        composeRule.onNode(destination).assertIsOn()
+        composeRule.runOnIdle {
+            assertSame(fixture.first, fixture.singleTarget.value)
+            assertEquals(1, fixture.submitted.size)
+            assertTrue(fixture.added.isEmpty())
+            fixture.pendingResult = null
+        }
+        pickerAction(confirm).performClick()
+        composeRule.runOnIdle {
+            assertEquals(2, fixture.submitted.size)
+            assertEquals(fixture.submitted.first(), fixture.submitted.last())
+            assertEquals(listOf("add-single", "single-dismiss"), fixture.calls)
         }
     }
 
@@ -412,23 +480,26 @@ class MusicTransientOverlaysTest {
         restoration.setContent { fixture.Content() }
         awaitText("Road trips")
         composeRule.onNodeWithText("Road trips").performClick()
-        awaitText("Café Mix")
+        val cafeMix = awaitPlaylistDestination("Café Mix")
+        composeRule.onNode(cafeMix).performClick().assertIsOn()
         composeRule.onNodeWithText("Smart Mix").assertDoesNotExist()
         composeRule.onNode(hasSetTextAction()).performTextReplacement("ROOT MIX")
-        awaitText("Root Mix")
+        awaitPlaylistDestination("Root Mix")
         composeRule.onNodeWithText(text(R.string.playlist_picker_root)).assertExists()
 
         restoration.emulateSavedInstanceStateRestore()
-        awaitText("Root Mix")
+        awaitPlaylistDestination("Root Mix")
         composeRule.onNode(hasSetTextAction()).assertExists()
         Espresso.closeSoftKeyboard()
         Espresso.pressBack()
-        awaitText("Café Mix")
+        awaitPlaylistDestination("Café Mix")
+        composeRule.onNode(cafeMix).assertIsOn()
         Espresso.pressBack()
-        awaitText("Root Mix")
+        awaitPlaylistDestination("Root Mix")
         Espresso.pressBack()
         composeRule.runOnIdle {
             assertNull(fixture.singleTarget.value)
+            assertTrue(fixture.submitted.isEmpty())
             assertTrue(fixture.added.isEmpty())
             assertTrue(fixture.createdWithSongs.isEmpty())
         }
@@ -448,14 +519,16 @@ class MusicTransientOverlaysTest {
         composeRule.onNodeWithText("Road trips").performClick()
         awaitText(text(R.string.playlist_picker_folder_empty))
         composeRule.onNode(hasSetTextAction()).performTextReplacement("root")
-        awaitText("Root Mix")
+        val rootMix = awaitPlaylistDestination("Root Mix")
+        composeRule.onNode(rootMix).performClick()
         Espresso.closeSoftKeyboard()
-        composeRule.onNodeWithText(text(R.string.playlist_create_new)).performClick()
+        pickerAction(text(R.string.playlist_create_new)).performClick()
         composeRule.runOnIdle { fixture.folders.value = emptyList() }
         composeRule.onNode(hasSetTextAction()).performTextReplacement("From folder")
         composeRule.onNodeWithText(text(R.string.playlist_create_action)).performClick()
         composeRule.runOnIdle {
             assertEquals(CapturedPlaylistCreation("From folder", listOf(fixture.first), 9), fixture.createdWithSongs.single())
+            assertTrue(fixture.submitted.isEmpty())
             assertEquals(listOf("create-with-songs", "single-dismiss"), fixture.calls)
         }
     }
@@ -507,10 +580,8 @@ class MusicTransientOverlaysTest {
         composeRule.runOnIdle { assertEquals(PlaylistPickerSort.NAME_ASCENDING, fixture.pickerSort.value) }
         awaitText("Mix 1")
         composeRule.onNode(hasScrollToKeyAction()).performScrollToKey(playlistLazyListKey(165))
-        composeRule.onNodeWithText("Mix 165").assertIsDisplayed()
-        selectMultiple()
-        composeRule.onNodeWithText("Mix 165").performClick()
-        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_confirm_destinations, 1)).assertIsDisplayed()
+        composeRule.onNode(playlistDestination("Mix 165")).assertIsDisplayed().performClick()
+        pickerAction(quantity(R.plurals.playlist_picker_confirm_destinations, 1)).assertIsDisplayed()
         composeRule.runOnIdle { assertTrue(fixture.added.isEmpty()) }
     }
 
@@ -597,19 +668,20 @@ class MusicTransientOverlaysTest {
 
     private fun playlistDestination(name: String) =
         hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)
+
+    private fun awaitPlaylistDestination(name: String): SemanticsMatcher {
+        val matcher = playlistDestination(name)
+        composeRule.waitUntil { composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        return matcher
+    }
+
+    private fun pickerAction(label: String) =
+        composeRule.onNode(hasClickAction() and (hasText(label) or hasContentDescription(label)))
     private fun text(resource: Int, vararg args: Any) = composeRule.activity.getString(resource, *args)
 
     private fun quantity(resource: Int, count: Int) =
         composeRule.activity.resources.getQuantityString(resource, count, count)
 
-    private fun selectMultiple() {
-        val label = text(R.string.playlist_picker_select_multiple)
-        if (composeRule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()) {
-            composeRule.onNodeWithText(label).performClick()
-        } else {
-            composeRule.onNodeWithContentDescription(label).performClick()
-        }
-    }
     private fun song(id: Long) = Song(
         id, "Track $id", "Artist", "Album", 1, 120_000L,
         Uri.parse("content://media/external/audio/media/$id"), "/music/$id.flac", "/music", null,

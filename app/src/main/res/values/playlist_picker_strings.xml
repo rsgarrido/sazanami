@@ -11,8 +11,8 @@
     <string name="playlist_picker_create_failed">Couldn’t create the playlist.</string>
     <string name="playlist_picker_folder_create_failed">Couldn’t create the playlist in the selected folder.</string>
     <string name="playlist_picker_added_song">Added “%1$s” to “%2$s”.</string>
-    <string name="playlist_picker_select_multiple">Select multiple playlists</string>
-    <string name="playlist_picker_cancel_selection">Cancel selection</string>
+    <string name="playlist_picker_confirm_empty">Add to playlists</string>
+    <string name="playlist_picker_create_separately">Creating adds the songs only to the new playlist and closes this picker.</string>
     <string name="playlist_addition_in_progress">Adding songs…</string>
     <string name="playlist_addition_failed">Couldn’t add songs. Try again.</string>
     <string name="playlist_addition_review_destinations">Some selected playlists are no longer eligible.</string>
@@ -22,7 +22,7 @@
         <item quantity="other">%d playlists selected</item>
     </plurals>
     <plurals name="playlist_picker_confirm_destinations">
-        <item quantity="one">Add to %d playlist</item>
+        <item quantity="one">Add to playlist</item>
         <item quantity="other">Add to %d playlists</item>
     </plurals>
     <plurals name="playlist_addition_unavailable">
