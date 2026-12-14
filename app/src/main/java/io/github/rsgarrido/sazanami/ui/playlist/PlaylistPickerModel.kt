@@ -8,6 +8,7 @@ import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.PlaylistType
 import io.github.rsgarrido.sazanami.data.Song
+import io.github.rsgarrido.sazanami.ui.state.LibrarySelectionUiState
 import java.text.Normalizer
 import java.util.Locale
 
@@ -15,6 +16,7 @@ import java.util.Locale
 internal class PlaylistPickerRequests {
     val singleSong = mutableStateOf<Song?>(null)
     val bulkSongs = mutableStateOf<List<Song>>(emptyList())
+    var bulkLibrarySelection: LibrarySelectionUiState? = null
 }
 
 internal data class PlaylistPickerFolder(val folder: PlaylistFolder, val eligibleCount: Int)
@@ -49,6 +51,9 @@ internal class PlaylistPickerCatalog(
                 normalizePlaylistPickerQuery(playlist.name, locale)
             )
         }.toList()
+    val eligiblePlaylistIds: Set<Long> = destinations.asSequence()
+        .filter { selectedCount > 0 && it.matchedCount < selectedCount }
+        .mapTo(hashSetOf()) { it.playlist.playlistId }
     val folders: List<PlaylistPickerFolder> = run {
         val counts = destinations.groupingBy { it.playlist.folderId }.eachCount()
         playlistFolders.sortedWith { left, right ->

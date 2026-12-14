@@ -37,6 +37,7 @@ import io.github.rsgarrido.sazanami.ui.state.displayText
 import io.github.rsgarrido.sazanami.ui.playlist.rememberPlaylistExportActions
 import io.github.rsgarrido.sazanami.ui.playlist.rememberPlaylistImportActions
 import io.github.rsgarrido.sazanami.ui.playlist.playlistAdditionMessage
+import io.github.rsgarrido.sazanami.ui.playlist.LocalPlaylistAdditions
 import io.github.rsgarrido.sazanami.ui.settings.rememberBackupExportActions
 import io.github.rsgarrido.sazanami.ui.settings.rememberBackupRestoreActions
 import io.github.rsgarrido.sazanami.ui.settings.SpotifyImportUiActions
@@ -317,6 +318,7 @@ internal fun MusicRoute(
     }
 
     CompositionLocalProvider(
+        LocalPlaylistAdditions provides musicViewModel.playlistAdditions,
         LocalDefaultPlayerPresetSettings provides DefaultPlayerPresetSettings(
             storage = defaultPlayerPresetStorage,
             onOperation = musicViewModel::changeDefaultPlayerPreset,
@@ -653,18 +655,6 @@ internal fun MusicRoute(
                 musicViewModel.loadSelectedPlaylist(playlist)
             },
             onPlaylistCleared = musicViewModel::clearSelectedPlaylist,
-            onAddSongToPlaylistClick = { playlist, song ->
-                musicViewModel.addSongToPlaylist(
-                    playlist = playlist,
-                    song = song
-                )
-            },
-            onAddSongsToPlaylistClick = { playlist, songs ->
-                musicViewModel.addSongsToPlaylist(
-                    playlist = playlist,
-                    songs = songs
-                )
-            },
             onRemovePlaylistSongClick = { playlistSong ->
                 musicViewModel.removePlaylistSong(playlistSong)
             },

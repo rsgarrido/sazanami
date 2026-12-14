@@ -34,6 +34,7 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.PlaylistSong
@@ -136,6 +137,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import io.github.rsgarrido.sazanami.ui.state.LibraryAppearanceUiState
 import io.github.rsgarrido.sazanami.ui.playlist.PlaylistPickerRequests
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditionSource
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditions
 import io.github.rsgarrido.sazanami.ui.state.LibraryCategoryAppearance
 import io.github.rsgarrido.sazanami.ui.state.PlayerAppearanceUiState
 import io.github.rsgarrido.sazanami.data.preferences.AppFont
@@ -679,6 +682,16 @@ class MusicViewModel(
         }
     )
     private val librarySelectionController = LibrarySelectionController()
+    internal val playlistAdditions = PlaylistAdditions(viewModelScope) { source, playlistIds, targetSongs ->
+        val originalSelection = playlistPickerRequests.bulkLibrarySelection
+        libraryController.addSongsToPlaylists(playlistIds, targetSongs).also { result ->
+            if (source == PlaylistAdditionSource.BulkPicker && result is PlaylistAdditionResult.Committed &&
+                originalSelection != null && librarySelectionController.uiState.value == originalSelection
+            ) {
+                librarySelectionController.clear()
+            }
+        }
+    }
     val lyricsEditor = io.github.rsgarrido.sazanami.lyrics.LyricsEditorController(
         storage = LocalLyricsServices.shared(appContext).overrides,
         repository = lyricsRepository,
@@ -1438,26 +1451,6 @@ class MusicViewModel(
             }
             onRestored(result)
         }
-    }
-
-    fun addSongToPlaylist(
-        playlist: Playlist,
-        song: Song
-    ) {
-        libraryController.addSongToPlaylist(
-            playlist = playlist,
-            song = song
-        )
-    }
-
-    fun addSongsToPlaylist(
-        playlist: Playlist,
-        songs: List<Song>
-    ) {
-        libraryController.addSongsToPlaylist(
-            playlist = playlist,
-            songs = songs
-        )
     }
 
     fun removePlaylistSong(playlistSong: PlaylistSong) {

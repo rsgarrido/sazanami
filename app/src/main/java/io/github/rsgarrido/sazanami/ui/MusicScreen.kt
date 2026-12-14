@@ -280,8 +280,6 @@ internal fun MusicScreen(
     onRestoreBackupClick: () -> Unit,
     onPlaylistSelected: (Playlist) -> Unit,
     onPlaylistCleared: () -> Unit,
-    onAddSongToPlaylistClick: (Playlist, Song) -> Unit,
-    onAddSongsToPlaylistClick: (Playlist, List<Song>) -> Unit,
     onRemovePlaylistSongClick: (PlaylistSong) -> Unit,
     onReorderPlaylistSongs: (Long, List<Long>) -> Unit,
     onTagsEdited: (Song, EditableSongTags) -> Unit,
@@ -641,8 +639,6 @@ internal fun MusicScreen(
 
     val playlistSnackbarActions = rememberPlaylistSnackbarActions(
         snackbarHostState = snackbarHostState,
-        onAddSongToPlaylistClick = onAddSongToPlaylistClick,
-        onAddSongsToPlaylistClick = onAddSongsToPlaylistClick,
         onRemovePlaylistSongClick = onRemovePlaylistSongClick
     )
 
@@ -878,8 +874,12 @@ internal fun MusicScreen(
     val onShowAddToPlaylist: (Song) -> Unit = remember(playlistPickerRequests) {
         { song -> songPendingPlaylistAdd = song }
     }
+    val latestLibrarySelection by rememberUpdatedState(librarySelectionUi.state)
     val onShowBulkAddToPlaylist: (List<Song>) -> Unit = remember(playlistPickerRequests) {
-        { targets -> songsPendingPlaylistAdd = targets.toList() }
+        { targets ->
+            playlistPickerRequests.bulkLibrarySelection = latestLibrarySelection
+            songsPendingPlaylistAdd = targets.toList()
+        }
     }
     val onShowCreatePlaylist: (Long?) -> Unit = remember {
         { folderId ->
@@ -936,14 +936,10 @@ internal fun MusicScreen(
             onPlaylistPickerSortSelected = onPlaylistPickerSortSelected,
             songPendingPlaylistAdd = songPendingPlaylistAdd,
             onDismissAddToPlaylistDialog = { songPendingPlaylistAdd = null },
-            onAddSongToPlaylistClick = { playlist, song ->
-                playlistSnackbarActions.addSongToPlaylist(playlist, song)
-            },
             songsPendingPlaylistAdd = songsPendingPlaylistAdd,
-            onDismissBulkAddToPlaylistDialog = { songsPendingPlaylistAdd = emptyList() },
-            onAddSongsToPlaylistClick = { playlist, targets ->
-                playlistSnackbarActions.addSongsToPlaylist(playlist, targets)
-                librarySelectionUi.onClear()
+            onDismissBulkAddToPlaylistDialog = {
+                songsPendingPlaylistAdd = emptyList()
+                playlistPickerRequests.bulkLibrarySelection = null
             },
             isSleepTimerDialogVisible = isSleepTimerDialogVisible,
             isSleepTimerActive = isSleepTimerActive,

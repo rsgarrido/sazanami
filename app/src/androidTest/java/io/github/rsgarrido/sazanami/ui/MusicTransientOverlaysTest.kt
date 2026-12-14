@@ -5,19 +5,27 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
@@ -34,6 +42,8 @@ import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.controller.PlaybackQueueCardUiState
 import io.github.rsgarrido.sazanami.controller.PlaybackQueueHubUiState
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
+import io.github.rsgarrido.sazanami.data.PlaylistDestinationAddition
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.PlaylistType
@@ -44,9 +54,16 @@ import io.github.rsgarrido.sazanami.ui.player.rememberNowPlayingMoreActionDispat
 import io.github.rsgarrido.sazanami.ui.player.rememberNowPlayingWorkflowOpeners
 import io.github.rsgarrido.sazanami.ui.playlist.playlistLazyListKey
 import io.github.rsgarrido.sazanami.ui.playlist.playlistPickerNameComparator
+import io.github.rsgarrido.sazanami.ui.playlist.LocalPlaylistAdditions
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditionSource
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditions
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAddSongsScreen
+import io.github.rsgarrido.sazanami.ui.playlist.committedPlaylistAdditionMessage
+import io.github.rsgarrido.sazanami.ui.playlist.rememberPlaylistSnackbarActions
 import io.github.rsgarrido.sazanami.ui.ratings.LocalSongRatingUi
 import io.github.rsgarrido.sazanami.ui.ratings.SongRatingUiEnvironment
 import io.github.rsgarrido.sazanami.ui.state.SLEEP_TIMER_OPTIONS_MINUTES
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -198,7 +215,7 @@ class MusicTransientOverlaysTest {
     }
 
     @Test
-    fun bulkPickerPreservesMissingSongFilteringAndCallbackOrder() {
+    fun bulkPickerSubmitsDistinctCapturedSongsAndWaitsForTheCommittedResult() {
         val fixture = fixture()
         fixture.bulkTargets.value = listOf(fixture.first, fixture.first.copy(title = "Same identity"), fixture.second)
         fixture.playlists.value = listOf(fixture.playlists.value.single().copy(
@@ -211,10 +228,174 @@ class MusicTransientOverlaysTest {
         ).assertExists()
         composeRule.onNodeWithText(fixture.playlists.value.single().name).performClick()
         composeRule.runOnIdle {
+            assertEquals(listOf(fixture.first, fixture.second), fixture.submitted.single().second)
             assertEquals(listOf(fixture.second), fixture.added.single().songs)
             assertEquals(listOf("add-bulk", "bulk-dismiss"), fixture.calls)
             assertTrue(fixture.bulkTargets.value.isEmpty())
         }
+    }
+
+    @Test
+    fun multipleSelectionSurvivesFolderSearchSortAndRestorationUntilConfirmation() {
+        val fixture = fixture()
+        fixture.singleTarget.value = fixture.first
+        fixture.folders.value = listOf(PlaylistFolder(9, "Road trips", 2, 0, 0))
+        fixture.playlists.value = listOf(
+            Playlist(7, "Root Mix", 0),
+            Playlist(8, "Driving Mix", 0, folderId = 9),
+            Playlist(10, "Complete Mix", 1, folderId = 9, songMembershipKeys = setOf(fixture.first.membershipKey()))
+        )
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent { fixture.Content() }
+        awaitText("Root Mix")
+        selectMultiple()
+        val rootMix = playlistDestination("Root Mix")
+        val drivingMix = playlistDestination("Driving Mix")
+        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_confirm_destinations, 0)).assertIsNotEnabled()
+        composeRule.onNode(rootMix).performClick()
+        composeRule.onNode(rootMix).assertIsOn()
+        composeRule.onNodeWithText("Road trips").performClick()
+        composeRule.onNode(playlistDestination("Complete Mix")).assertIsNotEnabled()
+        composeRule.onNode(drivingMix).performClick()
+        composeRule.onNode(drivingMix).performClick()
+        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_selected_destinations, 1)).assertExists()
+        composeRule.onNode(drivingMix).performClick()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("Root Mix")
+        composeRule.waitUntil { composeRule.onAllNodes(rootMix).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithContentDescription(
+            text(R.string.playlist_picker_sort, text(R.string.playlist_picker_sort_recent))
+        ).performClick()
+        composeRule.onNodeWithText(text(R.string.playlist_picker_sort_descending)).performClick()
+        composeRule.runOnIdle { assertTrue(fixture.submitted.isEmpty()) }
+
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.waitUntil { composeRule.onAllNodes(rootMix).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNode(rootMix).assertIsOn()
+        composeRule.onNodeWithContentDescription(text(R.string.library_search_clear)).performClick()
+        composeRule.waitUntil { composeRule.onAllNodes(drivingMix).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNode(drivingMix).assertIsOn()
+        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_confirm_destinations, 2)).performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf(7L, 8L), fixture.submitted.single().first)
+            assertEquals(listOf(fixture.first), fixture.submitted.single().second)
+            assertNull(fixture.singleTarget.value)
+        }
+    }
+
+    @Test
+    fun cancellationAndUnavailableRetryNeverSubmitAnUnselectedDestination() {
+        val fixture = fixture()
+        fixture.bulkTargets.value = listOf(fixture.first, fixture.second)
+        fixture.playlists.value = listOf(Playlist(7, "Active Mix", 0), Playlist(8, "Deleted Mix", 0))
+        composeRule.setContent { fixture.Content() }
+        awaitText("Active Mix")
+        selectMultiple()
+        composeRule.onNodeWithText("Active Mix").performClick()
+        val cancelLabel = text(R.string.playlist_picker_cancel_selection)
+        if (composeRule.onAllNodesWithText(cancelLabel).fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithText(cancelLabel).performClick()
+        } else {
+            composeRule.onNodeWithContentDescription(cancelLabel).performClick()
+        }
+        composeRule.runOnIdle { assertTrue(fixture.submitted.isEmpty()) }
+
+        selectMultiple()
+        composeRule.onNodeWithText("Active Mix").performClick()
+        composeRule.onNodeWithText("Deleted Mix").performClick()
+        val unavailable = CompletableDeferred<PlaylistAdditionResult?>()
+        composeRule.runOnIdle { fixture.pendingResult = unavailable }
+        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_confirm_destinations, 2)).performClick()
+        composeRule.onNodeWithText(text(R.string.playlist_addition_in_progress)).assertIsNotEnabled()
+        composeRule.onNodeWithText("Active Mix").assertIsNotEnabled()
+        composeRule.runOnIdle {
+            assertEquals(1, fixture.submitted.size)
+            assertTrue(fixture.added.isEmpty())
+            unavailable.complete(PlaylistAdditionResult.Unavailable(setOf(8L)))
+        }
+        awaitText(quantity(R.plurals.playlist_addition_unavailable, 1))
+        composeRule.onAllNodesWithText("Deleted Mix", useUnmergedTree = true).assertCountEquals(2)
+        composeRule.onNodeWithText("Active Mix").assertIsOn()
+        composeRule.runOnIdle {
+            assertEquals(listOf(fixture.first, fixture.second), fixture.bulkTargets.value)
+            fixture.pendingResult = null
+        }
+        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_confirm_destinations, 1)).performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf(listOf(7L, 8L), listOf(7L)), fixture.submitted.map { it.first })
+            assertEquals(listOf("add-bulk", "bulk-dismiss"), fixture.calls)
+        }
+    }
+
+    @Test
+    fun detailAddSongsKeepsItsSelectionAfterFailureAndReportsOnlyTheCommit() {
+        val fixture = fixture()
+        val destination = Playlist(7, "Detail Mix", 0)
+        val visible = mutableStateOf(true)
+        val calls = mutableListOf<List<Song>>()
+        val firstResult = CompletableDeferred<PlaylistAdditionResult>()
+        val secondResult = CompletableDeferred<PlaylistAdditionResult>()
+        composeRule.setContent {
+            val scope = rememberCoroutineScope()
+            val additions = remember(scope) {
+                PlaylistAdditions(scope) { source, ids, songs ->
+                    assertEquals(PlaylistAdditionSource.Detail(7L), source)
+                    assertEquals(listOf(7L), ids)
+                    calls.add(songs)
+                    if (calls.size == 1) firstResult.await() else secondResult.await()
+                }
+            }
+            val snackbar = remember { SnackbarHostState() }
+            CompositionLocalProvider(LocalPlaylistAdditions provides additions) {
+                MaterialTheme {
+                    val actions = rememberPlaylistSnackbarActions(snackbar, onRemovePlaylistSongClick = {})
+                    SnackbarHost(snackbar)
+                    if (visible.value) {
+                        PlaylistAddSongsScreen(
+                            destination.playlistId, destination.name, listOf(fixture.first, fixture.second),
+                            setOf(fixture.second.membershipKey()), onDismiss = { visible.value = false },
+                            onAddSongs = { actions.addSongsToPlaylist(destination, it) }
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.onNodeWithText(fixture.second.title).assertIsNotEnabled()
+        composeRule.onNodeWithText(fixture.first.title).performClick()
+        val addSelected = text(R.string.playlist_add_selected, 1)
+        composeRule.onNodeWithText(addSelected).performClick()
+        composeRule.onNodeWithText(text(R.string.playlist_addition_in_progress)).assertIsNotEnabled()
+        val success = composeRule.activity.resources.getQuantityString(
+            R.plurals.playlist_picker_added_songs, 1, 1, destination.name
+        )
+        composeRule.onNodeWithText(success).assertDoesNotExist()
+        composeRule.runOnIdle { firstResult.complete(PlaylistAdditionResult.Failed) }
+        composeRule.onNodeWithText(text(R.string.playlist_addition_failed)).assertExists()
+        composeRule.onNodeWithText(fixture.first.title).assertIsOn()
+        composeRule.onNodeWithText(success).assertDoesNotExist()
+        composeRule.onNodeWithText(addSelected).performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf(listOf(fixture.first), listOf(fixture.first)), calls)
+            secondResult.complete(PlaylistAdditionResult.Committed(listOf(PlaylistDestinationAddition(7, destination.name, 1, 0))))
+        }
+        awaitText(success)
+        composeRule.onNodeWithText(text(R.string.playlist_add_songs_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun feedbackUsesActualCountsAndAvoidsImplyingEveryPlaylistReceivedTheSameSongs() {
+        val resources = composeRule.activity.resources
+        fun message(vararg destinations: PlaylistDestinationAddition) =
+            committedPlaylistAdditionMessage(resources, PlaylistAdditionResult.Committed(destinations.toList()))
+
+        val first = PlaylistDestinationAddition(1, "One", 2, 0)
+        val second = PlaylistDestinationAddition(2, "Two", 1, 1)
+        val unchanged = PlaylistDestinationAddition(3, "Three", 0, 2)
+        assertEquals(text(R.string.playlist_addition_multiple_destinations, 2), message(first, second, unchanged))
+        assertEquals(resources.getQuantityString(R.plurals.playlist_addition_same_songs, 2, 2, 2),
+            message(first, second.copy(insertedCount = 2, alreadyPresentCount = 0)))
+        assertEquals(resources.getQuantityString(R.plurals.playlist_picker_added_songs, 1, 1, second.playlistName),
+            message(second, unchanged))
+        assertEquals(resources.getQuantityString(R.plurals.playlist_addition_already_present, 1), message(unchanged))
     }
 
     @Test
@@ -327,6 +508,9 @@ class MusicTransientOverlaysTest {
         awaitText("Mix 1")
         composeRule.onNode(hasScrollToKeyAction()).performScrollToKey(playlistLazyListKey(165))
         composeRule.onNodeWithText("Mix 165").assertIsDisplayed()
+        selectMultiple()
+        composeRule.onNodeWithText("Mix 165").performClick()
+        composeRule.onNodeWithText(quantity(R.plurals.playlist_picker_confirm_destinations, 1)).assertIsDisplayed()
         composeRule.runOnIdle { assertTrue(fixture.added.isEmpty()) }
     }
 
@@ -410,7 +594,22 @@ class MusicTransientOverlaysTest {
     private fun awaitText(value: String) {
         composeRule.waitUntil { composeRule.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
     }
+
+    private fun playlistDestination(name: String) =
+        hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)
     private fun text(resource: Int, vararg args: Any) = composeRule.activity.getString(resource, *args)
+
+    private fun quantity(resource: Int, count: Int) =
+        composeRule.activity.resources.getQuantityString(resource, count, count)
+
+    private fun selectMultiple() {
+        val label = text(R.string.playlist_picker_select_multiple)
+        if (composeRule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithText(label).performClick()
+        } else {
+            composeRule.onNodeWithContentDescription(label).performClick()
+        }
+    }
     private fun song(id: Long) = Song(
         id, "Track $id", "Artist", "Album", 1, 120_000L,
         Uri.parse("content://media/external/audio/media/$id"), "/music/$id.flac", "/music", null,
@@ -434,6 +633,8 @@ class MusicTransientOverlaysTest {
         val ratingTarget = mutableStateOf<Song?>(null)
         val calls = mutableListOf<String>()
         val added = mutableListOf<PlaylistAddition>()
+        val submitted = mutableListOf<Pair<List<Long>, List<Song>>>()
+        var pendingResult: CompletableDeferred<PlaylistAdditionResult?>? = null
         val createdWithSongs = mutableListOf<CapturedPlaylistCreation>()
         val queueState = mutableStateOf(PlaybackQueueHubUiState(
             isLoading = false, queues = listOf(card("A", "Live queue", true), card("B", "Saved queue", false)),
@@ -451,13 +652,29 @@ class MusicTransientOverlaysTest {
         @Composable
         fun Content() {
             overlays = rememberMusicOverlayState()
+            val scope = rememberCoroutineScope()
+            val additions = remember(scope) {
+                PlaylistAdditions(scope) { source, ids, songs ->
+                    submitted += ids to songs
+                    pendingResult?.await() ?: PlaylistAdditionResult.Committed(ids.map { id ->
+                        val playlist = playlists.value.single { it.playlistId == id }
+                        val missing = songs.filter { it.membershipKey() !in playlist.songMembershipKeys }
+                        calls += if (source == PlaylistAdditionSource.SinglePicker) "add-single" else "add-bulk"
+                        added += PlaylistAddition(playlist, missing)
+                        PlaylistDestinationAddition(id, playlist.name, missing.size, songs.size - missing.size)
+                    })
+                }
+            }
             val moreTarget = overlays.currentNowPlayingMoreTarget(current.value)
             LaunchedEffect(current.value?.membershipKey(), overlays.nowPlayingMoreTarget) {
                 overlays.reconcileNowPlayingMore(current.value, canPresent = true)
             }
-            CompositionLocalProvider(LocalSongRatingUi provides SongRatingUiEnvironment(onOpen = {
-                replacedMore("rating-open"); ratingTarget.value = it
-            })) {
+            CompositionLocalProvider(
+                LocalPlaylistAdditions provides additions,
+                LocalSongRatingUi provides SongRatingUiEnvironment(onOpen = {
+                    replacedMore("rating-open"); ratingTarget.value = it
+                })
+            ) {
                 val workflows = rememberNowPlayingWorkflowOpeners(current.value, true) {
                     replacedMore("playlist-open"); singleTarget.value = it
                 }
@@ -522,14 +739,8 @@ class MusicTransientOverlaysTest {
                         },
                         songPendingPlaylistAdd = singleTarget.value,
                         onDismissAddToPlaylistDialog = { calls += "single-dismiss"; singleTarget.value = null },
-                        onAddSongToPlaylistClick = { playlist, song ->
-                            calls += "add-single"; added += PlaylistAddition(playlist, listOf(song))
-                        },
                         songsPendingPlaylistAdd = bulkTargets.value,
                         onDismissBulkAddToPlaylistDialog = { calls += "bulk-dismiss"; bulkTargets.value = emptyList() },
-                        onAddSongsToPlaylistClick = { playlist, targets ->
-                            calls += "add-bulk"; added += PlaylistAddition(playlist, targets)
-                        },
                         isSleepTimerDialogVisible = overlays.isSleepTimerDialogVisible.value,
                         isSleepTimerActive = timerActive.value, sleepTimerDisplayText = timerDisplay.value,
                         onStartSleepTimerClick = { calls += "timer-start:$it"; timerActive.value = true },

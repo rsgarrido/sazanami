@@ -118,8 +118,8 @@ class PocketAdvanceOverlayAppearanceTest {
                         onReorderPlaybackQueueEntry = { _, _, _ -> actions++ }, onClearPlaybackQueueMessage = {},
                         isCreatePlaylistDialogVisible = false, createPlaylistFolderId = null, playlists = emptyList(),
                         onDismissCreatePlaylistDialog = {}, onCreatePlaylistClick = { _, _ -> }, onCreatePlaylistWithSongsClick = { _, _, _ -> },
-                        songPendingPlaylistAdd = null, onDismissAddToPlaylistDialog = {}, onAddSongToPlaylistClick = { _, _ -> },
-                        songsPendingPlaylistAdd = emptyList(), onDismissBulkAddToPlaylistDialog = {}, onAddSongsToPlaylistClick = { _, _ -> },
+                        songPendingPlaylistAdd = null, onDismissAddToPlaylistDialog = {},
+                        songsPendingPlaylistAdd = emptyList(), onDismissBulkAddToPlaylistDialog = {},
                         isSleepTimerDialogVisible = false, isSleepTimerActive = false, sleepTimerDisplayText = "",
                         onStartSleepTimerClick = {}, onCancelSleepTimerClick = {}, onDismissSleepTimerDialog = {},
                         playerPresentation = identity.value)

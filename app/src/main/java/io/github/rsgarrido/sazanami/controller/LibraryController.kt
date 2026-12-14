@@ -42,6 +42,7 @@ import io.github.rsgarrido.sazanami.data.MediaLibraryAccessException
 import io.github.rsgarrido.sazanami.data.stableKey
 import io.github.rsgarrido.sazanami.data.MusicRepository
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistArtworkStore
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetReplacementCoordinator
@@ -181,6 +182,7 @@ class LibraryController(
     private val publicationTracker = LibraryPublicationTracker()
     private val libraryPublicationMutex = Mutex()
     private val libraryScanMutex = Mutex()
+    private val playlistRefreshMutex = Mutex()
     private val permissionGate = LibraryPermissionGate()
     @Volatile private var folderArtworkTreeUri: Uri? = null
     private var initialFolderDiscoverySongs: List<Song>? = null
@@ -1283,39 +1285,21 @@ class LibraryController(
         }
     }
 
-    fun addSongToPlaylist(
-        playlist: Playlist,
-        song: Song
-    ) {
-        addSongsToPlaylist(
-            playlist = playlist,
-            songs = listOf(song)
-        )
-    }
-
-    fun addSongsToPlaylist(
-        playlist: Playlist,
+    suspend fun addSongsToPlaylists(
+        playlistIds: List<Long>,
         songs: List<Song>
-    ) {
-        if (songs.isEmpty()) {
-            return
+    ): PlaylistAdditionResult {
+        val result = try {
+            playlistsRepository.addSongsToPlaylists(playlistIds, songs, librarySongs = this.songs)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.e("Playlists", "Unable to add playlist memberships", failure)
+            return PlaylistAdditionResult.Failed
         }
-
-        coroutineScope.launch {
-            playlistsRepository.addSongsToPlaylist(
-                playlistId = playlist.playlistId,
-                songs = songs
-            )
-
-            loadPlaylists()
-
-            if (selectedPlaylistId == playlist.playlistId) {
-                val updatedRows = getResolvedPlaylistSongs(playlist.playlistId)
-                if (selectedPlaylistId == playlist.playlistId) {
-                    selectedPlaylistSongs = updatedRows
-                }
-            }
-        }
+        val changed = (result as? PlaylistAdditionResult.Committed)?.changedPlaylistIds.orEmpty()
+        if (changed.isNotEmpty()) loadPlaylists(refreshSelectedRowsFor = changed)
+        return result
     }
 
     fun removePlaylistSong(playlistSong: PlaylistSong) {
@@ -2171,15 +2155,24 @@ class LibraryController(
         }
     }
 
-    private fun loadPlaylists() {
+    private fun loadPlaylists(refreshSelectedRowsFor: Set<Long> = emptySet()) {
         coroutineScope.launch {
-            val refreshedPlaylists = getPlaylistsWithSmartMembership()
-            val refreshedFolders = playlistsRepository.getPlaylistFolders()
-            updateState {
-                copy(
-                    playlists = refreshedPlaylists,
-                    playlistFolders = refreshedFolders
-                )
+            playlistRefreshMutex.withLock {
+                val refreshedPlaylists = getPlaylistsWithSmartMembership()
+                val refreshedFolders = playlistsRepository.getPlaylistFolders()
+                val refreshId = selectedPlaylistId?.takeIf { it in refreshSelectedRowsFor }
+                val refreshedRows = refreshId?.let { getResolvedManualPlaylistSongs(it) }
+                updateState {
+                    copy(
+                        playlists = refreshedPlaylists,
+                        playlistFolders = refreshedFolders,
+                        selectedPlaylistSongs = if (selectedPlaylistId == refreshId && refreshedRows != null) {
+                            refreshedRows
+                        } else {
+                            selectedPlaylistSongs
+                        }
+                    )
+                }
             }
         }
     }
@@ -2190,6 +2183,10 @@ class LibraryController(
             return smartPlaylistRepository.resolveFinalMembership(playlistId).songs
                 .mapIndexed { position, song -> song.toDerivedPlaylistSong(playlistId, position) }
         }
+        return getResolvedManualPlaylistSongs(playlistId)
+    }
+
+    private suspend fun getResolvedManualPlaylistSongs(playlistId: Long): List<PlaylistSong> {
         val rows = withContext(Dispatchers.IO) {
             playlistsRepository.getPlaylistSongs(playlistId)
         }

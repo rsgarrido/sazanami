@@ -54,11 +54,25 @@ class PlaylistPickerModelTest {
         assertEquals(listOf(1L, 2L), search.map { it.playlist.playlistId })
         assertEquals(listOf(null, "Road trips"), search.map { it.folderName })
         assertEquals(listOf(0, 1), search.map { it.matchedCount })
+        assertEquals(setOf(1L, 2L), catalog.eligiblePlaylistIds)
         assertSame(browse.single(), search.last())
         assertSame(browse.single(), catalog.visibleDestinations(10, " ", PlaylistPickerSort.NAME_ASCENDING).single())
         assertTrue(catalog.visibleDestinations(20, "", PlaylistPickerSort.NAME_ASCENDING).isEmpty())
         assertTrue(catalog.visibleDestinations(10, "missing", PlaylistPickerSort.NAME_ASCENDING).isEmpty())
         assertEquals("cafe", normalizePlaylistPickerQuery(" CAFÉ ", Locale.forLanguageTag("es")))
+    }
+
+    @Test
+    fun selectionEligibilityTracksCurrentMembershipAndExcludesSmartDestinations() {
+        val keys = setOf("song-a", "song-b")
+        val playlists = listOf(
+            Playlist(1, "All", 2, songMembershipKeys = keys),
+            Playlist(2, "Some", 1, songMembershipKeys = setOf("song-a")),
+            Playlist(3, "None", 0),
+            Playlist(4, "Smart", 0, type = PlaylistType.SMART)
+        )
+        assertEquals(setOf(2L, 3L), catalog(playlists, keys = keys).eligiblePlaylistIds)
+        assertTrue(catalog(playlists, keys = emptySet()).eligiblePlaylistIds.isEmpty())
     }
 
     @Test

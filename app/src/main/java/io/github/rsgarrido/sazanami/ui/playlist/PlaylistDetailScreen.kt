@@ -121,7 +121,7 @@ fun PlaylistDetailScreen(
     var actionSheetTarget by remember { mutableStateOf<LibraryItemActionSheetTarget?>(null) }
     var renameDialogVisible by remember { mutableStateOf(false) }
     var deleteDialogVisible by remember { mutableStateOf(false) }
-    var addSongsVisible by remember { mutableStateOf(false) }
+    var addSongsVisible by rememberSaveable(playlist.playlistId) { mutableStateOf(false) }
     var movePlaylistVisible by remember { mutableStateOf(false) }
     var isEditingOrder by remember { mutableStateOf(false) }
     var smartEditorData by remember(playlist.playlistId) { mutableStateOf<io.github.rsgarrido.sazanami.controller.SmartPlaylistUiData?>(null) }
@@ -356,9 +356,10 @@ fun PlaylistDetailScreen(
 
     if (addSongsVisible) {
         PlaylistAddSongsScreen(
+            playlistId = playlist.playlistId,
             playlistName = playlist.name,
             allSongs = allSongs,
-            playlistSongRows = playlistSongRows,
+            existingMembershipKeys = playlist.songMembershipKeys,
             onDismiss = { addSongsVisible = false },
             onAddSongs = onAddSongsClick
         )

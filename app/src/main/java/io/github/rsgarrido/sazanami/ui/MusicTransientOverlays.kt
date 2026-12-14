@@ -22,6 +22,7 @@ import io.github.rsgarrido.sazanami.ui.player.pocketadvance.PocketAdvanceOverlay
 import io.github.rsgarrido.sazanami.ui.player.NowPlayingMoreDialog
 import io.github.rsgarrido.sazanami.ui.player.nowPlayingActions
 import io.github.rsgarrido.sazanami.ui.playlist.AddToPlaylistDialog
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditionSource
 import io.github.rsgarrido.sazanami.ui.playlist.PlaylistNameDialog
 import io.github.rsgarrido.sazanami.ui.queue.QueueHubSheet
 import io.github.rsgarrido.sazanami.ui.queue.QueueScreen
@@ -68,10 +69,8 @@ internal fun MusicTransientOverlays(
     onCreatePlaylistWithSongsClick: (String, List<Song>, Long?) -> Unit,
     songPendingPlaylistAdd: Song?,
     onDismissAddToPlaylistDialog: () -> Unit,
-    onAddSongToPlaylistClick: (Playlist, Song) -> Unit,
     songsPendingPlaylistAdd: List<Song>,
     onDismissBulkAddToPlaylistDialog: () -> Unit,
-    onAddSongsToPlaylistClick: (Playlist, List<Song>) -> Unit,
     isSleepTimerDialogVisible: Boolean,
     isSleepTimerActive: Boolean,
     sleepTimerDisplayText: String,
@@ -172,11 +171,8 @@ internal fun MusicTransientOverlays(
         AddToPlaylistDialog(
             playlists = playlists,
             songsToAdd = listOf(songPendingPlaylistAdd),
+            source = PlaylistAdditionSource.SinglePicker,
             onDismiss = onDismissAddToPlaylistDialog,
-            onPlaylistSelected = { playlist, songs ->
-                songs.singleOrNull()?.let { onAddSongToPlaylistClick(playlist, it) }
-                onDismissAddToPlaylistDialog()
-            },
             onCreatePlaylist = onCreatePlaylistWithSongsClick,
             folders = playlistFolders,
             sort = playlistPickerSort,
@@ -188,11 +184,8 @@ internal fun MusicTransientOverlays(
         AddToPlaylistDialog(
             playlists = playlists,
             songsToAdd = songsPendingPlaylistAdd,
+            source = PlaylistAdditionSource.BulkPicker,
             onDismiss = onDismissBulkAddToPlaylistDialog,
-            onPlaylistSelected = { playlist, songs ->
-                onAddSongsToPlaylistClick(playlist, songs)
-                onDismissBulkAddToPlaylistDialog()
-            },
             onCreatePlaylist = onCreatePlaylistWithSongsClick,
             folders = playlistFolders,
             sort = playlistPickerSort,

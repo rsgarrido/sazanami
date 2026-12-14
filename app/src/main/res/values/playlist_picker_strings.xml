@@ -11,6 +11,32 @@
     <string name="playlist_picker_create_failed">Couldn’t create the playlist.</string>
     <string name="playlist_picker_folder_create_failed">Couldn’t create the playlist in the selected folder.</string>
     <string name="playlist_picker_added_song">Added “%1$s” to “%2$s”.</string>
+    <string name="playlist_picker_select_multiple">Select multiple playlists</string>
+    <string name="playlist_picker_cancel_selection">Cancel selection</string>
+    <string name="playlist_addition_in_progress">Adding songs…</string>
+    <string name="playlist_addition_failed">Couldn’t add songs. Try again.</string>
+    <string name="playlist_addition_review_destinations">Some selected playlists are no longer eligible.</string>
+    <string name="playlist_addition_multiple_destinations">Added songs to %d playlists.</string>
+    <plurals name="playlist_picker_selected_destinations">
+        <item quantity="one">%d playlist selected</item>
+        <item quantity="other">%d playlists selected</item>
+    </plurals>
+    <plurals name="playlist_picker_confirm_destinations">
+        <item quantity="one">Add to %d playlist</item>
+        <item quantity="other">Add to %d playlists</item>
+    </plurals>
+    <plurals name="playlist_addition_unavailable">
+        <item quantity="one">%d destination is no longer available. Choose an available playlist.</item>
+        <item quantity="other">%d destinations are no longer available. Choose available playlists.</item>
+    </plurals>
+    <plurals name="playlist_addition_already_present">
+        <item quantity="one">All selected songs are already in this playlist.</item>
+        <item quantity="other">All selected songs are already in these playlists.</item>
+    </plurals>
+    <plurals name="playlist_addition_same_songs">
+        <item quantity="one">Added %1$d song to %2$d playlists.</item>
+        <item quantity="other">Added %1$d songs to %2$d playlists.</item>
+    </plurals>
     <plurals name="playlist_picker_folder_destinations">
         <item quantity="one">%d manual playlist</item>
         <item quantity="other">%d manual playlists</item>

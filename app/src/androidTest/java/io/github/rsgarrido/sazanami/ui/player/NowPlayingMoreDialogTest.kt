@@ -51,6 +51,10 @@ import io.github.rsgarrido.sazanami.ui.ratings.LocalSongRatingUi
 import io.github.rsgarrido.sazanami.ui.ratings.SongRatingUiEnvironment
 import io.github.rsgarrido.sazanami.ui.ratings.SongRatingDialog
 import io.github.rsgarrido.sazanami.ui.playlist.AddToPlaylistDialog
+import io.github.rsgarrido.sazanami.ui.playlist.LocalPlaylistAdditions
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditionSource
+import io.github.rsgarrido.sazanami.ui.playlist.PlaylistAdditions
+import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
 import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernExpandedPlayer
@@ -515,8 +519,12 @@ class NowPlayingMoreDialogTest {
                             onOpenLyrics = {}, onAddToPlaylist = openers.addToPlaylist)
                     })
                 pending.value?.let {
-                    AddToPlaylistDialog(emptyList(), listOf(it), onDismiss = { pending.value = null },
-                        onPlaylistSelected = { _, _ -> }, onCreatePlaylist = { _, _, _ -> })
+                    val scope = rememberCoroutineScope()
+                    val additions = remember(scope) { PlaylistAdditions(scope) { _, _, _ -> PlaylistAdditionResult.Failed } }
+                    CompositionLocalProvider(LocalPlaylistAdditions provides additions) {
+                        AddToPlaylistDialog(emptyList(), listOf(it), PlaylistAdditionSource.SinglePicker,
+                            onDismiss = { pending.value = null }, onCreatePlaylist = { _, _, _ -> })
+                    }
                 }
             }
         }
