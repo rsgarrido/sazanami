@@ -66,6 +66,9 @@ import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
 import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.ui.AppShellAccent
 import io.github.rsgarrido.sazanami.ui.AppShellTypography
+import io.github.rsgarrido.sazanami.ui.library.LibraryFastScrollOptions
+import io.github.rsgarrido.sazanami.ui.library.LibraryFastScrollRailWidth
+import io.github.rsgarrido.sazanami.ui.library.LibraryFastScrollViewport
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -171,133 +174,143 @@ internal fun PlaylistReorderSongList(
             style = AppShellTypography.SongSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Box(
-            Modifier.weight(1f).fillMaxWidth().clipToBounds()
-                .onGloballyPositioned { viewport[0] = it }
-                .pointerInput(hysteresis, edgeSize, haptics) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
-                        val bounds = viewport[0]?.takeIf { it.isAttached } ?: return@awaitEachGesture
-                        val id = handles.entries.firstOrNull { (_, handle) ->
-                            handle.isAttached && bounds.localBoundingBoxOf(handle, clipBounds = true).contains(down.position)
-                        }?.key ?: return@awaitEachGesture
-                        down.consume()
-
-                        var gesture: PlaylistDrag? = null
-                        var completed = false
-                        try {
-                            while (true) {
-                                val change = awaitPointerEvent(PointerEventPass.Initial).changes
-                                    .firstOrNull { it.id == down.id } ?: break
-                                if (change.isConsumed || (!change.pressed && gesture == null)) break
-                                change.consume()
-                                val y = change.position.y
-                                val currentDrag = gesture
-                                if (currentDrag == null) {
-                                    if (abs(y - down.position.y) < viewConfiguration.touchSlop) continue
-                                    val currentRows = latestRows
-                                    val from = currentRows.indexOfFirst { it.playlistSongId == id }
-                                    val layout = listState.layoutInfo
-                                    val item = layout.visibleItemsInfo.firstOrNull { it.key == id } ?: break
-                                    if (from < 0) break
-                                    val rowTop = item.offset - layout.viewportStartOffset
-                                    val newDrag = PlaylistDrag(
-                                        currentRows, from, item.size,
-                                        (down.position.y - rowTop).coerceIn(0f, item.size.toFloat()), y
-                                    )
-                                    gesture = newDrag
-                                    activeDrag = newDrag
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    moveAcrossRows(newDrag, (y - down.position.y).sign.toInt())
-                                } else {
-                                    val direction = (y - currentDrag.pointerY).sign.toInt()
-                                    currentDrag.pointerY = y
-                                    if (direction != 0) moveAcrossRows(currentDrag, direction)
-                                }
-                                if (!change.pressed) {
-                                    completed = true
-                                    break
-                                }
-                            }
-                        } finally {
-                            val finished = gesture
-                            if (finished != null) {
-                                activeDrag = null
-                                if (completed && finished.targetIndex != finished.startIndex) {
-                                    latestCommit(
-                                        PlaylistOrderChange(finished.originalOrder, finished.order.occurrenceOrder(finished.targetIndex))
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+        // The sibling rail can follow edge scrolling without accepting touches during a track drag.
+        LibraryFastScrollViewport(
+            state = listState,
+            enabled = true,
+            canInteract = { activeDrag == null },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            options = LibraryFastScrollOptions(bottomContentPadding, stringResource(R.string.playlist_fast_scroll))
         ) {
-            val rows = drag?.rows ?: persistedRows
-            val target = drag?.targetIndex ?: 0
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().testTag("playlist_reorder_list"),
-                userScrollEnabled = drag == null,
-                contentPadding = PaddingValues(bottom = bottomContentPadding)
-            ) {
-                items(
-                    count = rows.size,
-                    key = { index -> rows[drag?.order?.sourceIndex(index, target) ?: index].playlistSongId }
-                ) { index ->
-                    val row = rows[drag?.order?.sourceIndex(index, target) ?: index]
-                    if (drag != null && row.playlistSongId == drag.row.playlistSongId) {
-                        Spacer(Modifier.fillMaxWidth().height(with(density) { drag.rowHeight.toDp() }))
-                    } else {
-                        val id = row.playlistSongId
-                        DisposableEffect(id) {
-                            onDispose { handles.remove(id) }
-                        }
-                        val name = row.resolvedSong?.title?.takeIf { it.isNotBlank() }
-                            ?: row.title.ifBlank { stringResource(R.string.playlist_unknown_title) }
-                        val upLabel = stringResource(R.string.queue_move_up, name)
-                        val downLabel = stringResource(R.string.queue_move_down, name)
-                        val actions = if (drag != null) emptyList() else buildList {
-                            fun move(by: Int): Boolean {
-                                if (activeDrag != null) return false
-                                val ids = latestRows.map(PlaylistSong::playlistSongId)
-                                val from = ids.indexOf(id)
-                                val to = from + by
-                                if (from < 0 || to !in ids.indices) return false
-                                latestCommit(PlaylistOrderChange(ids, PlaylistDragOrder(ids, from).occurrenceOrder(to)))
-                                return true
+            Box(
+                Modifier.fillMaxSize().clipToBounds()
+                    .onGloballyPositioned { viewport[0] = it }
+                    .pointerInput(hysteresis, edgeSize, haptics) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                            val bounds = viewport[0]?.takeIf { it.isAttached } ?: return@awaitEachGesture
+                            val id = handles.entries.firstOrNull { (_, handle) ->
+                                handle.isAttached && bounds.localBoundingBoxOf(handle, clipBounds = true).contains(down.position)
+                            }?.key ?: return@awaitEachGesture
+                            down.consume()
+
+                            var gesture: PlaylistDrag? = null
+                            var completed = false
+                            try {
+                                while (true) {
+                                    val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                                        .firstOrNull { it.id == down.id } ?: break
+                                    if (change.isConsumed || (!change.pressed && gesture == null)) break
+                                    change.consume()
+                                    val y = change.position.y
+                                    val currentDrag = gesture
+                                    if (currentDrag == null) {
+                                        if (abs(y - down.position.y) < viewConfiguration.touchSlop) continue
+                                        val currentRows = latestRows
+                                        val from = currentRows.indexOfFirst { it.playlistSongId == id }
+                                        val layout = listState.layoutInfo
+                                        val item = layout.visibleItemsInfo.firstOrNull { it.key == id } ?: break
+                                        if (from < 0) break
+                                        val rowTop = item.offset - layout.viewportStartOffset
+                                        val newDrag = PlaylistDrag(
+                                            currentRows, from, item.size,
+                                            (down.position.y - rowTop).coerceIn(0f, item.size.toFloat()), y
+                                        )
+                                        gesture = newDrag
+                                        activeDrag = newDrag
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        moveAcrossRows(newDrag, (y - down.position.y).sign.toInt())
+                                    } else {
+                                        val direction = (y - currentDrag.pointerY).sign.toInt()
+                                        currentDrag.pointerY = y
+                                        if (direction != 0) moveAcrossRows(currentDrag, direction)
+                                    }
+                                    if (!change.pressed) {
+                                        completed = true
+                                        break
+                                    }
+                                }
+                            } finally {
+                                val finished = gesture
+                                if (finished != null) {
+                                    activeDrag = null
+                                    if (completed && finished.targetIndex != finished.startIndex) {
+                                        latestCommit(
+                                            PlaylistOrderChange(finished.originalOrder, finished.order.occurrenceOrder(finished.targetIndex))
+                                        )
+                                    }
+                                }
                             }
-                            if (index > 0) add(CustomAccessibilityAction(upLabel) { move(-1) })
-                            if (index < rows.lastIndex) add(CustomAccessibilityAction(downLabel) { move(1) })
                         }
-                        PlaylistReorderRow(
-                            row = row,
-                            modifier = Modifier.animateItem(
-                                placementSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            ),
-                            handleModifier = Modifier.testTag("playlist_reorder_handle_$id")
-                                .onGloballyPositioned { handles[id] = it }
-                                .semantics { customActions = actions }
-                        )
+                    }
+            ) {
+                val rows = drag?.rows ?: persistedRows
+                val target = drag?.targetIndex ?: 0
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().testTag("playlist_reorder_list"),
+                    userScrollEnabled = drag == null,
+                    contentPadding = PaddingValues(end = LibraryFastScrollRailWidth, bottom = bottomContentPadding)
+                ) {
+                    items(
+                        count = rows.size,
+                        key = { index -> rows[drag?.order?.sourceIndex(index, target) ?: index].playlistSongId }
+                    ) { index ->
+                        val row = rows[drag?.order?.sourceIndex(index, target) ?: index]
+                        if (drag != null && row.playlistSongId == drag.row.playlistSongId) {
+                            Spacer(Modifier.fillMaxWidth().height(with(density) { drag.rowHeight.toDp() }))
+                        } else {
+                            val id = row.playlistSongId
+                            DisposableEffect(id) {
+                                onDispose { handles.remove(id) }
+                            }
+                            val name = row.resolvedSong?.title?.takeIf { it.isNotBlank() }
+                                ?: row.title.ifBlank { stringResource(R.string.playlist_unknown_title) }
+                            val upLabel = stringResource(R.string.queue_move_up, name)
+                            val downLabel = stringResource(R.string.queue_move_down, name)
+                            val actions = if (drag != null) emptyList() else buildList {
+                                fun move(by: Int): Boolean {
+                                    if (activeDrag != null) return false
+                                    val ids = latestRows.map(PlaylistSong::playlistSongId)
+                                    val from = ids.indexOf(id)
+                                    val to = from + by
+                                    if (from < 0 || to !in ids.indices) return false
+                                    latestCommit(PlaylistOrderChange(ids, PlaylistDragOrder(ids, from).occurrenceOrder(to)))
+                                    return true
+                                }
+                                if (index > 0) add(CustomAccessibilityAction(upLabel) { move(-1) })
+                                if (index < rows.lastIndex) add(CustomAccessibilityAction(downLabel) { move(1) })
+                            }
+                            PlaylistReorderRow(
+                                row = row,
+                                modifier = Modifier.animateItem(
+                                    placementSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ),
+                                handleModifier = Modifier.testTag("playlist_reorder_handle_$id")
+                                    .onGloballyPositioned { handles[id] = it }
+                                    .semantics { customActions = actions }
+                            )
+                        }
                     }
                 }
-            }
-            if (drag != null) {
-                PlaylistReorderRow(
-                    row = drag.row,
-                    modifier = Modifier
-                        .offset {
-                            val maxTop = (listState.layoutInfo.viewportSize.height - bottomPaddingPx - drag.rowHeight)
-                                .coerceAtLeast(0f)
-                            IntOffset(0, (drag.pointerY - drag.grabOffset).coerceIn(0f, maxTop).roundToInt())
-                        }
-                        .graphicsLayer { shadowElevation = 12.dp.toPx() }
-                        .clearAndSetSemantics {},
-                    lifted = true
-                )
+                if (drag != null) {
+                    PlaylistReorderRow(
+                        row = drag.row,
+                        modifier = Modifier
+                            .offset {
+                                val maxTop = (listState.layoutInfo.viewportSize.height - bottomPaddingPx - drag.rowHeight)
+                                    .coerceAtLeast(0f)
+                                IntOffset(0, (drag.pointerY - drag.grabOffset).coerceIn(0f, maxTop).roundToInt())
+                            }
+                            .padding(end = LibraryFastScrollRailWidth)
+                            .graphicsLayer { shadowElevation = 12.dp.toPx() }
+                            .clearAndSetSemantics {},
+                        lifted = true
+                    )
+                }
             }
         }
     }

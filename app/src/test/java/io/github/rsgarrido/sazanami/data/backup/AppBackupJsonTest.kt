@@ -195,6 +195,7 @@ class AppBackupJsonTest {
             albumsViewMode = "list",
             artistsViewMode = "grid",
             playlistsViewMode = "grid",
+            playlistPresentation = "grid_3",
             songsGridColumnCount = 4,
             albumsGridColumnCount = 3,
             artistsGridColumnCount = 2,
@@ -222,6 +223,30 @@ class AppBackupJsonTest {
 
         assertEquals(preferences.withPresetCatalogForExport(allowLegacy = true), decoded.preferences)
         assertEquals(reference, decoded.favorites.single().reference)
+    }
+
+    @Test
+    fun portablePlaylistPresentationRoundTripsAndOlderBackupsMayOmitIt() {
+        val old = AppBackupJson.decodeBackup(
+            """{"schemaVersion":1,"createdAt":1,"preferences":{"playlistsViewMode":"grid","playlistsGridColumnCount":2}}"""
+        )
+        assertEquals("grid", old.preferences.playlistsViewMode)
+        assertEquals(2, old.preferences.playlistsGridColumnCount)
+        assertEquals(null, old.preferences.playlistPresentation)
+        assertEquals(null, old.preferences.rememberedPlaylistGrid)
+        for (value in listOf("list", "compact_list", "adaptive_grid", "grid_2", "grid_3", "grid_4")) {
+            val current = emptyBackup().copy(preferences = old.preferences.copy(playlistPresentation = value))
+            assertEquals(value, AppBackupJson.decodeBackup(AppBackupJson.encodeBackup(current)).preferences.playlistPresentation)
+        }
+        for (grid in listOf("adaptive_grid", "grid_2", "grid_3", "grid_4")) {
+            val current = emptyBackup().copy(preferences = old.preferences.copy(
+                playlistPresentation = "compact_list",
+                rememberedPlaylistGrid = grid
+            ))
+            val decoded = AppBackupJson.decodeBackup(AppBackupJson.encodeBackup(current)).preferences
+            assertEquals("compact_list", decoded.playlistPresentation)
+            assertEquals(grid, decoded.rememberedPlaylistGrid)
+        }
     }
 
     @Test

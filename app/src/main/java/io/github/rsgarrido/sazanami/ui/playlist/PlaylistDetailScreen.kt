@@ -281,6 +281,7 @@ fun PlaylistDetailScreen(
                 allowManualRemoval = allowsManualPlaylistActions(playlist),
                 onEditSongTagsClick = onEditSongTagsClick,
                 listState = listState,
+                fastScrollSessionKey = Triple(playlist.playlistId, sortField, sortDirection),
                 headerContent = {
                     PlaylistDetailHero(
                         playlist = playlist,

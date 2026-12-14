@@ -29,18 +29,32 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
 
-private data class FastScrollMetrics(
+internal val LibraryFastScrollRailWidth = 28.dp
+
+internal data class LibraryFastScrollOptions(val bottomInset: Dp, val accessibilityLabel: String)
+
+internal data class FastScrollMetrics(
     val totalItems: Int,
     val totalUnits: Int,
-    val visibleUnits: Int,
+    val visibleUnits: Float,
     val firstUnit: Int,
     val fractionalOffset: Float,
     val atEnd: Boolean,
@@ -51,17 +65,17 @@ private data class FastScrollMetrics(
             !canScroll -> 0f
             atEnd -> 1f
             else -> ((firstUnit + fractionalOffset) /
-                (totalUnits - visibleUnits).coerceAtLeast(1)).coerceIn(0f, 1f)
+                (totalUnits - visibleUnits).coerceAtLeast(1f)).coerceIn(0f, 1f)
         }
 
     val visibleFraction: Float
         get() = if (totalUnits == 0) 1f else
-            (visibleUnits.toFloat() / totalUnits).coerceIn(0f, 1f)
+            (visibleUnits / totalUnits).coerceIn(0f, 1f)
 
     fun targetIndex(position: Float, columns: Int): Int {
         if (totalItems == 0) return 0
         if (position >= 1f) return totalItems - 1
-        val lastTopUnit = (totalUnits - visibleUnits).coerceAtLeast(0)
+        val lastTopUnit = (totalUnits - visibleUnits).coerceAtLeast(0f)
         val unit = (position.coerceIn(0f, 1f) * lastTopUnit).roundToInt()
         return (unit * columns).coerceIn(0, totalItems - 1)
     }
@@ -74,7 +88,7 @@ private interface FastScrollAdapter {
     suspend fun scrollToItem(index: Int)
 }
 
-private class ListFastScrollAdapter(private val state: LazyListState) : FastScrollAdapter {
+private class ListFastScrollAdapter(private val state: LazyListState, private val bottomInsetPx: Int?) : FastScrollAdapter {
     override val columns = 1
     override val isScrollInProgress get() = state.isScrollInProgress
 
@@ -82,17 +96,25 @@ private class ListFastScrollAdapter(private val state: LazyListState) : FastScro
         val layout = state.layoutInfo
         val count = layout.totalItemsCount
         val visible = layout.visibleItemsInfo
-        val visibleCount = visible.size.coerceAtMost(count)
+        val spacing = if (bottomInsetPx != null) layout.mainAxisItemSpacing else 0
+        val visibleCount = if (bottomInsetPx == null) visible.size.toFloat() else {
+            visible.fold(0f) { units, item ->
+                units + visibleUnitFraction(
+                    item.offset, item.size + spacing, layout.viewportStartOffset, layout.viewportEndOffset - bottomInsetPx
+                )
+            }
+        }
         val firstHeight = visible.firstOrNull { it.index == state.firstVisibleItemIndex }
             ?.size?.coerceAtLeast(1) ?: 1
         return FastScrollMetrics(
             totalItems = count,
             totalUnits = count,
-            visibleUnits = visibleCount,
+            visibleUnits = visibleCount.coerceAtMost(count.toFloat()),
             firstUnit = state.firstVisibleItemIndex,
-            fractionalOffset = state.firstVisibleItemScrollOffset.toFloat() / firstHeight,
+            fractionalOffset = state.firstVisibleItemScrollOffset.toFloat() / (firstHeight + spacing).coerceAtLeast(1),
             atEnd = !state.canScrollForward,
-            canScroll = count > 0 && (state.canScrollBackward || state.canScrollForward)
+            canScroll = count > (if (bottomInsetPx == null) 0 else 1) &&
+                (state.canScrollBackward || state.canScrollForward)
         )
     }
 
@@ -101,7 +123,8 @@ private class ListFastScrollAdapter(private val state: LazyListState) : FastScro
 
 private class GridFastScrollAdapter(
     private val state: LazyGridState,
-    override val columns: Int
+    override val columns: Int,
+    private val bottomInsetPx: Int?
 ) : FastScrollAdapter {
     override val isScrollInProgress get() = state.isScrollInProgress
 
@@ -112,22 +135,51 @@ private class GridFastScrollAdapter(
         val visible = layout.visibleItemsInfo
         val firstRow = state.firstVisibleItemIndex / columns
         val lastRow = visible.lastOrNull()?.index?.div(columns) ?: firstRow
-        val visibleRows = if (visible.isEmpty()) 0 else
-            (lastRow - firstRow + 1).coerceIn(1, rows.coerceAtLeast(1))
-        val firstHeight = visible.firstOrNull { it.index / columns == firstRow }
-            ?.size?.height?.coerceAtLeast(1) ?: 1
+        val spacing = if (bottomInsetPx != null) layout.mainAxisItemSpacing else 0
+        var firstHeight = 1
+        val visibleRows = if (bottomInsetPx == null) {
+            firstHeight = visible.firstOrNull { it.index / columns == firstRow }
+                ?.size?.height?.coerceAtLeast(1) ?: 1
+            if (visible.isEmpty()) 0f else (lastRow - firstRow + 1).coerceIn(1, rows.coerceAtLeast(1)).toFloat()
+        } else {
+            val top = layout.viewportStartOffset
+            val bottom = layout.viewportEndOffset - bottomInsetPx
+            var total = 0f
+            var measuredRow = -1
+            var offset = 0
+            var height = 0
+            for (item in visible) {
+                val row = item.index / columns
+                if (row != measuredRow) {
+                    if (measuredRow >= 0) total += visibleUnitFraction(offset, height + spacing, top, bottom)
+                    measuredRow = row
+                    offset = item.offset.y
+                    height = 0
+                }
+                height = maxOf(height, item.size.height)
+                if (row == firstRow) firstHeight = height
+            }
+            if (measuredRow >= 0) total += visibleUnitFraction(offset, height + spacing, top, bottom)
+            total.coerceAtMost(rows.toFloat())
+        }
         return FastScrollMetrics(
             totalItems = count,
             totalUnits = rows,
             visibleUnits = visibleRows,
             firstUnit = firstRow,
-            fractionalOffset = state.firstVisibleItemScrollOffset.toFloat() / firstHeight,
+            fractionalOffset = state.firstVisibleItemScrollOffset.toFloat() / (firstHeight + spacing).coerceAtLeast(1),
             atEnd = !state.canScrollForward,
-            canScroll = count > 0 && (state.canScrollBackward || state.canScrollForward)
+            canScroll = rows > (if (bottomInsetPx == null) 0 else 1) &&
+                (state.canScrollBackward || state.canScrollForward)
         )
     }
 
     override suspend fun scrollToItem(index: Int) = state.scrollToItem(index)
+}
+
+private fun visibleUnitFraction(offset: Int, size: Int, top: Int, bottom: Int): Float {
+    val overlap = minOf(offset + size, bottom) - maxOf(offset, top)
+    return overlap.coerceAtLeast(0).toFloat() / size.coerceAtLeast(1)
 }
 
 @Composable
@@ -136,12 +188,15 @@ internal fun LibraryFastScrollViewport(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     sessionKey: Any? = null,
+    options: LibraryFastScrollOptions? = null,
+    canInteract: () -> Boolean = { true },
     content: @Composable BoxScope.() -> Unit
 ) {
-    val adapter = remember(state) { ListFastScrollAdapter(state) }
+    val bottomInsetPx = options?.let { with(LocalDensity.current) { it.bottomInset.roundToPx() } }
+    val adapter = remember(state, bottomInsetPx) { ListFastScrollAdapter(state, bottomInsetPx) }
     Box(modifier = modifier) {
         content()
-        if (enabled) LibraryFastScrollbar(adapter, sessionKey, Modifier.align(Alignment.TopEnd))
+        if (enabled) LibraryFastScrollbar(adapter, sessionKey, options, canInteract, Modifier.align(Alignment.TopEnd))
     }
 }
 
@@ -152,15 +207,17 @@ internal fun LibraryFastScrollViewport(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     sessionKey: Any? = null,
+    options: LibraryFastScrollOptions? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val normalizedColumns = LibraryGridColumns.normalize(columns)
-    val adapter = remember(state, normalizedColumns) {
-        GridFastScrollAdapter(state, normalizedColumns)
+    val normalizedColumns = if (options == null) LibraryGridColumns.normalize(columns) else columns.coerceAtLeast(1)
+    val bottomInsetPx = options?.let { with(LocalDensity.current) { it.bottomInset.roundToPx() } }
+    val adapter = remember(state, normalizedColumns, bottomInsetPx) {
+        GridFastScrollAdapter(state, normalizedColumns, bottomInsetPx)
     }
     Box(modifier = modifier) {
         content()
-        if (enabled) LibraryFastScrollbar(adapter, sessionKey, Modifier.align(Alignment.TopEnd))
+        if (enabled) LibraryFastScrollbar(adapter, sessionKey, options, { true }, Modifier.align(Alignment.TopEnd))
     }
 }
 
@@ -168,26 +225,34 @@ internal fun LibraryFastScrollViewport(
 private fun LibraryFastScrollbar(
     adapter: FastScrollAdapter,
     sessionKey: Any?,
+    options: LibraryFastScrollOptions?,
+    canInteract: () -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val metrics by remember(adapter) { derivedStateOf { adapter.metrics() } }
     val scrolling = adapter.isScrollInProgress
-    var dragging by remember(adapter, sessionKey) { mutableStateOf(false) }
-    var dragProgress by remember(adapter, sessionKey) { mutableStateOf<Float?>(null) }
+    val interactionEnabled = canInteract()
+    val latestCanInteract by rememberUpdatedState(canInteract)
+    var dragging by remember(adapter, sessionKey, interactionEnabled) { mutableStateOf(false) }
+    var dragProgress by remember(adapter, sessionKey, interactionEnabled) { mutableStateOf<Float?>(null) }
     var shown by remember(adapter, sessionKey) { mutableStateOf(false) }
     var trackHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val minimumThumbPx = with(density) { 30.dp.toPx() }
+    val minimumThumbPx = with(density) { (if (options == null) 30.dp else 48.dp).toPx() }
     val thumbHeightPx = (trackHeightPx * metrics.visibleFraction)
         .coerceAtLeast(minimumThumbPx).coerceAtMost(trackHeightPx.toFloat())
     val travelPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(0f)
+    val minimumTravel = if (options != null) LocalViewConfiguration.current.touchSlop else 0f
     val latestMetrics by rememberUpdatedState(metrics)
     val latestTravel by rememberUpdatedState(travelPx)
-    val requests = remember(adapter, sessionKey, metrics.totalItems) { MutableStateFlow<Int?>(null) }
+    val requests = remember(adapter, sessionKey, metrics.totalItems, interactionEnabled) { MutableStateFlow<Int?>(null) }
 
     LaunchedEffect(requests) {
         requests.collectLatest { target ->
-            if (target != null) adapter.scrollToItem(target)
+            if (target != null) {
+                if (options != null) withFrameNanos { }
+                if (latestCanInteract()) adapter.scrollToItem(target)
+            }
         }
     }
     LaunchedEffect(adapter, sessionKey, metrics.totalItems, metrics.canScroll) {
@@ -195,8 +260,8 @@ private fun LibraryFastScrollbar(
         dragProgress = null
         if (!metrics.canScroll) requests.value = null
     }
-    LaunchedEffect(scrolling, dragging, metrics.canScroll) {
-        if (metrics.canScroll && (scrolling || dragging)) {
+    LaunchedEffect(scrolling, dragging, metrics.canScroll, interactionEnabled) {
+        if (metrics.canScroll && (scrolling || dragging || !interactionEnabled)) {
             shown = true
         } else {
             delay(800)
@@ -208,21 +273,31 @@ private fun LibraryFastScrollbar(
         animationSpec = tween(durationMillis = 160),
         label = "libraryFastScrollOpacity"
     )
-    if (!metrics.canScroll || trackHeightPx <= 0) {
+    val rail = modifier.fillMaxHeight().then(if (options == null) Modifier else Modifier.padding(bottom = options.bottomInset))
+        .width(LibraryFastScrollRailWidth).onSizeChanged { trackHeightPx = it.height }
+    if (!metrics.canScroll || trackHeightPx <= 0 || travelPx < minimumTravel) {
         // Keep the measured rail in composition even before the lazy viewport is laid out.
-        Box(modifier.fillMaxHeight().width(28.dp).onSizeChanged { trackHeightPx = it.height })
+        Box(rail)
         return
     }
 
     val position = (dragProgress ?: metrics.progress).coerceIn(0f, 1f)
     val thumbOffset = (position * travelPx).roundToInt()
-    Box(modifier.fillMaxHeight().width(28.dp).onSizeChanged { trackHeightPx = it.height }) {
+    Box(rail) {
         Box(
             Modifier
                 .offset { IntOffset(0, thumbOffset) }
-                .width(28.dp)
+                .width(LibraryFastScrollRailWidth)
                 .height(with(density) { thumbHeightPx.toDp() })
-                .then(if (shown) Modifier.pointerInput(adapter, sessionKey, metrics.totalItems) {
+                .then(if (shown && interactionEnabled && options != null) Modifier.testTag("library_fast_scroll_thumb").semantics {
+                    contentDescription = options.accessibilityLabel
+                    progressBarRangeInfo = ProgressBarRangeInfo(position, 0f..1f)
+                    setProgress { progress ->
+                        requests.value = latestMetrics.targetIndex(progress, adapter.columns)
+                        true
+                    }
+                } else Modifier)
+                .then(if (shown && interactionEnabled) Modifier.pointerInput(adapter, sessionKey, metrics.totalItems) {
                     var startProgress = 0f
                     var distance = 0f
                     detectDragGestures(

@@ -352,6 +352,7 @@ internal fun MusicScreenBody(
     var isLibraryViewOptionsVisible by rememberSaveable {
         mutableStateOf(false)
     }
+    var renderedPlaylistColumns by remember { mutableStateOf<Int?>(null) }
     var selectedRatedSortState by rememberSaveable(stateSaver = LibrarySortStateSaver) {
         mutableStateOf(
             LibrarySortState(LibrarySortOption.RATING, LibrarySortDirection.DESCENDING)
@@ -771,8 +772,8 @@ internal fun MusicScreenBody(
                                                 LibraryViewOptionsButton(
                                                     viewMode = selectedViewMode,
                                                     gridColumnCount = selectedGridColumnCount,
-                                                    adaptiveGrid = selectedLibraryTab ==
-                                                        LibraryTab.PLAYLISTS,
+                                                    playlistPresentation = libraryAppearanceUiState.playlists
+                                                        .playlistPresentation.takeIf { selectedLibraryTab == LibraryTab.PLAYLISTS },
                                                     onClick = {
                                                         isLibraryViewOptionsVisible = true
                                                     }
@@ -946,7 +947,8 @@ internal fun MusicScreenBody(
                                                 ),
                                                 gridColumnCount = libraryAppearanceUiState
                                                     .gridColumnCountFor(initialState),
-                                                adaptiveGrid = initialState == LibraryTab.PLAYLISTS
+                                                adaptiveGrid = initialState == LibraryTab.PLAYLISTS &&
+                                                    libraryAppearanceUiState.playlists.playlistPresentation == LibraryViewOption.ADAPTIVE_GRID
                                             ),
                                             targetPresentation = libraryContentPresentation(
                                                 viewMode = libraryAppearanceUiState.modeFor(
@@ -954,7 +956,8 @@ internal fun MusicScreenBody(
                                                 ),
                                                 gridColumnCount = libraryAppearanceUiState
                                                     .gridColumnCountFor(targetState),
-                                                adaptiveGrid = targetState == LibraryTab.PLAYLISTS
+                                                adaptiveGrid = targetState == LibraryTab.PLAYLISTS &&
+                                                    libraryAppearanceUiState.playlists.playlistPresentation == LibraryViewOption.ADAPTIVE_GRID
                                             )
                                         )
                                     },
@@ -992,6 +995,8 @@ internal fun MusicScreenBody(
                                     selectedFavoriteSortState = selectedFavoriteSortState,
                                     viewMode = visibleViewMode,
                                     gridColumnCount = visibleGridColumnCount,
+                                    playlistPresentation = libraryAppearanceUiState.playlists.playlistPresentation,
+                                    onPlaylistGridColumnsChanged = { renderedPlaylistColumns = it },
                                     selectedArtistName = shellState.artistName,
                                     selectedAlbumKey = shellState.albumKey,
                                     selectedGenreKey = selectedGenreKey,
@@ -1092,12 +1097,15 @@ internal fun MusicScreenBody(
                 LibraryViewOptionsSheet(
                     viewMode = currentLibraryViewMode,
                     gridColumnCount = currentGridColumnCount,
-                    adaptiveGrid = selectedLibraryTab == LibraryTab.PLAYLISTS,
+                    playlistPresentation = libraryAppearanceUiState.playlists
+                        .playlistPresentation.takeIf { selectedLibraryTab == LibraryTab.PLAYLISTS },
+                    rememberedPlaylistGrid = libraryAppearanceUiState.playlists.rememberedPlaylistGrid,
+                    renderedPlaylistColumns = renderedPlaylistColumns,
                     onOptionSelected = { option ->
                         selectedLibraryTab.viewCategory()?.let { category ->
                             onLibraryViewOptionSelected(category, option)
                         }
-                        isLibraryViewOptionsVisible = false
+                        if (selectedLibraryTab != LibraryTab.PLAYLISTS) isLibraryViewOptionsVisible = false
                     },
                     onDismissRequest = {
                         isLibraryViewOptionsVisible = false

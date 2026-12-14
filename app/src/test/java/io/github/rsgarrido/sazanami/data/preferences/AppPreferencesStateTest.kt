@@ -17,6 +17,7 @@ import io.github.rsgarrido.sazanami.data.home.HomePinType
 import io.github.rsgarrido.sazanami.player.audio.AudioOffloadPreference
 import io.github.rsgarrido.sazanami.player.replaygain.ReplayGainMode
 import io.github.rsgarrido.sazanami.ui.library.LibraryViewMode
+import io.github.rsgarrido.sazanami.ui.library.LibraryViewOption
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkTransitionStyle
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernAppearanceChoice
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernAppearancePreset
@@ -502,6 +503,25 @@ class AppPreferencesStateTest {
         assertEquals(3, state.songsGridColumnCount)
         assertEquals(LibraryViewMode.GRID, state.playlistsViewMode)
         assertEquals(4, state.playlistsGridColumnCount)
+        assertEquals(null, state.playlistPresentation)
+        assertEquals(LibraryViewOption.ADAPTIVE_GRID, LibraryViewOption.playlistFromStorage(null, state.playlistsViewMode))
+    }
+
+    @Test
+    fun playlistDensityRequiresAnExplicitPreferenceAndUnknownValuesUseLegacyMode() {
+        val preferences = mutablePreferencesOf(
+            stringPreferencesKey("playlists_view_mode") to "grid",
+            intPreferencesKey("playlists_view_mode_columns") to 2
+        )
+        val key = stringPreferencesKey("playlist_presentation")
+        preferences[key] = "unknown"
+        val legacy = decodeAppPreferences(preferences)
+        assertEquals(null, legacy.playlistPresentation)
+        assertEquals(LibraryViewOption.ADAPTIVE_GRID, LibraryViewOption.playlistFromStorage(null, legacy.playlistsViewMode))
+        preferences[key] = "grid_2"
+        assertEquals(LibraryViewOption.GRID_2, decodeAppPreferences(preferences).playlistPresentation)
+        preferences[key] = "compact_list"
+        assertEquals(LibraryViewOption.COMPACT_LIST, decodeAppPreferences(preferences).playlistPresentation)
     }
 
     @Test

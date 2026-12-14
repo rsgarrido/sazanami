@@ -27,8 +27,7 @@ class LibraryGridSizingTest {
         assertEquals(listOf(2, 3, 4, 5), libraryViewOptions(false).mapNotNull { it.gridColumnCount })
         for (count in 2..5) assertEquals(count, LibraryGridColumns.normalize(count))
         assertEquals(LibraryGridColumns.DEFAULT, LibraryGridColumns.normalize(9))
-        // Responsive playlists already expose one responsive option, not a promised exact count.
-        assertEquals(1, libraryViewOptions(true).count { it.viewMode == LibraryViewMode.GRID })
+        assertEquals(listOf(2, 3, 4), libraryViewOptions(true).mapNotNull { it.gridColumnCount })
     }
 
     @Test

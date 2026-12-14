@@ -7,6 +7,7 @@ import io.github.rsgarrido.sazanami.data.PocketAdvanceAppearance
 import io.github.rsgarrido.sazanami.player.replaygain.ReplayGainMode
 import io.github.rsgarrido.sazanami.ui.library.LibraryGridColumns
 import io.github.rsgarrido.sazanami.ui.library.LibraryViewMode
+import io.github.rsgarrido.sazanami.ui.library.LibraryViewOption
 import io.github.rsgarrido.sazanami.ui.library.LibraryViewCategory
 import io.github.rsgarrido.sazanami.ui.library.LibraryTab
 import io.github.rsgarrido.sazanami.ui.library.viewCategory
@@ -32,8 +33,17 @@ data class PlayerAppearanceUiState(
 
 data class LibraryCategoryAppearance(
     val viewMode: LibraryViewMode = LibraryViewMode.LIST,
-    val gridColumnCount: Int = LibraryGridColumns.DEFAULT
-)
+    val gridColumnCount: Int = LibraryGridColumns.DEFAULT,
+    private val playlistOption: LibraryViewOption? = null,
+    private val playlistGridOption: LibraryViewOption? = null
+) {
+    val playlistPresentation: LibraryViewOption
+        get() = playlistOption ?: LibraryViewOption.playlistFromStorage(null, viewMode)
+
+    val rememberedPlaylistGrid: LibraryViewOption
+        get() = playlistPresentation.takeIf { it.viewMode == LibraryViewMode.GRID }
+            ?: playlistGridOption ?: LibraryViewOption.ADAPTIVE_GRID
+}
 
 data class LibraryAppearanceUiState(
     val songs: LibraryCategoryAppearance = LibraryCategoryAppearance(),

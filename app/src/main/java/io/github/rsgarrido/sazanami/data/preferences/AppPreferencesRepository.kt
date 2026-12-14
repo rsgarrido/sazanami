@@ -50,6 +50,7 @@ import io.github.rsgarrido.sazanami.player.replaygain.ReplayGainMode
 import io.github.rsgarrido.sazanami.ui.library.LibraryGridColumns
 import io.github.rsgarrido.sazanami.ui.library.LibraryViewCategory
 import io.github.rsgarrido.sazanami.ui.library.LibraryViewMode
+import io.github.rsgarrido.sazanami.ui.library.LibraryViewOption
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkTransitionStyle
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernAppearanceChoice
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkAppearance
@@ -127,6 +128,8 @@ data class AppPreferencesState(
     val albumsViewMode: LibraryViewMode = LibraryViewMode.LIST,
     val artistsViewMode: LibraryViewMode = LibraryViewMode.LIST,
     val playlistsViewMode: LibraryViewMode = LibraryViewMode.LIST,
+    val playlistPresentation: LibraryViewOption? = null,
+    val rememberedPlaylistGrid: LibraryViewOption? = null,
     val playlistPickerSort: PlaylistPickerSort = PlaylistPickerSort.RECENTLY_MODIFIED,
     val songsGridColumnCount: Int = LibraryGridColumns.DEFAULT,
     val albumsGridColumnCount: Int = LibraryGridColumns.DEFAULT,
@@ -604,6 +607,14 @@ class AppPreferencesRepository internal constructor(
     ) = edit { preferences ->
         preferences[Keys.viewMode(category)] = mode.storageValue
         preferences[Keys.gridColumns(category)] = LibraryGridColumns.normalize(gridColumnCount)
+        if (category == LibraryViewCategory.PLAYLISTS) preferences.remove(Keys.playlistPresentation)
+    }
+
+    suspend fun setPlaylistPresentation(option: LibraryViewOption) = edit { preferences ->
+        val grid = option.takeIf { it.viewMode == LibraryViewMode.GRID }
+            ?: LibraryViewOption.storedPlaylistGridOption(preferences[Keys.playlistPresentation])
+        grid?.let { preferences[Keys.rememberedPlaylistGrid] = it.storageValue }
+        preferences.writePlaylistPresentation(option)
     }
 
     suspend fun setPlaylistPickerSort(sort: PlaylistPickerSort) = edit {
@@ -716,6 +727,9 @@ class AppPreferencesRepository internal constructor(
             preferences[Keys.viewMode(category)] = mode.storageValue
             preferences[Keys.gridColumns(category)] = LibraryGridColumns.normalize(columns)
         }
+        restored.playlistPresentation?.let { preferences.writePlaylistPresentation(it) }
+        LibraryViewOption.storedPlaylistGridOption(restored.rememberedPlaylistGrid?.storageValue)
+            ?.let { preferences[Keys.rememberedPlaylistGrid] = it.storageValue }
         preferences[Keys.playlistPickerSort] = restored.playlistPickerSort.storageValue
         preferences.writeHomePins(restored.homePins)
         preferences[Keys.showRecentlyAddedOnHome] = restored.showRecentlyAddedOnHome
@@ -835,6 +849,8 @@ internal fun decodeAppPreferences(preferences: Preferences): AppPreferencesState
         albumsViewMode = LibraryViewMode.fromStorageValue(preferences[Keys.albumsViewMode]),
         artistsViewMode = LibraryViewMode.fromStorageValue(preferences[Keys.artistsViewMode]),
         playlistsViewMode = LibraryViewMode.fromStorageValue(preferences[Keys.playlistsViewMode]),
+        playlistPresentation = LibraryViewOption.storedPlaylistOption(preferences[Keys.playlistPresentation]),
+        rememberedPlaylistGrid = LibraryViewOption.storedPlaylistGridOption(preferences[Keys.rememberedPlaylistGrid]),
         playlistPickerSort = PlaylistPickerSort.fromStorageValue(preferences[Keys.playlistPickerSort]),
         songsGridColumnCount = LibraryGridColumns.normalize(
             preferences[Keys.songsGridColumns] ?: LibraryGridColumns.DEFAULT
@@ -1005,6 +1021,13 @@ internal fun MutablePreferences.projectDefaultPlayerPresets(
 }
 
 private fun emptyOverrides() = PlayerThemeTokenOverrides()
+
+private fun MutablePreferences.writePlaylistPresentation(option: LibraryViewOption) {
+    require(LibraryViewOption.storedPlaylistOption(option.storageValue) == option)
+    this[Keys.playlistPresentation] = option.storageValue
+    this[Keys.playlistsViewMode] = option.viewMode.storageValue
+    option.gridColumnCount?.let { this[Keys.playlistsGridColumns] = it }
+}
 
 private fun AppPreferencesState.libraryView(
     category: LibraryViewCategory
@@ -1428,6 +1451,8 @@ private object Keys {
     val albumsViewMode = stringPreferencesKey("albums_view_mode")
     val artistsViewMode = stringPreferencesKey("artists_view_mode")
     val playlistsViewMode = stringPreferencesKey("playlists_view_mode")
+    val playlistPresentation = stringPreferencesKey("playlist_presentation")
+    val rememberedPlaylistGrid = stringPreferencesKey("playlist_remembered_grid")
     val playlistPickerSort = stringPreferencesKey("playlist_picker_sort")
     val songsGridColumns = intPreferencesKey("songs_view_mode_columns")
     val albumsGridColumns = intPreferencesKey("albums_view_mode_columns")

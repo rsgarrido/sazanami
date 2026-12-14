@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -109,6 +110,83 @@ class PlaylistReorderInteractionTest {
             assertEquals(afterFirst, fixture.commits.last().expectedIds)
             assertEquals(listOf(2L, 1L, 3L) + (4L..10L).toList(), fixture.commits.last().reorderedIds)
         }
+    }
+
+    @Test
+    fun fastScrollNavigatesWithoutSavingAndIsUnavailableDuringTrackDrags() {
+        val rows = (1L..30L).map { id ->
+            PlaylistSong(id, 1L, "track:$id", (id - 1).toInt(), "Track $id", "Artist", "Album", 120_000L)
+        }
+        val fixture = Fixture(rows)
+        show(fixture)
+
+        val insetPx = 24f * compose.activity.resources.displayMetrics.density
+        fun fastScrollToEnd(towardStart: Boolean = false) {
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.revealPlaylistScrollThumb(list(), towardStart)
+                val viewport = list().fetchSemanticsNode().boundsInRoot
+                compose.dragPlaylistScrollThumb(viewport.bottom - insetPx - 1f)
+                handle(30L).assertIsDisplayed()
+                compose.runOnIdle { assertTrue(fixture.commits.isEmpty()) }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+        }
+
+        fastScrollToEnd()
+        drag(30L, destinationY = 2f, holdMillis = 240L, cancelDrag = true) {
+            compose.playlistScrollThumb().assertDoesNotExist()
+        }
+        compose.runOnIdle {
+            assertEquals(rows, fixture.rows.value)
+            assertTrue(fixture.commits.isEmpty())
+        }
+        fastScrollToEnd(towardStart = true)
+
+        drag(30L, destinationY = 2f) {
+            compose.playlistScrollThumb().assertDoesNotExist()
+            // The 30-row traversal was still progressing with two rows above the viewport
+            // at 4.6 seconds on the Tab S9. Release as soon as the top is actually reached.
+            holdUntilFirst(30L, timeoutMillis = 6_000L)
+            compose.playlistScrollThumb().assertDoesNotExist()
+            compose.runOnIdle { assertTrue(fixture.commits.isEmpty()) }
+        }
+        compose.runOnIdle {
+            val originalOrder = rows.map(PlaylistSong::playlistSongId)
+            assertEquals(originalOrder, fixture.commits.single().expectedIds)
+            assertEquals(listOf(30L) + originalOrder.dropLast(1), fixture.commits.single().reorderedIds)
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.revealPlaylistScrollThumb(list())
+            compose.runOnIdle { assertEquals(1, fixture.commits.size) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun holdUntilFirst(id: Long, timeoutMillis: Long) {
+        val config = list().fetchSemanticsNode().config
+        val indexForKey = config[SemanticsProperties.IndexForKey]
+        val scrollOffset = config[SemanticsProperties.VerticalScrollAxisRange].value
+        fun position() = compose.runOnIdle { indexForKey(id) to scrollOffset() }
+        val startedAt = compose.mainClock.currentTime
+        var current = position()
+        val startOffset = current.second
+        var lastScrollAt = startedAt
+        while ((current.first != 0 || current.second != 0f) &&
+            compose.mainClock.currentTime - startedAt < timeoutMillis
+        ) {
+            // Let Android process the lazy-list layout between test-clock frames.
+            compose.mainClock.advanceTimeByFrame()
+            val next = position()
+            if (next.second != current.second) lastScrollAt = compose.mainClock.currentTime
+            current = next
+        }
+        val scrollDetails = "viewport $startOffset to ${current.second}, last scroll at ${lastScrollAt - startedAt} ms"
+        assertEquals("The edge hold should place occurrence $id first before release ($scrollDetails)", 0, current.first)
+        assertEquals("The edge hold should reach the start of the list ($scrollDetails)", 0f, current.second, 0f)
     }
 
     private fun show(fixture: Fixture) {

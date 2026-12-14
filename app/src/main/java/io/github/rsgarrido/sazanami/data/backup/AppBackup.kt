@@ -87,6 +87,12 @@ data class BackupPreferences(
     val albumsViewMode: String = "list",
     val artistsViewMode: String = "list",
     val playlistsViewMode: String = "list",
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val playlistPresentation: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val rememberedPlaylistGrid: String? = null,
     val playlistPickerSort: String? = null,
     val songsGridColumnCount: Int = 2,
     val albumsGridColumnCount: Int = 2,

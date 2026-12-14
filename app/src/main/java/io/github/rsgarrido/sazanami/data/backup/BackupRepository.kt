@@ -50,6 +50,7 @@ import io.github.rsgarrido.sazanami.player.equalizer.parametric.qOrNull
 import io.github.rsgarrido.sazanami.player.equalizer.parametric.slopeOrNull
 import io.github.rsgarrido.sazanami.ui.library.LibraryViewCategory
 import io.github.rsgarrido.sazanami.ui.library.LibraryViewMode
+import io.github.rsgarrido.sazanami.ui.library.LibraryViewOption
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkTransitionStyle
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernAppearanceChoice
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkAppearance
@@ -148,6 +149,8 @@ class BackupRepository(
                 albumsViewMode = appPreferences.albumsViewMode.storageValue,
                 artistsViewMode = appPreferences.artistsViewMode.storageValue,
                 playlistsViewMode = appPreferences.playlistsViewMode.storageValue,
+                playlistPresentation = appPreferences.playlistPresentation?.storageValue,
+                rememberedPlaylistGrid = appPreferences.rememberedPlaylistGrid?.storageValue,
                 playlistPickerSort = appPreferences.playlistPickerSort.storageValue,
                 songsGridColumnCount = appPreferences.songsGridColumnCount,
                 albumsGridColumnCount = appPreferences.albumsGridColumnCount,
@@ -512,6 +515,8 @@ class BackupRepository(
                 albumsViewMode = LibraryViewMode.fromStorageValue(preferences.albumsViewMode),
                 artistsViewMode = LibraryViewMode.fromStorageValue(preferences.artistsViewMode),
                 playlistsViewMode = LibraryViewMode.fromStorageValue(preferences.playlistsViewMode),
+                playlistPresentation = LibraryViewOption.storedPlaylistOption(preferences.playlistPresentation),
+                rememberedPlaylistGrid = LibraryViewOption.storedPlaylistGridOption(preferences.rememberedPlaylistGrid),
                 playlistPickerSort = PlaylistPickerSort.fromStorageValue(preferences.playlistPickerSort),
                 songsGridColumnCount = preferences.songsGridColumnCount,
                 albumsGridColumnCount = preferences.albumsGridColumnCount,

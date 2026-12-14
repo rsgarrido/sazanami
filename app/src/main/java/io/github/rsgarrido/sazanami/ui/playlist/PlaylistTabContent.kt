@@ -27,7 +27,7 @@ import io.github.rsgarrido.sazanami.data.SmartPlaylistTemplate
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.player.PlaybackShuffleMode
 import io.github.rsgarrido.sazanami.ui.library.LibraryDetailAnimatedContent
-import io.github.rsgarrido.sazanami.ui.library.LibraryViewMode
+import io.github.rsgarrido.sazanami.ui.library.LibraryViewOption
 
 @Composable
 fun PlaylistsTabContent(
@@ -42,7 +42,7 @@ fun PlaylistsTabContent(
     currentSong: Song?,
     recentlyAddedSongIds: Set<Long>,
     favoriteMembershipKeys: Set<String>,
-    viewMode: LibraryViewMode,
+    presentation: LibraryViewOption,
     onCreatePlaylistClick: (Long?) -> Unit,
     onCreateFolderClick: (String) -> Unit,
     onRenameFolderClick: (PlaylistFolder, String) -> Unit,
@@ -68,7 +68,8 @@ fun PlaylistsTabContent(
     onEditSongTagsClick: (Song) -> Unit,
     collectionContentTopPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onGridColumnsChanged: (Int?) -> Unit = {}
 ) {
     val smartUi = LocalSmartPlaylistUi.current
     val templateNameSuggestions = SmartPlaylistTemplate.entries.associateWith { template ->
@@ -136,7 +137,8 @@ fun PlaylistsTabContent(
             onChangeArtworkClick = chooseArtwork,
             onResetArtworkClick = onResetPlaylistArtwork,
             onRenamePlaylistClick = onRenamePlaylistClick,
-            viewMode = viewMode,
+            presentation = presentation,
+            onGridColumnsChanged = onGridColumnsChanged,
             bottomContentPadding = bottomContentPadding,
             modifier = Modifier.fillMaxSize()
         )

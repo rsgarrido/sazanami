@@ -181,12 +181,23 @@ class LibraryCollectionModelTest {
     }
 
     @Test
-    fun playlistGridUsesAResponsiveViewChoice() {
+    fun playlistViewOptionsKeepAdaptiveSeparateFromExplicitTwoColumns() {
         assertEquals(
-            listOf(LibraryViewOption.LIST, LibraryViewOption.GRID_2),
-            libraryViewOptions(adaptiveGrid = true)
+            listOf(
+                LibraryViewOption.LIST, LibraryViewOption.COMPACT_LIST, LibraryViewOption.ADAPTIVE_GRID,
+                LibraryViewOption.GRID_2, LibraryViewOption.GRID_3, LibraryViewOption.GRID_4
+            ),
+            libraryViewOptions(playlists = true)
         )
         assertEquals(2, LibraryViewOption.GRID_2.gridColumnCount)
+        assertNull(LibraryViewOption.ADAPTIVE_GRID.gridColumnCount)
+        assertEquals(LibraryViewOption.ADAPTIVE_GRID, LibraryViewOption.playlistFromStorage(null, LibraryViewMode.GRID))
+        assertEquals(LibraryViewOption.GRID_2, LibraryViewOption.playlistFromStorage("grid_2", LibraryViewMode.GRID))
+        assertEquals(LibraryViewOption.ADAPTIVE_GRID, LibraryViewOption.storedPlaylistGridOption("adaptive_grid"))
+        assertEquals(LibraryViewOption.GRID_4, LibraryViewOption.storedPlaylistGridOption("grid_4"))
+        for (invalid in listOf(null, "grid_5", "compact_list", "unknown")) {
+            assertNull(LibraryViewOption.storedPlaylistGridOption(invalid))
+        }
     }
 
     @Test

@@ -355,8 +355,10 @@ class MusicViewModel(
                 preferences.artistsGridColumnCount
             ),
             playlists = LibraryCategoryAppearance(
-                preferences.playlistsViewMode,
-                preferences.playlistsGridColumnCount
+                preferences.playlistPresentation?.viewMode ?: preferences.playlistsViewMode,
+                preferences.playlistPresentation?.gridColumnCount ?: preferences.playlistsGridColumnCount,
+                preferences.playlistPresentation,
+                preferences.rememberedPlaylistGrid
             ),
             isLoaded = preferences.isLoaded
         )
@@ -549,11 +551,15 @@ class MusicViewModel(
     fun selectLibraryViewOption(category: LibraryViewCategory, option: LibraryViewOption) {
         val current = libraryAppearanceUiState.value.category(category)
         viewModelScope.launch {
-            appPreferencesRepository.setLibraryView(
-                category = category,
-                mode = option.viewMode,
-                gridColumnCount = option.gridColumnCount ?: current.gridColumnCount
-            )
+            if (category == LibraryViewCategory.PLAYLISTS) {
+                appPreferencesRepository.setPlaylistPresentation(option)
+            } else {
+                appPreferencesRepository.setLibraryView(
+                    category = category,
+                    mode = option.viewMode,
+                    gridColumnCount = option.gridColumnCount ?: current.gridColumnCount
+                )
+            }
         }
     }
 

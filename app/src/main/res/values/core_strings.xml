@@ -35,7 +35,20 @@
     <string name="library_search_playlists">Playlists</string>
     <string name="library_view_list">List</string>
     <string name="library_view_grid_columns">Grid: %1$d columns</string>
-    <string name="library_view_grid_responsive">Grid (responsive)</string>
+    <string name="library_view_grid_responsive">Adaptive grid</string>
+    <string name="library_view_compact_list">Compact list</string>
+    <string name="library_view_current_compact_list">View options, currently compact list</string>
+    <string name="playlist_view_grid">Grid</string>
+    <string name="playlist_view_columns">Columns</string>
+    <string name="playlist_view_columns_auto">Auto</string>
+    <string name="playlist_view_column_number">%1$d</string>
+    <plurals name="playlist_view_rendered_columns">
+        <item quantity="one">Showing %1$d column on this screen.</item>
+        <item quantity="other">Showing %1$d columns on this screen.</item>
+    </plurals>
+    <string name="playlist_grid_preferred_columns">View options, preferred grid density: %d columns</string>
+    <string name="playlist_collection_generated">Generated</string>
+    <string name="playlist_fast_scroll">Fast scroll</string>
     <string name="library_view_options">VIEW OPTIONS</string>
     <string name="library_view_current_list">View options, currently list</string>
     <string name="library_view_current_responsive_grid">View options, currently responsive grid</string>
