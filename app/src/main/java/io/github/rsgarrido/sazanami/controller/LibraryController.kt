@@ -42,6 +42,8 @@ import io.github.rsgarrido.sazanami.data.MediaLibraryAccessException
 import io.github.rsgarrido.sazanami.data.stableKey
 import io.github.rsgarrido.sazanami.data.MusicRepository
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
+import io.github.rsgarrido.sazanami.data.PlaylistOrderResult
 import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistArtworkStore
@@ -183,6 +185,11 @@ class LibraryController(
     private val libraryPublicationMutex = Mutex()
     private val libraryScanMutex = Mutex()
     private val playlistRefreshMutex = Mutex()
+    private val playlistOrderMutex = Mutex()
+    private var playlistOrderRevision = 0L
+    private var playlistSelectionRevision = 0L
+    private var pendingPlaylistOrderWrites = 0
+    private val playlistsToRefreshAfterReorder = linkedSetOf<Long>()
     private val permissionGate = LibraryPermissionGate()
     @Volatile private var folderArtworkTreeUri: Uri? = null
     private var initialFolderDiscoverySongs: List<Song>? = null
@@ -246,6 +253,9 @@ class LibraryController(
     private inline fun updateState(transform: LibraryUiState.() -> LibraryUiState) {
         _uiState.update { current -> current.transform() }
     }
+
+    private fun isCurrentPlaylistOrder(revision: Long): Boolean =
+        revision == playlistOrderRevision && pendingPlaylistOrderWrites == 0
 
     init {
         coroutineScope.launch {
@@ -686,6 +696,7 @@ class LibraryController(
         editedTags: EditableSongTags
     ) {
         val activePlaylistId = selectedPlaylistId
+        val orderRevision = playlistOrderRevision
         launchProtectedRefresh { scanToken ->
             val updatedUserData = withContext(Dispatchers.IO) {
                 favoritesRepository.updateSongReferenceAfterTagEdit(
@@ -722,7 +733,9 @@ class LibraryController(
             favoriteMembershipKeys = updatedFavoriteMembershipKeys
             playlists = updatedPlaylists
 
-            if (updatedSelectedPlaylistSongs != null && selectedPlaylistId == activePlaylistId) {
+            if (updatedSelectedPlaylistSongs != null && selectedPlaylistId == activePlaylistId &&
+                isCurrentPlaylistOrder(orderRevision)
+            ) {
                 selectedPlaylistSongs = updatedSelectedPlaylistSongs
             }
             publishLibraryData(libraryData, reconcilePlayback = true)
@@ -738,6 +751,7 @@ class LibraryController(
             return
         }
         val activePlaylistId = selectedPlaylistId
+        val orderRevision = playlistOrderRevision
         launchProtectedRefresh(onComplete = onComplete) { scanToken ->
             val updatedUserData = withContext(Dispatchers.IO) {
                 editedSongs.forEach { (originalSong, editedTags) ->
@@ -765,7 +779,9 @@ class LibraryController(
             }
             favoriteMembershipKeys = updatedUserData.first
             playlists = updatedUserData.second
-            if (updatedSelectedPlaylistSongs != null && selectedPlaylistId == activePlaylistId) {
+            if (updatedSelectedPlaylistSongs != null && selectedPlaylistId == activePlaylistId &&
+                isCurrentPlaylistOrder(orderRevision)
+            ) {
                 selectedPlaylistSongs = updatedSelectedPlaylistSongs
             }
             publishLibraryData(libraryData, reconcilePlayback = true)
@@ -1152,6 +1168,8 @@ class LibraryController(
     }
 
     fun loadSelectedPlaylist(playlist: Playlist) {
+        val selectionRevision = ++playlistSelectionRevision
+        playlistOrderRevision++
         updateState {
             copy(
                 selectedPlaylistId = playlist.playlistId,
@@ -1161,11 +1179,12 @@ class LibraryController(
             )
         }
         coroutineScope.launch {
-            val result = runCatching {
-                getResolvedPlaylistSongs(playlist.playlistId)
-            }
+            // Reopening a playlist can race with the last drop from its previous editor.
+            playlistOrderMutex.withLock { }
+            if (playlistSelectionRevision != selectionRevision) return@launch
+            val result = runCatching { getResolvedPlaylistSongs(playlist.playlistId) }
             _uiState.update { current ->
-                if (current.selectedPlaylistId != playlist.playlistId) {
+                if (playlistSelectionRevision != selectionRevision || current.selectedPlaylistId != playlist.playlistId) {
                     current
                 } else {
                     val rows = result.getOrDefault(emptyList()).toList()
@@ -1186,6 +1205,8 @@ class LibraryController(
     }
 
     fun clearSelectedPlaylist() {
+        playlistSelectionRevision++
+        playlistOrderRevision++
         updateState {
             copy(
                 selectedPlaylistId = null,
@@ -1309,49 +1330,63 @@ class LibraryController(
                 playlistSongId = playlistSong.playlistSongId
             )
 
-            loadPlaylists()
-            val updatedRows = getResolvedPlaylistSongs(playlistSong.playlistId)
-            if (selectedPlaylistId == playlistSong.playlistId) {
-                selectedPlaylistSongs = updatedRows
-            }
+            loadPlaylists(refreshSelectedRowsFor = setOf(playlistSong.playlistId))
         }
     }
 
     fun reorderPlaylistSongs(
         playlistId: Long,
-        orderedPlaylistSongIds: List<Long>
+        change: PlaylistOrderChange,
+        onFailure: (Int) -> Unit
     ) {
         val currentRows = selectedPlaylistSongs
+        val orderedIds = change.reorderedIds
+        val currentIds = currentRows.map(PlaylistSong::playlistSongId)
         if (
             selectedPlaylistId != playlistId ||
-            orderedPlaylistSongIds.size != currentRows.size ||
-            orderedPlaylistSongIds.toSet() != currentRows
-                .mapTo(mutableSetOf(), PlaylistSong::playlistSongId)
+            change.expectedIds != currentIds ||
+            orderedIds.size != currentIds.size ||
+            orderedIds.toSet() != currentIds.toSet()
         ) {
+            loadPlaylists(refreshSelectedRowsFor = setOf(playlistId))
+            onFailure(R.string.playlist_reorder_conflict)
             return
         }
+        if (orderedIds == currentIds) return
 
+        playlistOrderRevision++
+        pendingPlaylistOrderWrites++
         val rowsById = currentRows.associateBy(PlaylistSong::playlistSongId)
-        selectedPlaylistSongs = orderedPlaylistSongIds.mapIndexed { position, playlistSongId ->
+        selectedPlaylistSongs = orderedIds.mapIndexed { position, playlistSongId ->
             checkNotNull(rowsById[playlistSongId]).copy(position = position)
         }
 
         coroutineScope.launch {
-            val didReorder = playlistsRepository.reorderPlaylistSongs(
-                playlistId = playlistId,
-                orderedPlaylistSongIds = orderedPlaylistSongIds
-            )
-            if (!didReorder) {
-                val authoritativeRows = getResolvedPlaylistSongs(playlistId)
-                if (selectedPlaylistId == playlistId) {
-                    selectedPlaylistSongs = authoritativeRows
+            playlistOrderMutex.withLock {
+                try {
+                    when (playlistsRepository.reorderPlaylistSongs(playlistId, change)) {
+                        PlaylistOrderResult.Changed -> playlistsToRefreshAfterReorder.add(playlistId)
+                        PlaylistOrderResult.Unchanged -> Unit
+                        PlaylistOrderResult.Conflict -> {
+                            playlistsToRefreshAfterReorder.add(playlistId)
+                            onFailure(R.string.playlist_reorder_conflict)
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.e("Playlists", "Unable to save playlist order", failure)
+                    playlistsToRefreshAfterReorder.add(playlistId)
+                    onFailure(R.string.playlist_reorder_failed)
+                } finally {
+                    playlistOrderRevision++
+                    pendingPlaylistOrderWrites--
+                    if (pendingPlaylistOrderWrites == 0 && playlistsToRefreshAfterReorder.isNotEmpty()) {
+                        val changed = playlistsToRefreshAfterReorder.toSet()
+                        playlistsToRefreshAfterReorder.clear()
+                        loadPlaylists(refreshSelectedRowsFor = changed)
+                    }
                 }
-                return@launch
-            }
-            loadPlaylists()
-            val updatedRows = getResolvedPlaylistSongs(playlistId)
-            if (selectedPlaylistId == playlistId) {
-                selectedPlaylistSongs = updatedRows
             }
         }
     }
@@ -2069,6 +2104,7 @@ class LibraryController(
         val generation = reconciliationCoordinator.nextGeneration()
         reconciliationJob?.cancel()
         val activePlaylistId = selectedPlaylistId
+        val orderRevision = playlistOrderRevision
         val visibleMembershipKeys = currentSongs.mapTo(mutableSetOf()) { it.membershipKey() }
         reconciliationJob = coroutineScope.launch {
             val startedAt = SystemClock.elapsedRealtime()
@@ -2133,7 +2169,9 @@ class LibraryController(
                     unresolvedFavoriteCount = reconciled.unresolvedFavorites,
                     unresolvedPlaylistRowCount = reconciled.unresolvedPlaylistRows,
                     unresolvedListeningHistoryCount = reconciled.unresolvedHistoryRows,
-                    selectedPlaylistSongs = if (current.selectedPlaylistId == activePlaylistId) {
+                    selectedPlaylistSongs = if (current.selectedPlaylistId == activePlaylistId &&
+                        isCurrentPlaylistOrder(orderRevision)
+                    ) {
                         reconciled.selectedPlaylistSongs?.toList()
                             ?: current.selectedPlaylistSongs
                     } else {
@@ -2158,6 +2196,7 @@ class LibraryController(
     private fun loadPlaylists(refreshSelectedRowsFor: Set<Long> = emptySet()) {
         coroutineScope.launch {
             playlistRefreshMutex.withLock {
+                val orderRevision = playlistOrderRevision
                 val refreshedPlaylists = getPlaylistsWithSmartMembership()
                 val refreshedFolders = playlistsRepository.getPlaylistFolders()
                 val refreshId = selectedPlaylistId?.takeIf { it in refreshSelectedRowsFor }
@@ -2166,7 +2205,9 @@ class LibraryController(
                     copy(
                         playlists = refreshedPlaylists,
                         playlistFolders = refreshedFolders,
-                        selectedPlaylistSongs = if (selectedPlaylistId == refreshId && refreshedRows != null) {
+                        selectedPlaylistSongs = if (selectedPlaylistId == refreshId && refreshedRows != null &&
+                            isCurrentPlaylistOrder(orderRevision)
+                        ) {
                             refreshedRows
                         } else {
                             selectedPlaylistSongs
@@ -2230,8 +2271,11 @@ class LibraryController(
     private fun reloadSelectedPlaylistIfCurrent(playlistId: Long) {
         if (selectedPlaylistId != playlistId) return
         coroutineScope.launch {
+            val orderRevision = playlistOrderRevision
             val rows = runCatching { getResolvedPlaylistSongs(playlistId) }.getOrDefault(emptyList())
-            if (selectedPlaylistId == playlistId) selectedPlaylistSongs = rows
+            if (selectedPlaylistId == playlistId && isCurrentPlaylistOrder(orderRevision)) {
+                selectedPlaylistSongs = rows
+            }
         }
     }
 

@@ -375,6 +375,8 @@
     <string name="playlist_duration_hours">%1$d h</string>
     <string name="playlist_duration_hours_minutes">%1$d h %2$d min</string>
     <string name="playlist_edit_order">Editar orden</string>
+    <string name="playlist_reorder_conflict">La lista cambió. Revisa el orden actual e inténtalo de nuevo.</string>
+    <string name="playlist_reorder_failed">No se pudo guardar el orden de la lista. Inténtalo de nuevo.</string>
     <string name="playlist_done_uppercase">LISTO</string>
     <string name="playlist_play">Reproducir</string>
     <string name="playlist_shuffle">Aleatorio</string>

@@ -34,6 +34,7 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
 import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
@@ -1459,11 +1460,13 @@ class MusicViewModel(
 
     fun reorderPlaylistSongs(
         playlistId: Long,
-        orderedPlaylistSongIds: List<Long>
+        change: PlaylistOrderChange,
+        onFailure: (Int) -> Unit
     ) {
         libraryController.reorderPlaylistSongs(
             playlistId = playlistId,
-            orderedPlaylistSongIds = orderedPlaylistSongIds
+            change = change,
+            onFailure = onFailure
         )
     }
 

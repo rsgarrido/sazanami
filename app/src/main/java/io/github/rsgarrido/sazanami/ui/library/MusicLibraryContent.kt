@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.FolderBrowseIndex
@@ -93,7 +94,7 @@ internal fun MusicLibraryContent(
     onBackFromPlaylist: () -> Unit,
     onRemovePlaylistSongClick: (PlaylistSong) -> Unit,
     onAddSongsToPlaylistClick: (List<Song>) -> Unit,
-    onReorderPlaylistSongs: (Long, List<Long>) -> Unit,
+    onReorderPlaylistSongs: (Long, PlaylistOrderChange) -> Unit,
     onAddSongsToCurrentPlaylistClick: (Playlist, List<Song>) -> Unit,
     onEditAlbumMetadataClick: (LibraryAlbumGroup) -> Unit,
     onEditSongTagsClick: (Song) -> Unit,

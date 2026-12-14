@@ -658,7 +658,11 @@ internal fun MusicRoute(
             onRemovePlaylistSongClick = { playlistSong ->
                 musicViewModel.removePlaylistSong(playlistSong)
             },
-            onReorderPlaylistSongs = musicViewModel::reorderPlaylistSongs,
+            onReorderPlaylistSongs = { id, change ->
+                musicViewModel.reorderPlaylistSongs(id, change) { message ->
+                    routeScope.launch { snackbarHostState.showSnackbar(resources.getString(message)) }
+                }
+            },
             onTagsEdited = { originalSong, editedTags ->
                 musicViewModel.refreshSongsAfterTagEdit(
                     originalSong = originalSong,

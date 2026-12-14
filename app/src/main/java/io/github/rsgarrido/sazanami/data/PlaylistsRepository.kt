@@ -10,6 +10,7 @@ import io.github.rsgarrido.sazanami.data.local.PlaylistDao
 import io.github.rsgarrido.sazanami.data.local.PlaylistEntity
 import io.github.rsgarrido.sazanami.data.local.PlaylistFolderEntity
 import io.github.rsgarrido.sazanami.data.local.PlaylistSongEntity
+import io.github.rsgarrido.sazanami.data.local.PlaylistSongReferenceUpdate
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -408,15 +409,13 @@ class PlaylistsRepository(
 
     suspend fun reorderPlaylistSongs(
         playlistId: Long,
-        orderedPlaylistSongIds: List<Long>
-    ): Boolean {
-        requireManualPlaylist(playlistId)
-        return playlistDao.updatePlaylistSongOrder(
+        change: PlaylistOrderChange
+    ): PlaylistOrderResult =
+        playlistDao.updatePlaylistSongOrder(
             playlistId = playlistId,
-            orderedPlaylistSongIds = orderedPlaylistSongIds,
+            change = change,
             updatedAt = System.currentTimeMillis()
         )
-    }
 
     suspend fun updateSongReferencesAfterTagEdit(
         originalSong: Song,
@@ -435,7 +434,7 @@ class PlaylistsRepository(
                 playlistSong.withSongReference(updatedSong).takeIf { it != playlistSong }
             } else null
         }
-        if (updates.isNotEmpty()) playlistDao.updatePlaylistSongs(updates)
+        if (updates.isNotEmpty()) playlistDao.updatePlaylistSongReferences(updates.map(::PlaylistSongReferenceUpdate))
     }
 
     suspend fun reconcileSongReferences(songs: Collection<Song>): SongReferenceReconciliation {
@@ -454,7 +453,7 @@ class PlaylistsRepository(
         playlistDao.getAllPlaylistSongEntities()
 
     internal suspend fun applyReferenceBackfill(plan: PlaylistReferenceBackfill) {
-        if (plan.rows.isNotEmpty()) playlistDao.updatePlaylistSongs(plan.rows)
+        if (plan.rows.isNotEmpty()) playlistDao.updatePlaylistSongReferences(plan.rows.map(::PlaylistSongReferenceUpdate))
     }
 
     private suspend fun requireManualPlaylist(playlistId: Long) {

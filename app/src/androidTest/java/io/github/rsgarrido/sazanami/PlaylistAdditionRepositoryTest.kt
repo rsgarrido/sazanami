@@ -6,8 +6,12 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
+import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
+import io.github.rsgarrido.sazanami.data.PlaylistOrderResult
 import io.github.rsgarrido.sazanami.data.PlaylistsRepository
 import io.github.rsgarrido.sazanami.data.Song
+import io.github.rsgarrido.sazanami.data.SongReferenceIndex
+import io.github.rsgarrido.sazanami.data.SongReferenceReconciliationPlanner
 import io.github.rsgarrido.sazanami.data.local.AppDatabase
 import io.github.rsgarrido.sazanami.data.local.PlaylistEntity
 import io.github.rsgarrido.sazanami.data.membershipKey
@@ -15,7 +19,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -156,10 +159,10 @@ class PlaylistAdditionRepositoryTest {
         assertEquals(listOf(0, 2), listOf(first.await(), second.await()).map { it.destinations.single().insertedCount }.sorted())
         val originalIds = dao.getPlaylistSongs(id).map { it.playlistSongId }
         val reorderedIds = originalIds.reversed()
-        assertTrue(firstWriter.reorderPlaylistSongs(id, reorderedIds))
+        assertEquals(PlaylistOrderResult.Changed, firstWriter.reorderPlaylistSongs(id, PlaylistOrderChange(originalIds, reorderedIds)))
         val append = committed(secondWriter.addSongsToPlaylists(listOf(id), listOf(song(3))))
         assertEquals(1, append.destinations.single().insertedCount)
-        assertFalse(firstWriter.reorderPlaylistSongs(id, originalIds))
+        assertEquals(PlaylistOrderResult.Conflict, firstWriter.reorderPlaylistSongs(id, PlaylistOrderChange(reorderedIds, originalIds)))
         val rows = dao.getPlaylistSongs(id)
         assertEquals(reorderedIds, rows.take(2).map { it.playlistSongId })
         assertEquals(listOf(0, 1, 2), rows.map { it.position })
@@ -170,6 +173,70 @@ class PlaylistAdditionRepositoryTest {
         val outcome = addDuringDeletion.await()
         assertTrue(outcome is PlaylistAdditionResult.Committed || outcome == PlaylistAdditionResult.Unavailable(setOf(id)))
         assertTrue(dao.getPlaylistSongs(id).isEmpty())
+    }
+
+    @Test
+    fun reorderingPreservesRepeatedOccurrencesAndOlderBackfillCannotRestoreTheirPositions() = runBlocking {
+        val playlistId = playlist("Repeated songs")
+        val originalSong = song(1)
+        val otherSong = song(2)
+        repository.addSongsToPlaylist(playlistId, listOf(originalSong, otherSong))
+        val first = dao.getPlaylistSongs(playlistId).first()
+        val repeatedId = dao.insertPlaylistSong(
+            first.copy(playlistSongId = 0L, position = 2, contentUri = "", mediaStoreId = null)
+        )
+        val before = dao.getPlaylistSongs(playlistId)
+        val beforeIds = before.map { it.playlistSongId }
+        val plan = SongReferenceReconciliationPlanner.planPlaylists(
+            SongReferenceIndex.build(listOf(originalSong, otherSong)), before
+        )
+        assertEquals(listOf(repeatedId), plan.rows.map { it.playlistSongId })
+
+        val reversed = beforeIds.reversed()
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER reject_unchanged_position BEFORE UPDATE OF position ON playlist_songs
+            WHEN OLD.playlistSongId = ${beforeIds[1]}
+            BEGIN SELECT RAISE(ABORT, 'unchanged position was rewritten'); END
+            """.trimIndent()
+        )
+        assertEquals(PlaylistOrderResult.Changed, repository.reorderPlaylistSongs(playlistId, PlaylistOrderChange(beforeIds, reversed)))
+        repository.applyReferenceBackfill(plan)
+        val reordered = dao.getPlaylistSongs(playlistId)
+        assertEquals(reversed, reordered.map { it.playlistSongId })
+        assertEquals(listOf(0, 1, 2), reordered.map { it.position })
+        assertEquals(before.map { it.songKey }.reversed(), reordered.map { it.songKey })
+        assertEquals(originalSong.id, reordered.first().mediaStoreId)
+
+        dao.updatePlaylistTimestamp(playlistId, 1L)
+        val noChange = repository.reorderPlaylistSongs(playlistId, PlaylistOrderChange(reversed, reversed))
+        assertEquals(PlaylistOrderResult.Unchanged, noChange)
+        assertEquals(1L, dao.getPlaylistById(playlistId)?.updatedAt)
+        assertEquals(PlaylistOrderResult.Conflict, repository.reorderPlaylistSongs(playlistId, PlaylistOrderChange(beforeIds, beforeIds)))
+        assertEquals(reordered, dao.getPlaylistSongs(playlistId))
+    }
+
+    @Test
+    fun failureWhileUpdatingALaterPositionRollsBackTheFirstPositionAndTimestamp() = runBlocking {
+        val playlistId = playlist("Failed reorder")
+        repository.addSongsToPlaylist(playlistId, listOf(song(1), song(2), song(3)))
+        dao.updatePlaylistTimestamp(playlistId, 1L)
+        val before = dao.getPlaylistSongs(playlistId)
+        val ids = before.map { it.playlistSongId }
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER reject_later_position BEFORE UPDATE OF position ON playlist_songs
+            WHEN OLD.playlistSongId = ${ids.first()}
+            BEGIN SELECT RAISE(ABORT, 'test position rejected'); END
+            """.trimIndent()
+        )
+
+        val failure = runCatching {
+            repository.reorderPlaylistSongs(playlistId, PlaylistOrderChange(ids, ids.reversed()))
+        }.exceptionOrNull()
+        assertTrue("Expected SQLite update failure, got $failure", failure is SQLiteException)
+        assertEquals(before, dao.getPlaylistSongs(playlistId))
+        assertEquals(1L, dao.getPlaylistById(playlistId)?.updatedAt)
     }
 
     @Test

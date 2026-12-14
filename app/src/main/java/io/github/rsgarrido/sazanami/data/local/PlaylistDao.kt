@@ -7,6 +7,8 @@ import androidx.room.Transaction
 import androidx.room.Update
 import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
 import io.github.rsgarrido.sazanami.data.PlaylistDestinationAddition
+import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
+import io.github.rsgarrido.sazanami.data.PlaylistOrderResult
 import io.github.rsgarrido.sazanami.data.PlaylistType
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.SongReferenceIndex
@@ -72,7 +74,7 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlist_folders WHERE folderId = :folderId LIMIT 1")
     suspend fun getPlaylistFolderById(folderId: Long): PlaylistFolderEntity?
 
-    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC")
+    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC, playlistSongId ASC")
     suspend fun getPlaylistSongs(playlistId: Long): List<PlaylistSongEntity>
 
     @Query(
@@ -178,32 +180,40 @@ interface PlaylistDao {
     @Update
     suspend fun updatePlaylistSong(playlistSong: PlaylistSongEntity)
 
-    @Update
-    suspend fun updatePlaylistSongs(playlistSongs: List<PlaylistSongEntity>)
+    @Update(entity = PlaylistSongEntity::class)
+    suspend fun updatePlaylistSongReferences(references: List<PlaylistSongReferenceUpdate>)
+
+    @Update(entity = PlaylistSongEntity::class)
+    suspend fun updatePlaylistSongPositions(positions: List<PlaylistSongPositionUpdate>): Int
 
     @Transaction
     suspend fun updatePlaylistSongOrder(
         playlistId: Long,
-        orderedPlaylistSongIds: List<Long>,
+        change: PlaylistOrderChange,
         updatedAt: Long
-    ): Boolean {
-        val playlistSongs = getPlaylistSongs(playlistId)
-        if (
-            orderedPlaylistSongIds.size != playlistSongs.size ||
-            orderedPlaylistSongIds.distinct().size != orderedPlaylistSongIds.size ||
-            orderedPlaylistSongIds.toSet() != playlistSongs
-                .mapTo(mutableSetOf(), PlaylistSongEntity::playlistSongId)
-        ) {
-            return false
+    ): PlaylistOrderResult {
+        if (getPlaylistById(playlistId)?.type != PlaylistType.MANUAL.name) {
+            return PlaylistOrderResult.Conflict
         }
+        val playlistSongs = getPlaylistSongs(playlistId)
+        val currentIds = playlistSongs.map(PlaylistSongEntity::playlistSongId)
+        val orderedIds = change.reorderedIds
+        if (
+            currentIds != change.expectedIds ||
+            orderedIds.size != currentIds.size ||
+            orderedIds.toSet() != currentIds.toSet()
+        ) {
+            return PlaylistOrderResult.Conflict
+        }
+        if (currentIds == orderedIds) return PlaylistOrderResult.Unchanged
+
         val songsById = playlistSongs.associateBy(PlaylistSongEntity::playlistSongId)
-        updatePlaylistSongs(
-            orderedPlaylistSongIds.mapIndexed { position, playlistSongId ->
-                checkNotNull(songsById[playlistSongId]).copy(position = position)
-            }
-        )
+        val updates = orderedIds.mapIndexedNotNull { position, id ->
+            PlaylistSongPositionUpdate(id, position).takeIf { songsById.getValue(id).position != position }
+        }
+        check(updatePlaylistSongPositions(updates) == updates.size)
         updatePlaylistTimestamp(playlistId, updatedAt)
-        return true
+        return PlaylistOrderResult.Changed
     }
 
     @Query("UPDATE playlists SET name = :name, updatedAt = :updatedAt WHERE playlistId = :playlistId")
