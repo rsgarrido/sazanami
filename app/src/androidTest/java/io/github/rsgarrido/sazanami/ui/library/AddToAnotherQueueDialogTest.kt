@@ -1,19 +1,19 @@
 package io.github.rsgarrido.sazanami.ui.library
 
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.rsgarrido.sazanami.controller.PlaybackQueueCardUiState
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class AddToAnotherQueueDialogTest {
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     fun activeQueueIsExcludedAndSelectingInactiveQueueDoesNotSwitch() {

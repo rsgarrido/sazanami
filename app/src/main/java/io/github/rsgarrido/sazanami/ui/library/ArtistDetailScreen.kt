@@ -140,6 +140,7 @@ fun ArtistDetailScreen(
             songs = artistSongs
         )
     }
+    val displayName = artistGroup.localizedName(resources)
     val homePinUi = LocalHomePinUi.current
     val artistPictureUi = LocalArtistPictureUi.current
     val libraryQueueUi = LocalLibraryQueueUi.current
@@ -170,7 +171,7 @@ fun ArtistDetailScreen(
         modifier = modifier.fillMaxSize()
     ) {
         LibraryDetailTopBar(
-            title = artistName,
+            title = displayName,
             showTitle = showCompactTitle,
             onBackClick = onBackClick,
             onMoreClick = {
@@ -232,7 +233,7 @@ fun ArtistDetailScreen(
                             ArtistPicture(
                                 identity = artistGroup.identity,
                                 fallbackModel = artistSongs.firstOrNull()?.albumArtUri,
-                                contentDescription = stringResource(R.string.library_artist_picture_of, artistName),
+                                contentDescription = stringResource(R.string.library_artist_picture_of, displayName),
                                 modifier = Modifier
                                     .size(artistImageSize)
                                     .librarySharedArtwork(
@@ -243,7 +244,7 @@ fun ArtistDetailScreen(
                             )
                         }
                         Text(
-                            text = artistName,
+                            text = displayName,
                             style = MaterialTheme.typography.headlineLarge,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
@@ -453,11 +454,12 @@ private fun ArtistAlbumCard(
     onShowActions: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val title = album.localizedTitle(LocalResources.current)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .libraryItemActions(
-                clickLabel = stringResource(R.string.library_album_open, album.title),
+                clickLabel = stringResource(R.string.library_album_open, title),
                 onClick = onClick,
                 onShowActions = onShowActions
             ),
@@ -480,7 +482,7 @@ private fun ArtistAlbumCard(
             )
             AsyncImage(
                 model = album.songs.firstOrNull()?.albumArtUri,
-                contentDescription = stringResource(R.string.library_album_art_for, album.title),
+                contentDescription = stringResource(R.string.library_album_art_for, title),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
@@ -491,7 +493,7 @@ private fun ArtistAlbumCard(
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Text(
-                text = album.title,
+                text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,

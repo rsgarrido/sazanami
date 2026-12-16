@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.player
 
 import android.net.Uri
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
@@ -43,13 +42,14 @@ import io.github.rsgarrido.sazanami.ui.player.pocketdisc.PocketDiscMorphBounds
 import io.github.rsgarrido.sazanami.ui.player.retrorack.RetroRackExpandedPlayer
 import io.github.rsgarrido.sazanami.ui.player.retrorack.RetroRackMorphBounds
 import io.github.rsgarrido.sazanami.ui.player.theme.defaultTokens
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class ExpandedQueueHubEntryPointTest {
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
     private val retroThemes = listOf(PlayerTheme.RETRO_RACK, PlayerTheme.POCKET_FLIP,
         PlayerTheme.POCKET_CASSETTE, PlayerTheme.POCKET_DISC)
 

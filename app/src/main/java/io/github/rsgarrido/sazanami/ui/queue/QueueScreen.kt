@@ -210,11 +210,13 @@ private fun QueuedSongRow(
     onMoveDownClick: () -> Unit,
     onRemoveClick: () -> Unit
 ) {
+    val title = song.title.ifBlank { stringResource(R.string.queue_unknown_title) }
+    val artist = song.artist.ifBlank { stringResource(R.string.queue_unknown_artist) }
     ListItem(
         leadingContent = {
             AsyncImage(
                 model = song.albumArtUri,
-                contentDescription = stringResource(R.string.core_artwork_for, song.title),
+                contentDescription = stringResource(R.string.core_artwork_for, title),
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(8.dp)),
@@ -224,10 +226,10 @@ private fun QueuedSongRow(
             )
         },
         headlineContent = {
-            Text(text = song.title)
+            Text(text = title)
         },
         supportingContent = {
-            Text(text = song.artist)
+            Text(text = artist)
         },
         trailingContent = {
             Row {
@@ -237,7 +239,7 @@ private fun QueuedSongRow(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.KeyboardArrowUp,
-                        contentDescription = stringResource(R.string.queue_move_up, song.title)
+                        contentDescription = stringResource(R.string.queue_move_up, title)
                     )
                 }
 
@@ -247,7 +249,7 @@ private fun QueuedSongRow(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = stringResource(R.string.queue_move_down, song.title)
+                        contentDescription = stringResource(R.string.queue_move_down, title)
                     )
                 }
 
@@ -256,7 +258,7 @@ private fun QueuedSongRow(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Delete,
-                        contentDescription = stringResource(R.string.queue_remove_named, song.title)
+                        contentDescription = stringResource(R.string.queue_remove_named, title)
                     )
                 }
             }
@@ -269,6 +271,9 @@ private fun UpcomingSongRow(
     song: Song,
     number: Int
 ) {
+    val title = song.title.ifBlank { stringResource(R.string.queue_unknown_title) }
+    val artist = song.artist.ifBlank { stringResource(R.string.queue_unknown_artist) }
+    val album = song.album.ifBlank { stringResource(R.string.library_song_unknown_album) }
     ListItem(
         leadingContent = {
             Row(
@@ -284,7 +289,7 @@ private fun UpcomingSongRow(
 
                 AsyncImage(
                     model = song.albumArtUri,
-                    contentDescription = stringResource(R.string.core_artwork_for, song.title),
+                    contentDescription = stringResource(R.string.core_artwork_for, title),
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(8.dp)),
@@ -295,10 +300,10 @@ private fun UpcomingSongRow(
             }
         },
         headlineContent = {
-            Text(text = song.title)
+            Text(text = title)
         },
         supportingContent = {
-            Text(text = "${song.artist} • ${song.album}")
+            Text(text = "$artist • $album")
         }
     )
 }

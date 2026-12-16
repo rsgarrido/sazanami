@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pocket_horizon_category_now_playing">Tocando agora</string>
+    <string name="pocket_horizon_category_songs">Músicas</string>
+    <string name="pocket_horizon_category_albums">Álbuns</string>
+    <string name="pocket_horizon_category_artists">Artistas</string>
+    <string name="pocket_horizon_library_loading">Carregando biblioteca…</string>
+    <string name="pocket_horizon_library_refreshing">Atualizando biblioteca…</string>
+    <string name="pocket_horizon_library_error">Biblioteca indisponível. Sua posição na navegação foi salva.</string>
+    <string name="pocket_horizon_library_no_songs">Nenhuma música na biblioteca.</string>
+    <string name="pocket_horizon_library_no_albums">Nenhum álbum na biblioteca.</string>
+    <string name="pocket_horizon_library_no_artists">Nenhum artista na biblioteca.</string>
+    <string name="pocket_horizon_library_detail_unavailable">Esta seleção está temporariamente indisponível.</string>
+    <string name="pocket_horizon_library_no_tracks">Nenhuma faixa disponível.</string>
+    <string name="pocket_horizon_back_albums">Voltar para Álbuns</string>
+    <string name="pocket_horizon_back_artists">Voltar para Artistas</string>
+    <string name="pocket_horizon_play_song">Reproduzir %1$s</string>
+    <string name="pocket_horizon_open_album">Abrir álbum %1$s</string>
+    <string name="pocket_horizon_open_artist">Abrir artista %1$s</string>
+</resources>

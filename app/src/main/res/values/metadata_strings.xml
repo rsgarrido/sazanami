@@ -183,4 +183,16 @@
         <item quantity="one">%1$d selected for metadata planning</item>
         <item quantity="other">%1$d selected for metadata planning</item>
     </plurals>
+
+    <string name="metadata_tags_saved">Tags saved successfully.</string>
+    <string name="metadata_tags_artwork_saved">Tags and artwork saved successfully.</string>
+    <string name="metadata_no_changes_to_save">No metadata changes to save.</string>
+    <string name="metadata_audio_file_missing">The audio file could not be found.</string>
+    <string name="metadata_audio_extension_missing">This file does not have a recognizable audio extension.</string>
+    <string name="metadata_extension_unsupported">Tag editing is not available for .%1$s files.</string>
+    <string name="metadata_artwork_unreadable">The selected artwork could not be read.</string>
+    <string name="metadata_artwork_preparation_failed">The selected artwork could not be prepared.</string>
+    <string name="metadata_tags_unverified">Tags were written, but the saved values could not be verified.</string>
+    <string name="metadata_artwork_unverified">The saved artwork could not be verified.</string>
+    <string name="metadata_tag_write_failed">Could not save the changes to this audio file.</string>
 </resources>

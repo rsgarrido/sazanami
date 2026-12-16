@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.library
 
 import android.net.Uri
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +15,7 @@ import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.ui.ratings.LocalSongRatingUi
 import io.github.rsgarrido.sazanami.ui.ratings.SongRatingUiEnvironment
 import io.github.rsgarrido.sazanami.ui.LibraryOrganizeAction
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -23,7 +23,7 @@ import org.junit.Test
 
 class SongsRatingIntegrationTest {
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     fun organizeSheetReplacesSortDropdownAndKeepsSortFieldAndDirectionIndependent() {

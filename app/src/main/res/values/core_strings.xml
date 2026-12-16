@@ -553,4 +553,13 @@
     <string name="horizon_wave_off">Off</string>
     <string name="horizon_appearance_preview">Pocket Horizon appearance preview</string>
 
+
+    <string name="playlist_load_tracks_failed">Unable to load playlist tracks.</string>
+    <string name="playlist_song_removed">\"%1$s\" removed from playlist</string>
+    <string name="playlist_artwork_updated">Playlist artwork updated.</string>
+    <string name="playlist_artwork_update_failed">Unable to update playlist artwork.</string>
+    <string name="playlist_artwork_automatic_restored">Using automatic playlist artwork.</string>
+    <string name="playlist_artwork_reset_failed">Unable to reset playlist artwork.</string>
+    <string name="library_artist_picture_set_failed">Unable to set artist picture.</string>
+    <string name="library_artist_picture_remove_failed">Unable to remove artist picture.</string>
 </resources>

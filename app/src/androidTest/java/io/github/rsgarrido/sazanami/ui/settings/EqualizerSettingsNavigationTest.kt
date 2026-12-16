@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.settings
 
 import androidx.compose.material3.MaterialTheme
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +14,7 @@ import io.github.rsgarrido.sazanami.player.audio.AudioOffloadPreference
 import io.github.rsgarrido.sazanami.player.replaygain.ReplayGainMode
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkTransitionStyle
 import io.github.rsgarrido.sazanami.ui.player.theme.PlayerThemeTokens
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -25,7 +25,7 @@ import org.junit.Test
 class EqualizerSettingsNavigationTest {
     @get:Rule
     val composeRule =
-        createAndroidComposeRule<ComponentActivity>()
+        createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     fun playbackSettingsShowsSummaryAndOpensEqualizer() {

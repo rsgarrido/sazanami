@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.settings
 
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -461,8 +463,8 @@ private fun AlbumPresentationList(
                 )
             ) {
                 CompactGroupHeader(
-                    title = album.title,
-                    subtitle = album.artist,
+                    title = album.title.ifBlank { stringResource(R.string.player_unknown_album) },
+                    subtitle = album.artist.ifBlank { stringResource(R.string.player_unknown_artist) },
                     summary = stringResource(R.string.history_match_group_summary, album.importedCount, album.linkedCount, album.reviewCount, album.unmatchedCount),
                     expanded = expanded,
                     onClick = { actions.onToggleAlbum(album.key) }
@@ -513,7 +515,7 @@ private fun ArtistPresentationList(
                 )
             ) {
                 CompactGroupHeader(
-                    title = artist.artist,
+                    title = artist.artist.ifBlank { stringResource(R.string.player_unknown_artist) },
                     subtitle = pluralStringResource(R.plurals.history_match_album_count, artist.albums.size, artist.albums.size),
                     summary = stringResource(R.string.history_match_group_summary, artist.importedCount, artist.linkedCount, artist.reviewCount, artist.unmatchedCount),
                     expanded = expanded,
@@ -527,7 +529,7 @@ private fun ArtistPresentationList(
                         HorizontalDivider()
                         artist.albums.forEach { album ->
                             Text(
-                                album.title,
+                                album.title.ifBlank { stringResource(R.string.player_unknown_album) },
                                 style = MaterialTheme.typography.titleSmall,
                                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
                             )
@@ -596,6 +598,8 @@ private fun CompactTrackCard(
     actions: ListeningHistoryReconciliationUiActions
 ) {
     val resources = LocalResources.current
+    val unknownTitle = stringResource(R.string.player_unknown_title)
+    val sourceTitle = track.source.title.ifBlank { unknownTitle }
     val expanded = content.expandedSourceId == track.sourceId
     val selected = track.sourceId in content.selectedSourceIds
     val expandTrackLabel = stringResource(if (expanded) R.string.history_match_collapse_track else R.string.history_match_expand_track)
@@ -619,13 +623,13 @@ private fun CompactTrackCard(
                     onCheckedChange = { actions.onToggleSelected(track.sourceId) },
                     enabled = !content.isWorking,
                     modifier = Modifier.semantics {
-                        contentDescription = resources.getString(R.string.history_match_select_track, track.source.title)
+                        contentDescription = resources.getString(R.string.history_match_select_track, sourceTitle)
                     }
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    track.source.title.ifBlank { stringResource(R.string.player_unknown_title) },
+                    sourceTitle,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -669,7 +673,10 @@ private fun CompactTrackCard(
                             onClick = { actions.onUnlinkRequested(linked) },
                             modifier = Modifier.fillMaxWidth().semantics {
                                 contentDescription =
-                                    resources.getString(R.string.history_match_unlink_description, linked.source.title, linked.target.title)
+                                    resources.getString(
+                                        R.string.history_match_unlink_description, sourceTitle,
+                                        linked.target.title.ifBlank { unknownTitle }
+                                    )
                             }
                         ) { Text(stringResource(R.string.history_match_unlink_history)) }
                     }
@@ -725,7 +732,9 @@ private fun CompactTrackCard(
 
 @Composable
 private fun HistoricalDetails(source: HistoricalReconciliationSource) {
-    val formatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val pattern = DateFormat.getBestDateTimePattern(locale, "yMMM")
+    val formatter = DateTimeFormatter.ofPattern(pattern, locale)
         .withZone(ZoneId.systemDefault())
     val providers = source.importedProviders.mapNotNull { provider ->
         when (provider) {
@@ -900,7 +909,7 @@ private fun ConfirmationDialog(
                     is ReconciliationConfirmation.Link -> {
                         val first = confirmation.sources.first()
                         Text(stringResource(R.string.history_match_imported_history), fontWeight = FontWeight.SemiBold)
-                        Text(first.title, style = MaterialTheme.typography.titleMedium)
+                        Text(first.title.ifBlank { stringResource(R.string.player_unknown_title) }, style = MaterialTheme.typography.titleMedium)
                         Text(localizedArtistAlbum(first.artist, first.album))
                         Text(
                             if (confirmation.sources.size == 1) pluralStringResource(R.plurals.history_match_historical_play_count, first.metrics.qualifiedPlayCount.toInt(), first.metrics.qualifiedPlayCount)
@@ -916,9 +925,14 @@ private fun ConfirmationDialog(
                         Text(
                             pluralStringResource(R.plurals.history_match_batch_summary, confirmation.selections.size, confirmation.selections.size)
                         )
+                        val unknownTitle = stringResource(R.string.player_unknown_title)
                         confirmation.selections.take(8).forEach { selection ->
                             Text(
-                                stringResource(R.string.history_match_link_pair, selection.source.title, selection.target.title),
+                                stringResource(
+                                    R.string.history_match_link_pair,
+                                    selection.source.title.ifBlank { unknownTitle },
+                                    selection.target.title.ifBlank { unknownTitle }
+                                ),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -936,8 +950,9 @@ private fun ConfirmationDialog(
                         Text(
                             stringResource(R.string.history_match_unlink_statistics)
                         )
-                        Text(confirmation.item.source.title, style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.history_match_linked_to, confirmation.item.target.title))
+                        val unknownTitle = stringResource(R.string.player_unknown_title)
+                        Text(confirmation.item.source.title.ifBlank { unknownTitle }, style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.history_match_linked_to, confirmation.item.target.title.ifBlank { unknownTitle }))
                     }
                 }
             }

@@ -294,7 +294,7 @@ private fun ParametricFilterCard(
                         stringResource(if (selected) R.string.eq_filter_row_selected else R.string.eq_filter_row, index + 1, stringResource(filter.type.labelRes)),
                         style = MaterialTheme.typography.titleSmall
                     )
-                    Text(filterParameterSummary(filter))
+                    Text(filterParameterSummary(filter, equalizerUiLocale()))
                     if (unavailable) {
                         Text(
                             stringResource(R.string.eq_unavailable_current_source),
@@ -361,25 +361,26 @@ internal fun ParametricFilterEditorDialog(
     onCancel: () -> Unit,
     onApply: (ParametricFilter) -> Unit
 ) {
+    val locale = equalizerUiLocale()
     val resources = LocalResources.current
     var draft by remember(original) { mutableStateOf(original) }
     var typeMenuVisible by remember { mutableStateOf(false) }
     var frequencyText by remember(original) {
-        mutableStateOf(formatEditable(original.frequencyHz, 1))
+        mutableStateOf(formatEditable(original.frequencyHz, 1, locale = locale))
     }
     var gainText by remember(original) {
         mutableStateOf(
-            original.gainDbOrNull?.let { formatEditable(it, 1) } ?: ""
+            original.gainDbOrNull?.let { formatEditable(it, 1, locale = locale) } ?: ""
         )
     }
     var qText by remember(original) {
         mutableStateOf(
-            original.qOrNull?.let { formatEditable(it, 2) } ?: ""
+            original.qOrNull?.let { formatEditable(it, 2, locale = locale) } ?: ""
         )
     }
     var slopeText by remember(original) {
         mutableStateOf(
-            original.slopeOrNull?.let { formatEditable(it, 2) } ?: ""
+            original.slopeOrNull?.let { formatEditable(it, 2, locale = locale) } ?: ""
         )
     }
 
@@ -429,13 +430,13 @@ internal fun ParametricFilterEditorDialog(
                                 val changed = draft.changeType(type)
                                 update(changed)
                                 frequencyText =
-                                    formatEditable(changed.frequencyHz, 1)
+                                    formatEditable(changed.frequencyHz, 1, locale = locale)
                                 gainText = changed.gainDbOrNull
-                                    ?.let { formatEditable(it, 1) } ?: ""
+                                    ?.let { formatEditable(it, 1, locale = locale) } ?: ""
                                 qText = changed.qOrNull
-                                    ?.let { formatEditable(it, 2) } ?: ""
+                                    ?.let { formatEditable(it, 2, locale = locale) } ?: ""
                                 slopeText = changed.slopeOrNull
-                                    ?.let { formatEditable(it, 2) } ?: ""
+                                    ?.let { formatEditable(it, 2, locale = locale) } ?: ""
                                 typeMenuVisible = false
                             }
                         )
@@ -519,13 +520,13 @@ internal fun ParametricFilterEditorDialog(
                             draft.id
                         ).withEnabled(draft.enabled)
                         update(reset)
-                        frequencyText = formatEditable(reset.frequencyHz, 1)
+                        frequencyText = formatEditable(reset.frequencyHz, 1, locale = locale)
                         gainText = reset.gainDbOrNull
-                            ?.let { formatEditable(it, 1) } ?: ""
+                            ?.let { formatEditable(it, 1, locale = locale) } ?: ""
                         qText = reset.qOrNull
-                            ?.let { formatEditable(it, 2) } ?: ""
+                            ?.let { formatEditable(it, 2, locale = locale) } ?: ""
                         slopeText = reset.slopeOrNull
-                            ?.let { formatEditable(it, 2) } ?: ""
+                            ?.let { formatEditable(it, 2, locale = locale) } ?: ""
                     }
                 ) {
                     Text(stringResource(R.string.eq_reset_parameters))
@@ -580,6 +581,7 @@ private fun ParametricNumberField(
     decimals: Int,
     onValueChanged: (String, Double?) -> Unit
 ) {
+    val locale = equalizerUiLocale()
     val parsed = parseInRange(value, minimum, maximum)
     val decreaseDescription = stringResource(R.string.eq_decrease_parameter, label)
     val increaseDescription = stringResource(R.string.eq_increase_parameter, label)
@@ -590,7 +592,7 @@ private fun ParametricNumberField(
                     val next = ((parsed ?: minimum) - step)
                         .coerceIn(minimum, maximum)
                     onValueChanged(
-                        formatEditable(next, decimals),
+                        formatEditable(next, decimals, locale = locale),
                         next
                     )
                 },
@@ -622,7 +624,7 @@ private fun ParametricNumberField(
                     val next = ((parsed ?: minimum) + step)
                         .coerceIn(minimum, maximum)
                     onValueChanged(
-                        formatEditable(next, decimals),
+                        formatEditable(next, decimals, locale = locale),
                         next
                     )
                 },
@@ -763,20 +765,20 @@ internal val ParametricFilterType.labelRes: Int
         ParametricFilterType.BAND_PASS -> R.string.eq_type_band_pass
     }
 
-internal fun filterParameterSummary(filter: ParametricFilter): String =
+internal fun filterParameterSummary(filter: ParametricFilter, locale: Locale): String =
     buildString {
-        append(formatEqualizerFrequency(filter.frequencyHz))
+        append(formatEqualizerFrequency(filter.frequencyHz, locale = locale))
         filter.gainDbOrNull?.let {
             append(" · ")
-            append(formatEqualizerDb(it))
+            append(formatEqualizerDb(it, locale = locale))
         }
         filter.qOrNull?.let {
             append(" · Q ")
-            append(formatEditable(it, 2))
+            append(formatEditable(it, 2, locale = locale))
         }
         filter.slopeOrNull?.let {
             append(" · S ")
-            append(formatEditable(it, 2))
+            append(formatEditable(it, 2, locale = locale))
         }
     }
 
@@ -790,7 +792,7 @@ private fun filterAccessibilityDescription(
     index + 1,
     stringResource(filter.type.labelRes),
     stringResource(if (filter.enabled) R.string.eq_enabled_label else R.string.eq_bypassed),
-    filterParameterSummary(filter)
+    filterParameterSummary(filter, equalizerUiLocale())
 )
 
 private fun frequencyStep(frequencyHz: Double): Double = when {
@@ -800,7 +802,7 @@ private fun frequencyStep(frequencyHz: Double): Double = when {
     else -> 1_000.0
 }
 
-private fun parseInRange(
+internal fun parseInRange(
     text: String,
     minimum: Double,
     maximum: Double
@@ -809,5 +811,5 @@ private fun parseInRange(
     .toDoubleOrNull()
     ?.takeIf { it.isFinite() && it in minimum..maximum }
 
-private fun formatEditable(value: Double, decimals: Int): String =
-    String.format(Locale.ROOT, "%.${decimals}f", value)
+internal fun formatEditable(value: Double, decimals: Int, locale: Locale): String =
+    String.format(locale, "%.${decimals}f", value)

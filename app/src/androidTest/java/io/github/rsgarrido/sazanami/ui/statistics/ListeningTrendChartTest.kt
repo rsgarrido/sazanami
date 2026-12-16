@@ -1,6 +1,5 @@
 package io.github.rsgarrido.sazanami.ui.statistics
 
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsSelected
@@ -15,6 +14,7 @@ import io.github.rsgarrido.sazanami.data.AnalyticsRangePreset
 import io.github.rsgarrido.sazanami.data.AnalyticsRangeSelection
 import io.github.rsgarrido.sazanami.data.ListeningTrendBucket
 import io.github.rsgarrido.sazanami.data.ListeningTrendMetric
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -25,7 +25,7 @@ import org.junit.Test
 
 class ListeningTrendChartTest {
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     private val zone = ZoneId.of("America/Los_Angeles")
 

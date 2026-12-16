@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import io.github.rsgarrido.sazanami.data.TagEditorResult
+import io.github.rsgarrido.sazanami.ui.tageditor.localizedMessage
 import io.github.rsgarrido.sazanami.data.BatchMetadataEditorState
 import io.github.rsgarrido.sazanami.data.BatchMetadataOperationState
 import io.github.rsgarrido.sazanami.data.EditableSongTags
@@ -33,7 +36,7 @@ internal fun MusicMetadataPresentation(
     tagEditorActions: TagEditorActions,
     batchMetadataActions: BatchMetadataActions,
     onReadEditableSongTags: (Song) -> EditableSongTags,
-    onGetUnsupportedTagEditingMessage: (Song) -> String?,
+    onGetTagEditingIssue: (Song) -> TagEditorResult?,
     onRequestCloseTagEditor: () -> Unit,
     onChooseTagArtwork: () -> Unit,
     onUnsavedTagChangesChanged: (Boolean) -> Unit,
@@ -72,14 +75,14 @@ internal fun MusicMetadataPresentation(
         val initialEditableTags = remember(songForTagEdit.id, songForTagEdit.filePath) {
             onReadEditableSongTags(songForTagEdit)
         }
-        val unsupportedTagEditingMessage = remember(songForTagEdit.id, songForTagEdit.filePath) {
-            onGetUnsupportedTagEditingMessage(songForTagEdit)
+        val tagEditingIssue = remember(songForTagEdit.id, songForTagEdit.filePath) {
+            onGetTagEditingIssue(songForTagEdit)
         }
         TagEditorScreen(
             song = songForTagEdit,
             initialTags = initialEditableTags,
             isSaving = isTagSaveInProgress,
-            unsupportedMessage = unsupportedTagEditingMessage,
+            unsupportedMessage = tagEditingIssue?.localizedMessage(LocalResources.current),
             isCurrentSong = currentSongId == songForTagEdit.id,
             selectedArtworkUri = selectedArtworkUri,
             onChangeArtworkClick = onChooseTagArtwork,

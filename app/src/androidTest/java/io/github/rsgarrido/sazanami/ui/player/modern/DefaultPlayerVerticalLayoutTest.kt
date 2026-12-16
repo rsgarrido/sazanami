@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.player.modern
 
 import android.net.Uri
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +31,7 @@ import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerSection
 import io.github.rsgarrido.sazanami.ui.formatDuration
 import io.github.rsgarrido.sazanami.ui.player.ArtworkViewerEntryTag
 import io.github.rsgarrido.sazanami.ui.state.*
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -39,7 +39,7 @@ import org.junit.Test
 /** Isolated slots with real visual leaves and a fake seek sink. Never installs a morph publisher. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 class DefaultPlayerVerticalLayoutTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = createAndroidComposeRule<EnglishComposeTestActivity>()
     private val snapshot = mutableStateOf(configuration())
     private val height = mutableStateOf(850)
     private val fontScale = mutableStateOf(1f)

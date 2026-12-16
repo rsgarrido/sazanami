@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.lyrics
 
 import android.net.Uri
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +40,7 @@ import io.github.rsgarrido.sazanami.ui.blockPlayerInput
 import io.github.rsgarrido.sazanami.ui.player.rememberPlayerLyricsTransitionState
 import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsTransitionState
 import io.github.rsgarrido.sazanami.ui.player.PlayerSurfaceState
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -62,7 +62,7 @@ class LyricsScreenTest {
     }
 
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     fun loadingStateRenders() {

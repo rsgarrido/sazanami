@@ -45,7 +45,7 @@
     <string name="eq_limiter_ceiling_description">Limiter ceiling, %1$s</string>
     <string name="eq_limiter_lookahead">Fixed lookahead: 5 ms · Release: 100 ms</string>
     <string name="eq_limiter_disclaimer">This is a sample-peak safety limiter, not a true-peak limiter. Inter-sample peaks can still exceed the selected ceiling.</string>
-    <string name="eq_limiter_disclaimer_description">Sample-peak limiter disclaimer. This is not a true-peak limiter.</string>
+    <string name="eq_limiter_disclaimer_description">Sample-peak limiter disclaimer. This is not a true-peak limiter. Inter-sample peaks can still exceed the selected ceiling.</string>
     <string name="eq_saturation_warning">PCM16 output saturation has been observed. Saturation is not limiting.</string>
     <string name="eq_ab_comparison">A/B comparison</string>
     <string name="eq_ab_equalized">A · Equalized</string>
@@ -282,4 +282,8 @@
     <string name="eq_import_saved_applied">Preset saved and applied.</string>
     <string name="eq_import_saved">Preset saved.</string>
     <string name="eq_import_applied">Imported profile applied.</string>
+
+    <string name="eq_settings_summary_off">Off</string>
+    <string name="eq_settings_summary">%1$s · %2$s</string>
+    <string name="eq_settings_summary_limiter">%1$s · %2$s · Limiter</string>
 </resources>

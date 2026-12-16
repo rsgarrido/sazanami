@@ -27,13 +27,13 @@ internal fun listeningDurationParts(milliseconds: Long): ListeningDurationParts 
     }
 }
 
-internal fun formatAnalyticsCount(value: Long, locale: Locale = Locale.getDefault()): String =
+internal fun formatAnalyticsCount(value: Long, locale: Locale): String =
     NumberFormat.getIntegerInstance(locale).format(value.coerceAtLeast(0L))
 
 internal fun formatCustomDateRange(
     startDate: LocalDate,
     endDateInclusive: LocalDate,
-    locale: Locale = Locale.getDefault()
+    locale: Locale
 ): String {
     val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
     return "${formatter.format(startDate)} – ${formatter.format(endDateInclusive)}"

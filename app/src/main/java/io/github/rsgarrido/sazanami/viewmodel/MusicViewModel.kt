@@ -593,8 +593,8 @@ class MusicViewModel(
 
     fun readEditableSongTags(song: Song): EditableSongTags = tagEditorRepository.readTags(song)
 
-    fun getUnsupportedTagEditingMessage(song: Song): String? =
-        tagEditorRepository.getUnsupportedEditingMessage(song)
+    fun getTagEditingIssue(song: Song): TagEditorResult? =
+        tagEditorRepository.getEditingIssue(song)
 
     suspend fun writeTagsAndArtwork(
         song: Song,

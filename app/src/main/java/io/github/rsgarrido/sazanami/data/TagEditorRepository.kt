@@ -106,10 +106,7 @@ class TagEditorRepository {
         val file = File(song.filePath)
 
         if (!file.exists()) {
-            return TagEditorResult(
-                wasSuccessful = false,
-                message = "The audio file could not be found."
-            )
+            return TagEditorResult(TagEditorOutcome.FILE_MISSING)
         }
 
         return try {
@@ -118,15 +115,12 @@ class TagEditorRepository {
             val originalTags = metadataForTag(tag).toEditableSongTags(song)
             val edits = editedTags.changedFieldsFrom(originalTags)
 
-            metadataEditValidationMessage(edits)?.let { message ->
-                return TagEditorResult(wasSuccessful = false, message = message)
+            if (metadataEditValidationMessage(edits) != null) {
+                return TagEditorResult(TagEditorOutcome.INVALID_BPM)
             }
 
             if (edits.isEmpty()) {
-                return TagEditorResult(
-                    wasSuccessful = true,
-                    message = "No metadata changes to save."
-                )
+                return TagEditorResult(TagEditorOutcome.NO_CHANGES)
             }
 
             applyMetadataTextEdits(
@@ -137,26 +131,14 @@ class TagEditorRepository {
             writeTarget.write()
 
             if (!writtenTextEditsMatch(file, edits)) {
-                return TagEditorResult(
-                    wasSuccessful = false,
-                    message = "Tags were written but could not be verified by reading the file back."
-                )
+                return TagEditorResult(TagEditorOutcome.TAG_VERIFICATION_FAILED)
             }
 
-            TagEditorResult(
-                wasSuccessful = true,
-                message = "Tags saved successfully."
-            )
+            TagEditorResult(TagEditorOutcome.SAVED)
         } catch (exception: Exception) {
-            TagEditorResult(
-                wasSuccessful = false,
-                message = exception.message ?: "Could not save tags."
-            )
+            tagWriteFailure(exception)
         } catch (error: LinkageError) {
-            TagEditorResult(
-                wasSuccessful = false,
-                message = error.message ?: "Could not save tags on this Android device."
-            )
+            tagWriteFailure(error)
         }
     }
 
@@ -169,10 +151,7 @@ class TagEditorRepository {
         val audioFileOnDisk = File(song.filePath)
 
         if (!audioFileOnDisk.exists()) {
-            return TagEditorResult(
-                wasSuccessful = false,
-                message = "The audio file could not be found."
-            )
+            return TagEditorResult(TagEditorOutcome.FILE_MISSING)
         }
 
         var temporaryArtworkFile: File? = null
@@ -184,15 +163,12 @@ class TagEditorRepository {
             val originalTags = metadataForTag(tag).toEditableSongTags(song)
             val edits = editedTags.changedFieldsFrom(originalTags)
 
-            metadataEditValidationMessage(edits)?.let { message ->
-                return TagEditorResult(wasSuccessful = false, message = message)
+            if (metadataEditValidationMessage(edits) != null) {
+                return TagEditorResult(TagEditorOutcome.INVALID_BPM)
             }
 
             if (edits.isEmpty() && artworkUri == null) {
-                return TagEditorResult(
-                    wasSuccessful = true,
-                    message = "No metadata changes to save."
-                )
+                return TagEditorResult(TagEditorOutcome.NO_CHANGES)
             }
 
             applyMetadataTextEdits(
@@ -204,10 +180,7 @@ class TagEditorRepository {
                 val optimizedArtwork = createOptimizedArtworkImageData(
                     context = context,
                     artworkUri = artworkUri
-                ) ?: return TagEditorResult(
-                    wasSuccessful = false,
-                    message = "The selected artwork could not be read."
-                )
+                ) ?: return TagEditorResult(TagEditorOutcome.ARTWORK_UNREADABLE)
                 selectedArtworkHash = optimizedArtwork.bytes.sha256()
 
                 if (tag is FlacTag) {
@@ -222,10 +195,7 @@ class TagEditorRepository {
                     )
 
                     if (temporaryArtworkFile == null || !temporaryArtworkFile.exists()) {
-                        return TagEditorResult(
-                            wasSuccessful = false,
-                            message = "The selected artwork could not be prepared."
-                        )
+                        return TagEditorResult(TagEditorOutcome.ARTWORK_PREPARATION_FAILED)
                     }
 
                     val artwork = ArtworkFactory.createArtworkFromFile(temporaryArtworkFile)
@@ -240,10 +210,7 @@ class TagEditorRepository {
             writeTarget.write()
 
             if (!writtenTextEditsMatch(audioFileOnDisk, edits)) {
-                return TagEditorResult(
-                    wasSuccessful = false,
-                    message = "Tags were written but could not be verified by reading the file back."
-                )
+                return TagEditorResult(TagEditorOutcome.TAG_VERIFICATION_FAILED)
             }
 
             val expectedArtworkHash = selectedArtworkHash
@@ -254,54 +221,48 @@ class TagEditorRepository {
                 )
 
                 if (!artworkWasSaved) {
-                    return TagEditorResult(
-                        wasSuccessful = false,
-                        message = "Artwork could not be verified after saving."
-                    )
+                    return TagEditorResult(TagEditorOutcome.ARTWORK_VERIFICATION_FAILED)
                 }
             }
 
             TagEditorResult(
-                wasSuccessful = true,
-                message = if (artworkUri == null) {
-                    "Tags saved successfully."
-                } else {
-                    "Tags and artwork saved successfully."
-                }
+                if (artworkUri == null) TagEditorOutcome.SAVED else TagEditorOutcome.SAVED_WITH_ARTWORK
             )
         } catch (exception: Exception) {
-            TagEditorResult(
-                wasSuccessful = false,
-                message = exception.message ?: "Could not save tags and artwork."
-            )
+            tagWriteFailure(exception)
         } catch (error: LinkageError) {
-            TagEditorResult(
-                wasSuccessful = false,
-                message = error.message ?: "Could not save artwork on this Android device."
-            )
+            tagWriteFailure(error)
         } finally {
             temporaryArtworkFile?.delete()
         }
     }
 
-    fun getUnsupportedEditingMessage(song: Song): String? {
+    fun getEditingIssue(song: Song): TagEditorResult? {
         val file = File(song.filePath)
 
         if (!file.exists()) {
-            return "The audio file could not be found."
+            return TagEditorResult(TagEditorOutcome.FILE_MISSING)
         }
 
-        val extension = file.extension.lowercase()
+        val extension = file.extension.lowercase(java.util.Locale.ROOT)
 
         if (extension.isBlank()) {
-            return "This file does not have a recognizable audio extension."
+            return TagEditorResult(TagEditorOutcome.EXTENSION_MISSING)
         }
 
         if (extension !in metadataWritableExtensions) {
-            return "Tag editing is not enabled for .$extension files yet."
+            return TagEditorResult(TagEditorOutcome.UNSUPPORTED_FORMAT, extension)
         }
 
         return null
+    }
+
+    private fun tagWriteFailure(error: Throwable): TagEditorResult {
+        Logger.getLogger(TagEditorRepository::class.java.name).log(Level.WARNING, "Could not save tags", error)
+        val outcome = if (error is SecurityException || error.cause is SecurityException ||
+            error is java.nio.file.AccessDeniedException || error.cause is java.nio.file.AccessDeniedException
+        ) TagEditorOutcome.PERMISSION_DENIED else TagEditorOutcome.WRITE_FAILED
+        return TagEditorResult(outcome)
     }
 
     private fun metadataForTag(tag: Tag): AudioMetadata = if (tag is WavTag) {

@@ -34,11 +34,13 @@ import kotlinx.coroutines.launch
             Text(stringResource(if(state.enabled) R.string.usb_integrated_disable else R.string.usb_integrated_enable))
         }
     }
-    state.error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
-    state.activation?.let { UsbActivationResultSection(it, showFailure = state.error == null) }
+    if (state.error != null && state.activation?.failure == null) {
+        Text(stringResource(R.string.usb_integrated_status_error), color = MaterialTheme.colorScheme.error)
+    }
+    state.activation?.let { UsbActivationResultSection(it) }
     if(state.enabled) {
-        Text("DIRECT_USB: ${state.phase}; ${state.positionMs}/${state.durationMs} ms")
-        state.notice?.let { Text(it) }
+        Text(integratedProgress(state))
+        state.notice?.let { Text(stringResource(R.string.usb_integrated_command_unavailable)) }
         if(state.busy) OutlinedButton(onClick=IntegratedDirectPlaybackBridge::stop) { Text(stringResource(R.string.usb_integrated_stop)) }
         else if(state.libraryId!=null && state.cleanupSafe && state.normalReleased)
             OutlinedButton(onClick=IntegratedDirectPlaybackBridge::start) { Text(stringResource(R.string.usb_integrated_restart)) }
@@ -46,8 +48,10 @@ import kotlinx.coroutines.launch
     }
     latest?.let { attempt ->
         Text(stringResource(R.string.usb_integrated_latest_attempt),style=MaterialTheme.typography.labelLarge)
-        Text("${attempt.phase}; ${attempt.positionMs}/${attempt.durationMs} ms",style=MaterialTheme.typography.bodySmall)
-        attempt.error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+        Text(integratedProgress(attempt), style = MaterialTheme.typography.bodySmall)
+        attempt.error?.let {
+            Text(stringResource(R.string.usb_integrated_status_error), color = MaterialTheme.colorScheme.error)
+        }
     }
     if (state.enabled || latest!=null) {
         OutlinedButton(onClick={ reportScope.launch { context.copyIntegratedDirectReport() } }) {
@@ -66,12 +70,18 @@ import kotlinx.coroutines.launch
     Column(modifier=modifier.fillMaxWidth().heightIn(max=144.dp)
         .clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHigh)
         .padding(horizontal=12.dp,vertical=4.dp)) {
-        Text("Experimental DIRECT_USB · ${state.phase}",style=MaterialTheme.typography.labelLarge,
+        Text(stringResource(R.string.usb_integrated_banner_status, stringResource(state.phase.labelRes)),
+            style=MaterialTheme.typography.labelLarge,
             maxLines=1,overflow=TextOverflow.Ellipsis)
-        Text("${state.positionMs} / ${state.durationMs} ms",style=MaterialTheme.typography.bodySmall,
+        Text(stringResource(R.string.usb_integrated_position, state.positionMs, state.durationMs),
+            style=MaterialTheme.typography.bodySmall,
             maxLines=1,overflow=TextOverflow.Ellipsis)
-        val summary=state.error ?: state.notice ?: state.engine?.status?.name
-        summary?.let { Text(it,style=MaterialTheme.typography.bodySmall,
+        val summary = when {
+            state.error != null -> R.string.usb_integrated_status_error
+            state.notice != null -> R.string.usb_integrated_command_unavailable
+            else -> null
+        }
+        summary?.let { Text(stringResource(it),style=MaterialTheme.typography.bodySmall,
             color=if(state.error!=null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines=1,overflow=TextOverflow.Ellipsis) }
         Row(modifier=Modifier.fillMaxWidth()) {
@@ -85,13 +95,37 @@ import kotlinx.coroutines.launch
     }
 }
 
+@Composable
+private fun integratedProgress(state: IntegratedDirectPlaybackState): String =
+    stringResource(
+        R.string.usb_integrated_progress,
+        stringResource(state.phase.labelRes),
+        state.positionMs,
+        state.durationMs
+    )
+
+private val IntegratedDirectPhase.labelRes: Int
+    get() = when (this) {
+        IntegratedDirectPhase.IDLE -> R.string.usb_integrated_idle
+        IntegratedDirectPhase.PREPARING -> R.string.usb_settings_preparing
+        IntegratedDirectPhase.PLAYING -> R.string.diagnostics_playing
+        IntegratedDirectPhase.PAUSING -> R.string.player_playback_pausing
+        IntegratedDirectPhase.PAUSED -> R.string.diagnostics_paused
+        IntegratedDirectPhase.RESUMING -> R.string.player_playback_resuming
+        IntegratedDirectPhase.SEEKING -> R.string.player_playback_seeking
+        IntegratedDirectPhase.STOPPING -> R.string.player_playback_stopping
+        IntegratedDirectPhase.STOPPED -> R.string.player_playback_stopped
+        IntegratedDirectPhase.ENDED -> R.string.player_playback_ended
+        IntegratedDirectPhase.ERROR -> R.string.eq_severity_error
+    }
+
 private suspend fun Context.copyIntegratedDirectReport() {
     UsbTransportTelemetryBridge.capture()
     val copied = runCatching {
         val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         if (clipboard == null) false else {
             clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.usb_integrated_title),
-                formatIntegratedDirectPlayback(IntegratedDirectPlaybackBridge.reportState,resources.configuration.locales[0])))
+                formatIntegratedDirectPlayback(IntegratedDirectPlaybackBridge.reportState)))
             true
         }
     }.getOrDefault(false)

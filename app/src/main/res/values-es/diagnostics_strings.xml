@@ -72,6 +72,12 @@
     <string name="diag_limiter_states">Limitador: solicitado / activo / preparado</string>
     <string name="diag_limiter_ceiling">Nivel máximo del limitador</string>
     <string name="diag_limiter_lookahead_release">Anticipación / recuperación del limitador</string>
+    <plurals name="diag_limiter_lookahead_release_value">
+        <item quantity="one">%1$,d fotograma (%2$.2f ms) / %3$.1f ms</item>
+        <item quantity="other">%1$,d fotogramas (%2$.2f ms) / %3$.1f ms</item>
+    </plurals>
+    <string name="diag_yes">Sí</string>
+    <string name="diag_no">No</string>
     <string name="diag_limiter_peaks">Pico antes / después del limitador</string>
     <string name="diag_limiter_reduction">Reducción actual / máxima reciente del limitador</string>
     <string name="diag_limiter_samples">Muestras fuera de rango / saturadas del limitador</string>

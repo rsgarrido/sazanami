@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pocket_horizon_no_track">Nenhuma faixa carregada</string>
+    <string name="pocket_horizon_no_track_hint">Escolha uma faixa da biblioteca para começar.</string>
+    <string name="pocket_horizon_disconnected">Reprodução indisponível</string>
+    <string name="pocket_horizon_playing">Em reprodução</string>
+    <string name="pocket_horizon_paused">Pausado</string>
+    <string name="pocket_horizon_seek_unavailable">Avanço e retrocesso indisponíveis</string>
+</resources>

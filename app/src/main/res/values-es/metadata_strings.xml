@@ -194,4 +194,16 @@
         <item quantity="many">%1$d seleccionadas para planificar metadatos</item>
         <item quantity="other">%1$d seleccionadas para planificar metadatos</item>
     </plurals>
+
+    <string name="metadata_tags_saved">Las etiquetas se guardaron.</string>
+    <string name="metadata_tags_artwork_saved">Se guardaron las etiquetas y la portada.</string>
+    <string name="metadata_no_changes_to_save">No hay cambios de metadatos para guardar.</string>
+    <string name="metadata_audio_file_missing">No se encontró el archivo de audio.</string>
+    <string name="metadata_audio_extension_missing">El archivo no tiene una extensión de audio reconocible.</string>
+    <string name="metadata_extension_unsupported">La edición de etiquetas no está disponible para archivos .%1$s.</string>
+    <string name="metadata_artwork_unreadable">No se pudo leer la portada seleccionada.</string>
+    <string name="metadata_artwork_preparation_failed">No se pudo preparar la portada seleccionada.</string>
+    <string name="metadata_tags_unverified">Se escribieron las etiquetas, pero no se pudieron verificar los valores guardados.</string>
+    <string name="metadata_artwork_unverified">No se pudo verificar la portada guardada.</string>
+    <string name="metadata_tag_write_failed">No se pudieron guardar los cambios en este archivo de audio.</string>
 </resources>

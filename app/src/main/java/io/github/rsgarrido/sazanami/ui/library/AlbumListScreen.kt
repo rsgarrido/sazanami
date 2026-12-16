@@ -144,6 +144,7 @@ fun AlbumListScreen(
             key = { album -> album.key }
         ) { album ->
             val firstSong = album.songs.firstOrNull()
+            val title = album.localizedTitle(resources)
             val artworkRequest = rememberLibraryArtworkRequest(
                 ownerType = LibraryArtworkOwnerType.ALBUM,
                 ownerKey = album.key,
@@ -176,12 +177,12 @@ fun AlbumListScreen(
                         LibraryArtworkImage(
                             model = artworkRequest,
                             unresolvedNull = firstSong.hasUnresolvedLibraryArtwork(),
-                            contentDescription = stringResource(AppR.string.library_album_art_for, album.title),
+                            contentDescription = stringResource(AppR.string.library_album_art_for, title),
                             modifier = artworkModifier
                         ) {
                             Image(
                                 painter = painterResource(R.drawable.ic_media_play),
-                                contentDescription = stringResource(AppR.string.library_album_art_for, album.title),
+                                contentDescription = stringResource(AppR.string.library_album_art_for, title),
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
                             )
@@ -189,7 +190,7 @@ fun AlbumListScreen(
                     }
                 },
                 headlineContent = {
-                    Text(text = album.title)
+                    Text(text = title)
                 },
                 supportingContent = {
                     Text(text = albumSubtitle)
@@ -211,7 +212,7 @@ fun AlbumListScreen(
                     )
                     .then(
                         if (selectionEnabled) Modifier.librarySelectableItem(
-                            clickLabel = stringResource(AppR.string.library_album_open, album.title),
+                            clickLabel = stringResource(AppR.string.library_album_open, title),
                             selectionActive = selectionActive,
                             selected = isSelectionSelected,
                             onClick = { onAlbumClick(album.key) },
@@ -226,7 +227,7 @@ fun AlbumListScreen(
                                 }
                             }
                         ) else Modifier.libraryItemActions(
-                            clickLabel = stringResource(AppR.string.library_album_open, album.title),
+                            clickLabel = stringResource(AppR.string.library_album_open, title),
                             onClick = { onAlbumClick(album.key) },
                             onShowActions = {
                             actionSheetTarget = albumActionSheetTarget(

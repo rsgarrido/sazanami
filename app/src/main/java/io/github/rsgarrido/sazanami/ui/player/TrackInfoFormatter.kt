@@ -48,10 +48,8 @@ internal fun formatTrackInfoCodec(mime: String?): String? = when (val known = mi
     else -> known?.takeIf { it.startsWith("audio/") && it.length > 6 }
 }
 
-internal fun knownTrackInfoText(value: String): String? = value.trim().takeUnless {
-    it.isEmpty() || it.lowercase(Locale.ROOT) in setOf("<unknown>", "unknown", "unknown artist",
-        "unknown album", "unknown title", "artista desconocido", "álbum desconocido", "título desconocido")
-}
+// Stored metadata has no provenance for nonblank names that resemble fallback labels.
+internal fun knownTrackInfoText(value: String): String? = value.takeIf(String::isNotBlank)
 
 internal fun trackInfoSections(
     song: Song,
@@ -91,7 +89,7 @@ internal fun trackInfoSections(
         text(R.string.player_track_info_format, normalizeAudioFormat(audio?.format) ?: normalizeAudioFormat(extension))
         text(R.string.player_track_info_codec, formatTrackInfoCodec(audio?.codecMimeType))
         audio?.sampleRateHz?.takeIf { it > 0 }?.let {
-            text(R.string.player_track_info_sample_rate, "${formatSampleRate(it)} kHz")
+            text(R.string.player_track_info_sample_rate, "${formatSampleRate(it, locale)} kHz")
         }
         number(R.string.player_track_info_bit_depth, audio?.bitDepth, R.string.player_track_info_bits)
         number(R.string.player_track_info_bitrate, audio?.bitrateKbps, R.string.player_track_info_kbps)

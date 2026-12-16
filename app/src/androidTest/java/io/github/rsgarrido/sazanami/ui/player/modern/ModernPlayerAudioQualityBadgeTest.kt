@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.player.modern
 
 import android.net.Uri
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
@@ -23,12 +22,13 @@ import io.github.rsgarrido.sazanami.player.audioquality.AudioQualityInfo
 import io.github.rsgarrido.sazanami.ui.player.PlayerMorphState
 import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsTransitionState
 import io.github.rsgarrido.sazanami.ui.player.PlayerPresentation
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class ModernPlayerAudioQualityBadgeTest {
-    @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
     private val pill = hasText("FLAC", substring = true) and
         SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
 

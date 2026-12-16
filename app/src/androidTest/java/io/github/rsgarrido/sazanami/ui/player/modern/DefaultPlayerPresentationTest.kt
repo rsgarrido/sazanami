@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.player.modern
 
 import android.net.Uri
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -35,13 +34,14 @@ import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.player.audioquality.AudioQualityInfo
 import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerSection
 import io.github.rsgarrido.sazanami.ui.state.LocalPlaybackPlayPauseIntent
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class DefaultPlayerPresentationTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     @OptIn(ExperimentalLayoutApi::class)

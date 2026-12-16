@@ -342,6 +342,7 @@ fun AlbumGridScreen(
             items = albums,
             key = { album -> album.key }
         ) { album ->
+            val title = album.localizedTitle(resources)
             val artworkModel = album.songs.firstOrNull()?.albumArtUri
             val artworkRequest = rememberLibraryArtworkRequest(
                 ownerType = LibraryArtworkOwnerType.ALBUM,
@@ -356,7 +357,7 @@ fun AlbumGridScreen(
             )
             LibraryGridCard(
                 artworkUri = artworkModel,
-                artworkDescription = stringResource(R.string.library_album_art_for, album.title),
+                artworkDescription = stringResource(R.string.library_album_art_for, title),
                 artworkContent = {
                     LibrarySharedArtworkSource(
                         key = LibrarySharedArtworkKey.Album(
@@ -374,16 +375,16 @@ fun AlbumGridScreen(
                             model = artworkRequest,
                             unresolvedNull = album.songs.firstOrNull()
                                 .hasUnresolvedLibraryArtwork(),
-                            contentDescription = stringResource(R.string.library_album_art_for, album.title),
+                            contentDescription = stringResource(R.string.library_album_art_for, title),
                             modifier = artworkModifier
                         ) {
                             LibraryGridArtworkFallback(gridMetrics)
                         }
                     }
                 },
-                title = album.title,
+                title = title,
                 subtitle = "${album.artistText} • $songCountText",
-                clickLabel = stringResource(R.string.library_album_open, album.title),
+                clickLabel = stringResource(R.string.library_album_open, title),
                 gridMetrics = gridMetrics,
                 selectionEnabled = selectionEnabled,
                 selectionActive = selectionActive,
@@ -500,6 +501,7 @@ fun ArtistGridScreen(
             items = artists,
             key = { artist -> artist.key }
         ) { artist ->
+            val name = artist.localizedName(resources)
             val songCountText = pluralStringResource(
                 R.plurals.song_count,
                 artist.songs.size,
@@ -507,7 +509,7 @@ fun ArtistGridScreen(
             )
             LibraryGridCard(
                 artworkUri = artist.songs.firstOrNull()?.albumArtUri,
-                artworkDescription = stringResource(R.string.library_artist_artwork_for, artist.name),
+                artworkDescription = stringResource(R.string.library_artist_artwork_for, name),
                 artworkContent = {
                     LibrarySharedArtworkSource(
                         key = LibrarySharedArtworkKey.Artist(
@@ -529,15 +531,15 @@ fun ArtistGridScreen(
                             unresolvedFallbackArtwork = artist.songs.firstOrNull()
                                 .hasUnresolvedLibraryArtwork(),
                             neutralWhileLoading = true,
-                            contentDescription = stringResource(R.string.library_artist_artwork_for, artist.name),
+                            contentDescription = stringResource(R.string.library_artist_artwork_for, name),
                             modifier = artworkModifier,
                             variant = VisualAssetVariant.THUMBNAIL
                         )
                     }
                 },
-                title = artist.name,
+                title = name,
                 subtitle = songCountText,
-                clickLabel = stringResource(R.string.library_artist_open, artist.name),
+                clickLabel = stringResource(R.string.library_artist_open, name),
                 gridMetrics = gridMetrics,
                 onClick = { onArtistClick(artist.name) },
                 onShowActions = {

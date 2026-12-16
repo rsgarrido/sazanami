@@ -500,4 +500,12 @@
     <string name="player_playback_stopped">Playback stopped.</string>
     <string name="player_playback_ended">Track ended.</string>
     <string name="player_playback_failed">Playback failed. Check USB Audio settings or return to Android audio.</string>
+
+    <string name="usb_integrated_idle">Idle</string>
+    <string name="usb_integrated_status_error">Direct playback failed. See the technical report for details.</string>
+    <string name="usb_integrated_command_unavailable">This action is unavailable during the current USB operation.</string>
+    <string name="usb_integrated_progress">%1$s · %2$d / %3$d ms</string>
+    <string name="usb_integrated_banner_status">Experimental USB Direct · %1$s</string>
+    <string name="usb_integrated_position">%1$d / %2$d ms</string>
+    <string name="usb_diagnostics_report_preview">Technical evidence (English report)</string>
 </resources>

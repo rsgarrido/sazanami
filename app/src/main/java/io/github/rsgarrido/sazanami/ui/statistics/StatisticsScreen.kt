@@ -142,7 +142,9 @@ internal fun StatisticsScreen(
 
         (state.selectedRange as? AnalyticsRangeSelection.Custom)?.let { custom ->
             item {
-                val label = formatCustomDateRange(custom.startDate, custom.endDateInclusive)
+                val label = formatCustomDateRange(
+                    custom.startDate, custom.endDateInclusive, LocalConfiguration.current.locales[0]
+                )
                 val description = stringResource(
                     R.string.statistics_custom_range_description,
                     label
@@ -310,7 +312,8 @@ internal fun StatisticsScreen(
 private fun analyticsRangeDescription(selection: AnalyticsRangeSelection): String = when (selection) {
     is AnalyticsRangeSelection.Custom -> formatCustomDateRange(
         selection.startDate,
-        selection.endDateInclusive
+        selection.endDateInclusive,
+        LocalConfiguration.current.locales[0]
     )
     is AnalyticsRangeSelection.Preset -> stringResource(selection.preset.labelResource())
 }
@@ -462,11 +465,12 @@ private fun StatisticsOverviewGrid(
             }
 
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val fontScale = LocalConfiguration.current.fontScale
-                val useThreeColumns = maxWidth >= 270.dp && fontScale < 1.45f
-                val plays = formatAnalyticsCount(overview.playCounts.totalPlayCount)
-                val completed = formatAnalyticsCount(overview.naturalCompletionCount)
-                val notCounted = formatAnalyticsCount(overview.nonQualifiedAttemptCount)
+                val configuration = LocalConfiguration.current
+                val useThreeColumns = maxWidth >= 270.dp && configuration.fontScale < 1.45f
+                val locale = configuration.locales[0]
+                val plays = formatAnalyticsCount(overview.playCounts.totalPlayCount, locale)
+                val completed = formatAnalyticsCount(overview.naturalCompletionCount, locale)
+                val notCounted = formatAnalyticsCount(overview.nonQualifiedAttemptCount, locale)
                 val notCountedSupport = stringResource(R.string.statistics_not_counted_support_compact)
                 val notCountedAccessibility = stringResource(R.string.statistics_not_counted_support)
 

@@ -1,6 +1,7 @@
 package io.github.rsgarrido.sazanami.ui.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.github.rsgarrido.sazanami.R
@@ -21,12 +22,13 @@ import java.util.Locale
 @Composable
 internal fun formatAudioSourceUi(format: AudioSourceFormat?): String {
     format ?: return stringResource(R.string.diag_unknown)
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val codec = format.sampleMimeType?.let { friendlyCodecName(it, format.codecs) }
         ?: format.codecs
     val bitDepth = format.sourceBitDepth?.let {
         stringResource(R.string.diag_source_bit_depth, it)
     }
-    val sampleRate = format.sampleRateHz?.let(::formatSampleRate)
+    val sampleRate = format.sampleRateHz?.let { formatSampleRate(it, locale) }
     val channels = format.channelCount?.let {
         pluralStringResource(R.plurals.diag_source_channels, it, it)
     }
@@ -90,22 +92,24 @@ internal fun formatEqualizerStatusUi(state: EqualizerRuntimeState): String = str
 internal fun formatEqualizerProcessorFormatUi(state: EqualizerRuntimeState): String {
     val sampleRate = state.sampleRateHz ?: return stringResource(R.string.diag_eq_unconfigured)
     val channels = state.channelCount ?: return stringResource(R.string.diag_eq_unconfigured)
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     return stringResource(
         R.string.diag_eq_pcm_format,
-        formatSampleRate(sampleRate),
+        formatSampleRate(sampleRate, locale),
         pluralStringResource(R.plurals.diag_source_channels, channels, channels)
     )
 }
 
 @Composable
-internal fun formatEqualizerPlanApplicationUi(state: EqualizerRuntimeState): String =
-    when (state.lastPlanApplicationMode) {
+internal fun formatEqualizerPlanApplicationUi(state: EqualizerRuntimeState): String {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
+    return when (state.lastPlanApplicationMode) {
         EqualizerPlanApplicationMode.NONE -> stringResource(R.string.diag_none)
         EqualizerPlanApplicationMode.CROSSFADE -> stringResource(
             R.string.diag_eq_crossfade,
-            String.format(Locale.getDefault(), "%.2f", state.lastTransitionDurationMillis),
+            String.format(locale, "%.2f", state.lastTransitionDurationMillis),
             state.lastTransitionFrameCount,
-            state.lastTransitionSampleRateHz?.let(::formatSampleRate)
+            state.lastTransitionSampleRateHz?.let { formatSampleRate(it, locale) }
                 ?: stringResource(R.string.diag_eq_unknown_rate)
         )
         EqualizerPlanApplicationMode.DIRECT_AFTER_FLUSH ->
@@ -113,6 +117,7 @@ internal fun formatEqualizerPlanApplicationUi(state: EqualizerRuntimeState): Str
         EqualizerPlanApplicationMode.DIRECT_BYPASS ->
             stringResource(R.string.diag_eq_direct_bypass)
     }
+}
 
 @Composable
 internal fun formatEqualizerPlanLatencyUi(state: EqualizerRuntimeState): String {

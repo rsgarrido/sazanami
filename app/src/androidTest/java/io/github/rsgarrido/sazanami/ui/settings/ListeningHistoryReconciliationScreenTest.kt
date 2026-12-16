@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
@@ -32,12 +32,13 @@ import io.github.rsgarrido.sazanami.data.ReconciliationCandidateEvidence
 import io.github.rsgarrido.sazanami.data.ReconciliationMetadataRelation
 import io.github.rsgarrido.sazanami.data.ReconciliationVersionRelation
 import io.github.rsgarrido.sazanami.data.local.ListeningSource
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class ListeningHistoryReconciliationScreenTest {
-    @get:Rule val composeRule = createComposeRule()
+    @get:Rule val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test fun strongCandidateRequiresExplicitSelectionThenConfirmation() {
         var selected = 0

@@ -285,7 +285,7 @@ internal fun MusicScreen(
     onReorderPlaylistSongs: (Long, PlaylistOrderChange) -> Unit,
     onTagsEdited: (Song, EditableSongTags) -> Unit,
     onReadEditableSongTags: (Song) -> EditableSongTags,
-    onGetUnsupportedTagEditingMessage: (Song) -> String?,
+    onGetTagEditingIssue: (Song) -> TagEditorResult?,
     onWriteTagsAndArtwork: suspend (Song, EditableSongTags, Uri?) -> TagEditorResult,
     batchMetadataOperationState: BatchMetadataOperationState?,
     onBeginBatchMetadata: (BatchMetadataPlan, List<Song>, Uri?, Boolean) -> Unit,
@@ -586,7 +586,7 @@ internal fun MusicScreen(
 
     val tagEditorActions = rememberTagEditorActions(
         snackbarHostState = snackbarHostState,
-        onGetUnsupportedEditingMessage = onGetUnsupportedTagEditingMessage,
+        onGetTagEditingIssue = onGetTagEditingIssue,
         onWriteTagsAndArtwork = onWriteTagsAndArtwork,
         onTagsSaved = { originalSong, editedTags ->
             onTagsEdited(originalSong, editedTags)
@@ -763,7 +763,7 @@ internal fun MusicScreen(
             tagEditorActions = tagEditorActions,
             batchMetadataActions = batchMetadataActions,
             onReadEditableSongTags = onReadEditableSongTags,
-            onGetUnsupportedTagEditingMessage = onGetUnsupportedTagEditingMessage,
+            onGetTagEditingIssue = onGetTagEditingIssue,
             onRequestCloseTagEditor = ::requestCloseTagEditor,
             onChooseTagArtwork = { artworkPickerLauncher.launch("image/*") },
             onUnsavedTagChangesChanged = { hasUnsavedTagChanges = it },

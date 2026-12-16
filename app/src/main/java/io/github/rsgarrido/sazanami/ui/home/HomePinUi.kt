@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.rsgarrido.sazanami.data.Playlist
@@ -35,6 +36,8 @@ import io.github.rsgarrido.sazanami.ui.library.LibraryActionId
 import io.github.rsgarrido.sazanami.ui.library.buildLibraryAlbumGroups
 import io.github.rsgarrido.sazanami.ui.library.findLibraryAlbumGroupForSong
 import io.github.rsgarrido.sazanami.ui.library.buildLibraryArtistGroups
+import io.github.rsgarrido.sazanami.ui.library.localizedName
+import io.github.rsgarrido.sazanami.ui.library.localizedTitle
 import java.util.Locale
 
 sealed interface HomePinTarget {
@@ -83,6 +86,8 @@ internal fun ResolvedHomePin.localizedTitle(): String = when (val currentTarget 
     is HomePinTarget.SongTarget -> currentTarget.song.title.ifBlank {
         stringResource(R.string.library_song_unknown_title)
     }
+    is HomePinTarget.AlbumTarget -> currentTarget.album.localizedTitle(LocalResources.current)
+    is HomePinTarget.ArtistTarget -> currentTarget.artist.localizedName(LocalResources.current)
     else -> title
 }
 

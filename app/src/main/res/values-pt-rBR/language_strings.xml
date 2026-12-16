@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_language">Idioma</string>
+    <string name="settings_choose_language">Escolher idioma do app</string>
+    <string name="app_language_system">Padrão do sistema</string>
+</resources>

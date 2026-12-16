@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.rsgarrido.sazanami.player.audioquality.AudioQualityInfo
 import io.github.rsgarrido.sazanami.player.audioquality.toDisplayText
+import java.util.Locale
 
 @Composable
 internal fun ModernPlayerAudioQualityBadge(
@@ -34,7 +36,8 @@ internal fun ModernPlayerAudioQualityBadge(
     modifier: Modifier = Modifier,
     onTrackInfoClick: (() -> Unit)? = null
 ) {
-    val displayText = audioQualityInfo?.toDisplayText()
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
+    val displayText = audioQualityInfo?.toDisplayText(locale)
     val badgeShape = RoundedCornerShape(percent = 50)
     val verticalPadding = 5.dp
     val labelStyle = MaterialTheme.typography.labelSmall.copy(

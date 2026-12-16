@@ -71,6 +71,7 @@ internal fun EqualizerResponseGraph(
     onPreviewFilter: (ParametricFilter) -> Unit = {},
     onCommitFilter: (ParametricFilter) -> Unit = {}
 ) {
+    val locale = equalizerUiLocale()
     val rawColor = MaterialTheme.colorScheme.secondary
     val effectiveColor = MaterialTheme.colorScheme.primary
     val markerColor = MaterialTheme.colorScheme.tertiary
@@ -85,8 +86,8 @@ internal fun EqualizerResponseGraph(
     val summary = stringResource(
         if (analysis.usesFallbackSampleRate) R.string.eq_response_preview_summary else R.string.eq_response_current_summary,
         analysis.sampleRateHz / 1_000.0,
-        formatEqualizerDb(analysis.predictedMaximumDb),
-        formatEqualizerDb(analysis.automaticHeadroom.attenuationDb, false)
+        formatEqualizerDb(analysis.predictedMaximumDb, locale = locale),
+        formatEqualizerDb(analysis.automaticHeadroom.attenuationDb, false, locale = locale)
     )
     val graphDescription = stringResource(R.string.eq_response_graph_description, summary)
     val maximumMagnitude = (
@@ -232,7 +233,7 @@ internal fun EqualizerResponseGraph(
                                 else -> R.string.eq_filter_marker
                             },
                             index + 1,
-                            filterParameterSummary(filter)
+                            filterParameterSummary(filter, locale = locale)
                         )
                         val selectFilterDescription = stringResource(R.string.eq_select_filter)
                         Box(

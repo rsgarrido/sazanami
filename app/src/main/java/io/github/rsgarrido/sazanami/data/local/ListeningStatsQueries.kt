@@ -230,8 +230,8 @@ object ListeningStatsQueries {
             ${cte.sql}
             SELECT
                 $groupingKey AS groupingKey,
-                COALESCE(MIN(NULLIF(TRIM(track_stats.albumSnapshot), '')), 'Unknown Album') AS displayAlbum,
-                COALESCE(MIN(NULLIF(TRIM(track_stats.albumArtistSnapshot), '')), MIN(NULLIF(TRIM(track_stats.artistSnapshot), '')), 'Unknown Artist') AS displayAlbumArtist,
+                COALESCE(MIN(NULLIF(TRIM(track_stats.albumSnapshot), '')), '') AS displayAlbum,
+                COALESCE(MIN(NULLIF(TRIM(track_stats.albumArtistSnapshot), '')), MIN(NULLIF(TRIM(track_stats.artistSnapshot), '')), '') AS displayAlbumArtist,
                 SUM(track_stats.legacyPlayCount) AS legacyPlayCount,
                 SUM(track_stats.detailedQualifiedPlayCount) AS detailedQualifiedPlayCount,
                 SUM(track_stats.detailedListeningMs) AS detailedListeningMs,
@@ -257,7 +257,7 @@ object ListeningStatsQueries {
             ${cte.sql}
             SELECT
                 $artistKey AS groupingKey,
-                COALESCE(MIN(NULLIF(TRIM(track_stats.artistSnapshot), '')), 'Unknown Artist') AS displayArtist,
+                COALESCE(MIN(NULLIF(TRIM(track_stats.artistSnapshot), '')), '') AS displayArtist,
                 SUM(track_stats.legacyPlayCount) AS legacyPlayCount,
                 SUM(track_stats.detailedQualifiedPlayCount) AS detailedQualifiedPlayCount,
                 SUM(track_stats.detailedListeningMs) AS detailedListeningMs,

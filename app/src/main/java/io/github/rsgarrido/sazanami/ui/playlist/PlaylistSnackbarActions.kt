@@ -49,7 +49,7 @@ fun rememberPlaylistSnackbarActions(
 
             coroutineScope.launch {
                 snackbarHostState.showSnackbar(
-                    message = "\"${playlistSong.title}\" removed from playlist",
+                    message = resources.getString(R.string.playlist_song_removed, playlistSong.title),
                     duration = SnackbarDuration.Short,
                     withDismissAction = true
                 )
@@ -64,7 +64,10 @@ internal fun committedPlaylistAdditionMessage(
 ): String {
     val changed = result.destinations.filter { it.insertedCount > 0 }
     return when (changed.size) {
-        0 -> resources.getQuantityString(R.plurals.playlist_addition_already_present, result.destinations.size)
+        0 -> {
+            val count = result.destinations.size
+            resources.getQuantityString(R.plurals.playlist_addition_already_present, count, count)
+        }
         1 -> changed.single().let { destination ->
             resources.getQuantityString(
                 R.plurals.playlist_picker_added_songs, destination.insertedCount,

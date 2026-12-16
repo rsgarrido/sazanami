@@ -239,8 +239,14 @@ private fun SearchEntityRow(
     val pictureUi = LocalArtistPictureUi.current
     val homeUi = LocalHomePinUi.current
     val artworkModifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))
+    val title = when (result) {
+        is LibrarySearchResult.Album -> result.album.localizedTitle(resources)
+        is LibrarySearchResult.Artist -> result.artist.localizedName(resources)
+        is LibrarySearchResult.Track -> result.title.ifBlank { resources.getString(R.string.library_song_unknown_title) }
+        is LibrarySearchResult.PlaylistItem -> result.title
+    }
     ListItem(
-        headlineContent = { Text(result.title) },
+        headlineContent = { Text(title) },
         supportingContent = { Text(when (result) {
             is LibrarySearchResult.Album -> stringResource(R.string.library_search_album_subtitle, result.album.artistText)
             is LibrarySearchResult.Artist -> pluralStringResource(R.plurals.library_search_artist_subtitle, result.artist.songs.size, result.artist.songs.size)
@@ -250,11 +256,11 @@ private fun SearchEntityRow(
         leadingContent = {
             when (result) {
                 is LibrarySearchResult.Album -> AsyncImage(result.album.songs.firstOrNull()?.albumArtUri,
-                    stringResource(R.string.core_artwork_for, result.title), modifier = artworkModifier, contentScale = ContentScale.Crop,
+                    stringResource(R.string.core_artwork_for, title), modifier = artworkModifier, contentScale = ContentScale.Crop,
                     error = painterResource(android.R.drawable.ic_media_play),
                     placeholder = painterResource(android.R.drawable.ic_media_play))
                 is LibrarySearchResult.Artist -> ArtistPicture(result.artist.identity,
-                    result.artist.songs.firstOrNull()?.albumArtUri, stringResource(R.string.core_artwork_for, result.title), artworkModifier)
+                    result.artist.songs.firstOrNull()?.albumArtUri, stringResource(R.string.core_artwork_for, title), artworkModifier)
                 is LibrarySearchResult.PlaylistItem -> PlaylistArtwork(result.playlist, stringResource(R.string.core_artwork_for, result.title), artworkModifier)
                 is LibrarySearchResult.Track -> Unit
             }
@@ -313,7 +319,7 @@ private fun SearchEntityRow(
                         )
                         else -> null
                     }
-                }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.core_actions_for, result.title)) }
+                }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.core_actions_for, title)) }
             }
         },
         modifier = Modifier.clickable(enabled = enabled) {

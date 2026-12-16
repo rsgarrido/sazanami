@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.player.audioquality
 
+import java.text.DecimalFormatSymbols
 import java.util.Locale
 
 data class AudioQualityInfo(
@@ -11,7 +12,7 @@ data class AudioQualityInfo(
     val channelCount: Int? = null
 )
 
-fun AudioQualityInfo.toDisplayText(): String? {
+fun AudioQualityInfo.toDisplayText(locale: Locale = Locale.ROOT): String? {
     val displayParts = buildList {
         bitDepth
             ?.takeIf { value -> value > 0 }
@@ -19,7 +20,7 @@ fun AudioQualityInfo.toDisplayText(): String? {
 
         sampleRateHz
             ?.takeIf { value -> value > 0 }
-            ?.let { value -> add("${formatSampleRate(value)} kHz") }
+            ?.let { value -> add("${formatSampleRate(value, locale)} kHz") }
 
         bitrateKbps
             ?.takeIf { value -> value > 0 }
@@ -68,7 +69,7 @@ internal fun resolveAudioFormat(
         ?: normalizeAudioFormat(headerFormat)
 }
 
-internal fun formatSampleRate(sampleRateHz: Int): String {
+internal fun formatSampleRate(sampleRateHz: Int, locale: Locale = Locale.ROOT): String {
     val wholeKilohertz = sampleRateHz / HERTZ_PER_KILOHERTZ
     val remainingHertz = sampleRateHz % HERTZ_PER_KILOHERTZ
 
@@ -81,7 +82,8 @@ internal fun formatSampleRate(sampleRateHz: Int): String {
         .padStart(length = 3, padChar = '0')
         .trimEnd('0')
 
-    return "$wholeKilohertz.$fractionalKilohertz"
+    val decimalSeparator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+    return "$wholeKilohertz$decimalSeparator$fractionalKilohertz"
 }
 
 private const val HERTZ_PER_KILOHERTZ = 1_000

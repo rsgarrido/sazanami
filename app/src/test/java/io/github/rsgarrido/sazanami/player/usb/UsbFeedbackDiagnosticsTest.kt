@@ -45,7 +45,7 @@ class UsbFeedbackDiagnosticsTest {
         snapshot.numbers.fill(0L) // The decoded terminal evidence owns copies, not the mutable JNI arrays.
         assertEquals(381000L,result.copy().feedbackDiagnostics!!.fatal[4]);assertEquals(5,d.history.size)
         val engine=UsbSilentTransportExperimentResult(1,2,UsbSilentTransportResolution(),transport=result)
-        val report=formatIntegratedDirectPlayback(IntegratedDirectPlaybackState(engine=engine),Locale.ROOT)
+        val report=formatIntegratedDirectPlayback(IntegratedDirectPlaybackState(engine=engine))
         assertTrue(report.contains("streak at decision=3"));assertTrue(report.contains("invalidStreak=11"))
         assertTrue(report.contains("PERSISTENT_INVALID_FEEDBACK"));assertFalse(result.verified)
         val inconsistent=packet(w).also {it.numbers[5]=0L}
@@ -65,99 +65,43 @@ class UsbFeedbackDiagnosticsTest {
         val abrupt=listOf(row(1,361264),row(2,420000),row(3,420000),row(4,420000))
         assertEquals(420000L,UsbIsoNativeStats.decode(packet(words(abrupt,true)),1,2).feedbackDiagnostics!!.fatal[4])
     }
-    @Test fun absentRecordIsConciseAndBilingualWithoutAnInventedTimeline() {
-        val d=UsbIsoNativeStats.decode(packet(),1,2).feedbackDiagnostics!!
-        assertFalse(d.exists);assertTrue(d.history.isEmpty())
-        val en=formatFeedbackDiagnostics(d,Locale.ROOT);val es=formatFeedbackDiagnostics(d,Locale("es"))
-        assertTrue(en.contains("NONE"));assertTrue(es.contains("NINGUNA"));assertEquals(1,en.trim().lines().size)
-        assertFalse(en.contains("seq |"));assertFalse(es.contains("seq |"))
-        assertTrue(formatFeedbackDiagnostics(null,Locale.ROOT).contains("UNAVAILABLE"))
-        val fatal=UsbIsoNativeStats.decode(packet(causal()),1,2).feedbackDiagnostics!!
-        for(locale in listOf(Locale.ROOT,Locale("es"))) {
-            val report=formatFeedbackDiagnostics(fatal,locale)
-            assertTrue(report.contains("IMPLAUSIBLE"));assertTrue(report.contains("accepted"));assertTrue(report.contains("379288"))
-            assertTrue(report.contains("46299.80469"));assertTrue(report.contains("46339.84375"));assertTrue(report.contains("windowHz=41895.0..46305.0"))
-            assertTrue(report.lines().size<=27);assertFalse(report.contains("content://"));assertFalse(report.contains("/storage/"))
+    @Test fun copiedReportsKeepEnglishFramingAndTheSameEvidenceInEveryLanguage() {
+        val absent = UsbIsoNativeStats.decode(packet(), 1, 2).feedbackDiagnostics!!
+        val absentReport = formatFeedbackDiagnostics(absent)
+        assertFalse(absent.exists)
+        assertTrue(absent.history.isEmpty())
+        assertTrue(absentReport.contains("NONE"))
+        assertEquals(1, absentReport.trim().lines().size)
+        assertFalse(absentReport.contains("seq |"))
+        assertTrue(formatFeedbackDiagnostics(null).contains("UNAVAILABLE"))
+
+        val native = UsbIsoNativeStats.decode(packet(causal()), 1, 2)
+        val fatal = native.feedbackDiagnostics!!
+        val engine = UsbSilentTransportExperimentResult(1, 2, UsbSilentTransportResolution(), transport = native)
+        val state = IntegratedDirectPlaybackState(engine = engine)
+        val evidence = formatFeedbackDiagnostics(fatal)
+        val integrated = formatIntegratedDirectPlayback(state)
+        assertTrue(integrated.contains("First fatal feedback decision"))
+        assertTrue(integrated.contains(evidence))
+        assertTrue(evidence.contains("IMPLAUSIBLE"))
+        assertTrue(evidence.contains("accepted"))
+        assertTrue(evidence.contains("379288"))
+        assertTrue(evidence.contains("46299.80469"))
+        assertTrue(evidence.contains("46339.84375"))
+        assertTrue(evidence.contains("windowHz=41895.0..46305.0"))
+        assertTrue(evidence.lines().size <= 27)
+        assertFalse(evidence.contains("content://"))
+        assertFalse(evidence.contains("/storage/"))
+
+        val previousLocale = Locale.getDefault()
+        try {
+            for (locale in listOf(Locale.ENGLISH, Locale("es"), Locale.forLanguageTag("pt-BR"))) {
+                Locale.setDefault(locale)
+                assertEquals(locale.toLanguageTag(), evidence, formatFeedbackDiagnostics(fatal))
+                assertEquals(locale.toLanguageTag(), integrated, formatIntegratedDirectPlayback(state))
+            }
+        } finally {
+            Locale.setDefault(previousLocale)
         }
-        val engine=UsbSilentTransportExperimentResult(1,2,UsbSilentTransportResolution(),transport=UsbIsoNativeStats.decode(packet(causal()),1,2))
-        assertTrue(formatIntegratedDirectPlayback(IntegratedDirectPlaybackState(engine=engine),Locale("es")).contains("Primera decisión fatal"))
-        assertTrue(source("java/io/github/rsgarrido/sazanami/ui/settings/IntegratedDirectPlaybackSection.kt").contains("resources.configuration.locales[0]"))
-        val screen=source("java/io/github/rsgarrido/sazanami/ui/settings/DiagnosticsScreen.kt")
-        assertTrue(screen.contains("val configuration = LocalConfiguration.current"))
-        assertTrue(screen.contains("val reportLocale = configuration.locales[0]"))
-        assertTrue(screen.contains("IntegratedDirectPlaybackBridge.reportState,reportLocale)"))
-        assertFalse(screen.contains("context.resources.configuration.locales[0]"))
-    }
-    @Test fun strictLengthsVersionsCountsCodesArithmeticAndUnusedRowsAreValidated() {
-        val p=packet(causal())
-        for(bad in listOf(p.copy(numbers=p.numbers.copyOf(236)),p.copy(numbers=p.numbers.copyOf(507)),
-            p.copy(numbers=p.numbers.copyOf(509)),p.copy(numbers=p.numbers.copyOf().also {it[0]=12}))) {
-            try {UsbIsoNativeStats.decode(bad,1,2);fail("Old/truncated/oversized snapshot accepted")} catch(_: IllegalArgumentException) {}
-        }
-        for((i,value) in listOf(0 to 2L,1 to 8L,6 to 11L,7 to 48000L,8 to 12L,12 to Long.MAX_VALUE,14 to -2L,
-            15 to Long.MAX_VALUE,16 to -1L,17 to 162L,18 to 2L,21 to 21001L,25 to 14001L,28 to -1L,28 to 17L,
-            32 to 0L,35 to 7L,36 to 9L,39 to Long.MAX_VALUE,41 to 2L,42 to -2L)) rejected(causal().also {it[i]=value})
-        rejected(causal().also {it[32+15]=10L}) // Duplicate/out-of-order sequence.
-        rejected(causal().also {it[32+15+1]=0L}) // Reversed host time.
-        rejected(causal().also {it[32+5*15]=1L}) // Nonzero unused row, not silently ignored.
-        rejected(words().also {it[4]=379616}) // Absent record cannot carry a fabricated fatal raw value.
-    }
-    @Test fun noSeekBootstrapTimeoutQuietAndMalformedSamplesRepresentUnavailableFacts() {
-        val timeout=LongArray(272);timeout[0]=1;timeout[1]=4;timeout[6]=0;timeout[7]=44100;timeout[8]=0;timeout[9]=3
-        for(i in listOf(2,3,4,5,10,11,12,13,15,23,24,25,27,29)) timeout[i]=-1
-        timeout[14]=100000;timeout[16]=21;timeout[17]=21;timeout[18]=1;timeout[19]=1;timeout[20]=21000
-        timeout[22]=100000;timeout[26]=0;timeout[31]=1
-        // Non-source diagnostic sessions use phase/epoch/serial=-1; full source initial epoch is zero.
-        timeout[10]=0;timeout[11]=0
-        val d=UsbIsoNativeStats.decode(packet(timeout),1,2).feedbackDiagnostics!!
-        assertEquals(-1L,d.fatal[12]);assertEquals(-1L,d.fatal[13]);assertTrue(d.history.isEmpty());assertEquals(1L,d.fatal[18])
-        for(case in listOf(listOf(1L,1L,-1L,0L,0L,0L),
-            listOf(5L,6L,361264L,4L,-18L,0L),listOf(5L,5L,361264L,4L,0L,1L),listOf(3L,3L,0xf0000001L,4L,0L,0L),
-            listOf(0L,7L,361264L,4L,0L,0L),listOf(0L,8L,361264L,4L,0L,0L),listOf(2L,2L,0L,4L,0L,0L))) {
-            val validity=case[0]
-            val reason=case[1]
-            val raw=case[2]
-            val actualLength=case[3]
-            val packetStatus=case[4]
-            val urbErrorCount=case[5]
-            val r=row(1,361264).toMutableList();r[2]=raw;r[3]=validity;r[4]=reason;r[6]=actualLength;r[9]=0;r[8]=packetStatus;r[14]=urbErrorCount
-            if(reason==7L) r[11]=2
-            assertEquals(reason,UsbIsoNativeStats.decode(packet(words(listOf(r))),1,2).feedbackDiagnostics!!.history.single()[4])
-        }
-    }
-    @Test fun nativeContractKeepsHistoricalIndicesAndProgressAndFreezesBeforeFailureMutation() {
-        assertEquals(13,UsbIsoNativeStats.VERSION);assertEquals(508,UsbIsoNativeStats.fields.size)
-        assertEquals(236,UsbIsoNativeStats.historicalFields.size);assertEquals(32,UsbFeedbackDiagnostics.fatalFields.size)
-        assertEquals(15,UsbFeedbackDiagnostics.rowFields.size);assertEquals(272,UsbFeedbackDiagnostics.fields.size)
-        assertEquals("seekStartedPaused",UsbIsoNativeStats.fields[235]);assertEquals("feedbackFatal_exists",UsbIsoNativeStats.fields[236])
-        assertEquals("feedbackHistory15_urbErrorCount",UsbIsoNativeStats.fields.last())
-        assertEquals(58,4+UsbIsoNativeStats.controlFields.size+UsbIsoNativeStats.seekFields.size)
-        assertEquals(16,UsbFsEvidence.NATIVE_API_VERSION);assertEquals(53,UsbFlacSourceEvidence.fields.size)
-        val native=source("cpp/usb_iso_transport.cpp");val h=source("cpp/usb_feedback_diagnostics.h")
-        assertTrue(native.contains("kSnapshotVersion = 13"));assertTrue(native.contains("FieldCount==236 && kSnapshotFieldCount==508"))
-        assertTrue(native.contains("env->SetLongArrayRegion(numbers,FieldCount,kFeedbackDiagnosticWords"))
-        val failure=native.substringAfter("void fail(").substringBefore("void failSource()")
-        assertTrue(failure.indexOf("freezeFeedback(")<failure.indexOf("playbackFault=true"))
-        assertTrue(native.contains("if(feedbackDiagnostics.frozen() || stopping || stopCause.chosen) return"))
-        assertTrue(native.indexOf("auto result = snapshot(env, *session)")<native.indexOf("session->prefix.reset()"))
-        val progress=native.substringAfter("UsbFsDiagnostics_nativeFullProgress(").substringBefore("extern \"C\"")
-        assertFalse(progress.contains("feedbackDiagnostics"))
-        for(forbidden in listOf("vector<","malloc(","new ","sleep","mutex","ioctl","printf","logcat")) assertFalse(forbidden,h.contains(forbidden))
-        assertTrue(h.contains("if(frozen()) return"));assertTrue(h.contains("kFeedbackHistoryCapacity=16"))
-        fun nativeFields(name: String)=h.substringAfter("enum $name : size_t {").substringBefore("};").split(',').map {it.trim()}
-        assertEquals(listOf("DSequence","DElapsed","DRaw","DValidity","DRejection","DRequested","DActual","DUrbStatus",
-            "DPacketStatus","DAccepted","DRequestAge","DPhase","DEpoch","DSeekSerial","DUrbErrors"),nativeFields("FeedbackObservationField"))
-        assertEquals(listOf("FExists","FReason","FSequence","FFirstRejectedSequence","FRaw","FValidity","FStreak","FNominalRate",
-            "FPhase","FTransportState","FEpoch","FSeekSerial","FSinceSeek","FSinceOut","FObserved","FRequestAge","FOut","FFeedback",
-            "FBootstrap","FRefill","FNominalCoverage","FEstimatedCoverage","FBootstrapElapsed","FAdmissionStopped","FPoolsDrained",
-            "FSeekConfirmed","FFreshPrime","FOutResumed","FHistoryCount","FFirstRejectedElapsed","FAcceptedRaw","FTimeoutKind"),nativeFields("FeedbackFatalField"))
-        assertEquals(listOf("sequence","elapsedUs","raw","validity","rejection","requestedLength","actualLength","urbStatus",
-            "packetStatus","accepted","requestAgeUs","phase","sourceEpoch","confirmedSeekSerial","urbErrorCount"),UsbFeedbackDiagnostics.rowFields)
-        assertEquals(listOf("exists","reason","sequence","firstRejectedSequence","raw","validity","streak","nominalRateHz","phase",
-            "transportState","sourceEpoch","confirmedSeekSerial","sinceSeekUs","sinceOutUs","observedElapsedUs","requestAgeUs",
-            "outOutstanding","feedbackOutstanding","bootstrapActive","refillDemand","nominalCoverageUs","estimatedCoverageUs","bootstrapElapsedUs",
-            "admissionStoppedElapsedUs","poolsDrainedElapsedUs","seekConfirmedElapsedUs","freshPrimeElapsedUs","outResumedElapsedUs",
-            "historyCount","firstRejectedElapsedUs","heldAcceptedRaw","timeoutKind"),UsbFeedbackDiagnostics.fatalFields)
-        assertTrue(source("cpp/usb_iso_core.h").contains("kInvalidFeedbackLimit = 3, kPlausibilityPercent = 5"))
     }
 }

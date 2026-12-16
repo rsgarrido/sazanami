@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="default_player_presets_title">Predefinições do player</string>
+    <string name="default_player_presets_manage">Gerenciar predefinições do player</string>
+    <string name="default_player_presets_active">Predefinição ativa: %1$s</string>
+    <string name="default_player_presets_built_in">Predefinições de fábrica</string>
+    <string name="default_player_presets_custom">Predefinições personalizadas</string>
+    <string name="default_player_presets_builtin_actions">Ações da predefinição de fábrica %1$s</string>
+    <string name="default_player_presets_custom_actions">Ações da predefinição personalizada %1$s</string>
+    <string name="default_player_presets_empty">Crie uma predefinição personalizada para salvar suas configurações do player.</string>
+    <string name="default_player_presets_create">Criar predefinição</string>
+    <string name="default_player_presets_create_short">Criar</string>
+    <string name="default_player_presets_customize">Personalizar</string>
+    <string name="default_player_presets_customize_copy">Personalizar uma cópia</string>
+    <string name="default_player_presets_rename">Renomear predefinição</string>
+    <string name="default_player_presets_save">Salvar nome</string>
+    <string name="default_player_presets_duplicate">Duplicar predefinição</string>
+    <string name="default_player_presets_copy_name">Cópia de %1$s</string>
+    <string name="default_player_presets_copy_name_numbered">Cópia %2$d de %1$s</string>
+    <string name="default_player_presets_delete">Excluir predefinição</string>
+    <string name="default_player_presets_delete_message">Excluir “%1$s”?</string>
+    <string name="default_player_presets_delete_active_message">Excluir “%1$s”? A predefinição de fábrica “%2$s” será ativada.</string>
+    <string name="default_player_presets_name">Nome da predefinição</string>
+    <string name="default_player_presets_name_blank">Digite um nome para a predefinição.</string>
+    <string name="default_player_presets_name_too_long">Use até 40 caracteres.</string>
+    <string name="default_player_presets_name_duplicate">Já existe uma predefinição personalizada com esse nome.</string>
+    <string name="default_player_presets_name_builtin">Escolha um nome diferente dos usados nas predefinições de fábrica.</string>
+    <string name="default_player_presets_loading">Carregando predefinições…</string>
+    <string name="default_player_presets_read_only">As predefinições salvas são somente para leitura porque esta versão não pode atualizá-las com segurança.</string>
+    <string name="default_player_presets_read_failed">Não foi possível carregar as predefinições do player.</string>
+    <string name="default_player_presets_retry">Tentar de novo</string>
+    <string name="default_player_presets_missing">Esta predefinição não está mais disponível.</string>
+    <string name="default_player_presets_replaced">A lista de predefinições mudou. Reabra a predefinição para continuar.</string>
+    <string name="default_player_presets_source_changed">A configuração salva mudou. Reabra a predefinição para continuar.</string>
+    <string name="default_player_presets_unavailable">O armazenamento das predefinições está indisponível no momento.</string>
+    <string name="default_player_presets_write_failed">Não foi possível salvar a alteração. Tente de novo.</string>
+    <string name="default_player_presets_builtin_immutable">Para alterar uma predefinição de fábrica, personalize uma cópia.</string>
+    <string name="default_player_presets_identity_failed">Não foi possível criar a predefinição. Tente de novo.</string>
+</resources>

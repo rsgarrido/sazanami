@@ -1,6 +1,5 @@
 package io.github.rsgarrido.sazanami.ui.statistics
 
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
@@ -22,13 +21,14 @@ import io.github.rsgarrido.sazanami.data.TrackListeningStats
 import io.github.rsgarrido.sazanami.controller.SongRatingUiState
 import io.github.rsgarrido.sazanami.ui.ratings.LocalSongRatingUi
 import io.github.rsgarrido.sazanami.ui.ratings.SongRatingUiEnvironment
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class AnalyticsRankingsTest {
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     fun categorySelectionIsImmediateAndDefaultsToTracks() {

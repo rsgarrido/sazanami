@@ -1,6 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.equalizer
 
-import androidx.activity.ComponentActivity
+import android.content.res.Configuration
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -39,6 +42,8 @@ import io.github.rsgarrido.sazanami.player.equalizer.parametric.ParametricEquali
 import io.github.rsgarrido.sazanami.player.equalizer.parametric.ParametricFilter
 import io.github.rsgarrido.sazanami.player.equalizer.parametric.ParametricFilterFactory
 import io.github.rsgarrido.sazanami.player.equalizer.parametric.gainDbOrNull
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,7 +52,7 @@ import org.junit.Test
 class EqualizerScreenTest {
     @get:Rule
     val composeRule =
-        createAndroidComposeRule<ComponentActivity>()
+        createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     fun importExportActionsAreScopedTruthfullyByMode() {
@@ -222,37 +227,42 @@ class EqualizerScreenTest {
     }
 
     @Test
-    fun parametricModeRendersAccessibleFiltersMarkersAndFocusedEditor() {
+    fun parametricModeRendersAccessibleFiltersMarkersAndFocusedEditorInPortuguese() {
         val peak = ParametricFilter.Peaking(
             id = "peak",
             enabled = true,
-            frequencyHz = 1_000.0,
+            frequencyHz = 1_500.0,
             gainDb = 4.0,
             q = 1.25
         )
+        val activity = composeRule.activity
+        val configuration = Configuration(activity.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("pt-BR"))
+        }
+        val resources = activity.createConfigurationContext(configuration).resources
         composeRule.setContent {
-            MaterialTheme {
-                EqualizerScreen(
-                    state = EqualizerScreenState(
-                        editablePreferences =
-                            EqualizerPreferencesState(
+            CompositionLocalProvider(
+                LocalConfiguration provides configuration,
+                LocalResources provides resources
+            ) {
+                MaterialTheme {
+                    EqualizerScreen(
+                        state = EqualizerScreenState(
+                            editablePreferences = EqualizerPreferencesState(
                                 enabled = true,
                                 mode = EqualizerMode.PARAMETRIC,
-                                parametricState =
-                                    ParametricEqualizerState(
-                                        filters = listOf(peak)
-                                    )
+                                parametricState = ParametricEqualizerState(filters = listOf(peak))
                             ),
-                        selectedParametricFilterId = peak.id,
-                        isLoaded = true
-                    ),
-                    actions = noOpActions()
-                )
+                            selectedParametricFilterId = peak.id,
+                            isLoaded = true
+                        ),
+                        actions = noOpActions()
+                    )
+                }
             }
         }
 
-        val resources = composeRule.activity.resources
-        val parameters = "1 kHz · +4.0 dB · Q 1.25"
+        val parameters = "1,5 kHz · +4,0 dB · Q 1,25"
         val filterDescription = resources.getString(
             R.string.eq_filter_access,
             1,
@@ -272,13 +282,13 @@ class EqualizerScreenTest {
         ).performScrollTo().performClick()
         composeRule.onNode(
             hasText(resources.getString(R.string.eq_frequency)) and hasSetTextAction()
-        ).assertTextContains("1000.0")
+        ).assertTextContains("1500,0")
         composeRule.onNode(
             hasText(resources.getString(R.string.eq_gain)) and hasSetTextAction()
-        ).assertTextContains("4.0")
+        ).assertTextContains("4,0")
         composeRule.onNode(
             hasText(resources.getString(R.string.eq_q)) and hasSetTextAction()
-        ).assertTextContains("1.25")
+        ).assertTextContains("1,25")
         composeRule.onNodeWithText(resources.getString(R.string.eq_shelf_slope))
             .assertDoesNotExist()
     }

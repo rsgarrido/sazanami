@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +60,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 
 data class SpotifyImportUiActions(
     val onEnter: () -> Unit,
@@ -581,17 +583,19 @@ private fun DateRangeRow(earliest: Instant?, latest: Instant?) {
             modifier = Modifier.weight(1f)
         )
         Text(
-            formatRange(earliest, latest),
+            formatRange(earliest, latest, LocalConfiguration.current.locales[0] ?: Locale.getDefault()),
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 12.dp)
         )
     }
 }
 
-private fun formatCount(value: Long): String = NumberFormat.getIntegerInstance().format(value)
+@Composable
+private fun formatCount(value: Long): String =
+    NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0] ?: Locale.getDefault()).format(value)
 
-private fun formatRange(earliest: Instant, latest: Instant): String {
-    val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+private fun formatRange(earliest: Instant, latest: Instant, locale: Locale): String {
+    val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
     val zone = ZoneId.systemDefault()
     val first = formatter.format(earliest.atZone(zone))
     val last = formatter.format(latest.atZone(zone))

@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.home
 
+import androidx.annotation.PluralsRes
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -245,10 +246,10 @@ internal fun HomeHeader(
 @Composable
 internal fun HomeStatistics(songCount: Int, albumCount: Int, artistCount: Int, playlistCount: Int) {
     val statistics = listOf(
-        songCount to pluralStringResource(R.plurals.song_label, songCount),
-        albumCount to pluralStringResource(R.plurals.album_label, albumCount),
-        artistCount to pluralStringResource(R.plurals.artist_label, artistCount),
-        playlistCount to pluralStringResource(R.plurals.playlist_label, playlistCount)
+        R.plurals.song_label to songCount,
+        R.plurals.album_label to albumCount,
+        R.plurals.artist_label to artistCount,
+        R.plurals.playlist_label to playlistCount
     )
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -259,8 +260,8 @@ internal fun HomeStatistics(songCount: Int, albumCount: Int, artistCount: Int, p
         ) {
             statistics.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { (count, label) ->
-                        HomeStatBadge(count, label, Modifier.weight(1f))
+                    row.forEach { (label, count) ->
+                        HomeStatBadge(label, count, Modifier.weight(1f))
                     }
                 }
             }
@@ -270,10 +271,13 @@ internal fun HomeStatistics(songCount: Int, albumCount: Int, artistCount: Int, p
 
 @Composable
 private fun HomeStatBadge(
+    @PluralsRes labelResource: Int,
     count: Int,
-    label: String,
     modifier: Modifier = Modifier
 ) {
+    // Use plural category labels for empty collections while displaying the actual count.
+    val quantity = if (count == 0) 2 else count
+    val (number, label) = pluralStringResource(labelResource, quantity, count).split('\n', limit = 2)
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
@@ -289,7 +293,7 @@ private fun HomeStatBadge(
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Text(
-                text = count.toString(),
+                text = number,
                 style = AppShellTypography.StatNumber,
                 color = MaterialTheme.colorScheme.onSurface
             )

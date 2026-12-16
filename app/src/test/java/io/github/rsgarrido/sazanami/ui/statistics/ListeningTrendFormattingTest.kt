@@ -72,6 +72,16 @@ class ListeningTrendFormattingTest {
         assertEquals("Aug 3", formatTrendPeakPeriod(day, zone, Locale.US))
     }
 
+    @Test
+    fun brazilianPortugueseUsesTheResolvedClockAndDayOrder() {
+        val locale = Locale.forLanguageTag("pt-BR")
+        val patterns = TrendDatePatterns(hour = "HH:mm", monthDay = "d/MM")
+        val hour = bucket(ZonedDateTime.of(2026, 8, 4, 18, 0, 0, 0, zone), AnalyticsBucketGranularity.HOUR)
+        assertEquals("18:00", formatTrendBucketLabel(hour, listOf(hour), zone, locale, patterns))
+        assertTrue(formatTrendPeakPeriod(hour, zone, locale, patterns).startsWith("4/08, 18:00"))
+        assertEquals("1.234", formatTrendCount(1_234, locale))
+    }
+
     private fun bucket(
         start: ZonedDateTime,
         granularity: AnalyticsBucketGranularity

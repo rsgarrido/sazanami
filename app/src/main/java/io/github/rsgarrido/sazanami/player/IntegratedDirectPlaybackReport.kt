@@ -10,7 +10,7 @@ import io.github.rsgarrido.sazanami.player.usb.UsbFullTransportPhase
 import io.github.rsgarrido.sazanami.player.usb.formatFeedbackDiagnostics
 import java.util.Locale
 
-internal fun formatIntegratedDirectPlayback(state: IntegratedDirectPlaybackState,locale: Locale=Locale.getDefault()): String=buildString {
+internal fun formatIntegratedDirectPlayback(state: IntegratedDirectPlaybackState): String=buildString {
     append(io.github.rsgarrido.sazanami.player.usb.formatUsbTransportTelemetry())
     appendLine("Integrated Direct USB Playback")
     appendLine("experimental direct USB enabled=${state.enabled}; requested backend=${if(state.enabled) "DIRECT_USB" else "NORMAL"}; authoritative backend=${if(state.enabled && !state.normalReleased) "NONE_BLOCKED" else if(state.enabled) "DIRECT_USB" else "NORMAL"}")
@@ -73,7 +73,7 @@ internal fun formatIntegratedDirectPlayback(state: IntegratedDirectPlaybackState
             appendLine("feedback timing: feedbackIntervalUs=${field("feedbackIntervalUs")}; feedbackHoldoverUs=${field("feedbackHoldoverUs")}; lastValidFeedbackAgeUs=${field("lastValidFeedbackAgeUs")} (post-shutdown, not failure-time)")
             appendLine("feedback URBs: submitted=${field("feedbackUrbsSubmitted")}; completed=${field("feedbackUrbsCompleted")}; outstandingAtStop=${field("feedbackOutstandingAtStop")}; cancelled=${field("feedbackCancelledUrbs")}; errors=${field("feedbackUrbErrors")}")
             appendLine("feedback samples: completed=${field("feedbackPacketsCompleted")}; invalid=${field("feedbackPacketsInvalid")}; invalidStreak=${field("invalidStreak")}; minRaw=${field("minFeedbackRaw")}; maxRaw=${field("maxFeedbackRaw")}")
-            append(formatFeedbackDiagnostics(native.feedbackDiagnostics,locale))
+            append(formatFeedbackDiagnostics(native.feedbackDiagnostics))
             val samples=native.counters["feedbackSamples"]
             val sum=native.counters["sumFeedbackRaw"]
             val nominalRate=native.counters["schedulerNominalRateHz"]?.takeIf { UsbDirectPcmFormat.supportsRate(it) }

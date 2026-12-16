@@ -1,0 +1,26 @@
+package io.github.rsgarrido.sazanami.ui.tageditor
+
+import android.content.res.Resources
+import io.github.rsgarrido.sazanami.R
+import io.github.rsgarrido.sazanami.data.TagEditorOutcome
+import io.github.rsgarrido.sazanami.data.TagEditorResult
+
+internal fun TagEditorResult.localizedMessage(resources: Resources): String {
+    val message = when (outcome) {
+        TagEditorOutcome.SAVED -> R.string.metadata_tags_saved
+        TagEditorOutcome.SAVED_WITH_ARTWORK -> R.string.metadata_tags_artwork_saved
+        TagEditorOutcome.NO_CHANGES -> R.string.metadata_no_changes_to_save
+        TagEditorOutcome.FILE_MISSING -> R.string.metadata_audio_file_missing
+        TagEditorOutcome.EXTENSION_MISSING -> R.string.metadata_audio_extension_missing
+        TagEditorOutcome.UNSUPPORTED_FORMAT ->
+            return resources.getString(R.string.metadata_extension_unsupported, extension.orEmpty())
+        TagEditorOutcome.INVALID_BPM -> R.string.metadata_bpm_batch_error
+        TagEditorOutcome.ARTWORK_UNREADABLE -> R.string.metadata_artwork_unreadable
+        TagEditorOutcome.ARTWORK_PREPARATION_FAILED -> R.string.metadata_artwork_preparation_failed
+        TagEditorOutcome.TAG_VERIFICATION_FAILED -> R.string.metadata_tags_unverified
+        TagEditorOutcome.ARTWORK_VERIFICATION_FAILED -> R.string.metadata_artwork_unverified
+        TagEditorOutcome.PERMISSION_DENIED -> R.string.metadata_write_permission_denied
+        TagEditorOutcome.WRITE_FAILED -> R.string.metadata_tag_write_failed
+    }
+    return resources.getString(message)
+}

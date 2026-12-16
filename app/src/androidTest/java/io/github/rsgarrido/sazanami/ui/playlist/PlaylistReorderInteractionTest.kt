@@ -104,12 +104,14 @@ class PlaylistReorderInteractionTest {
         assertEquals(afterFirst, compose.runOnIdle { fixture.commits.single().reorderedIds })
 
         drag(2L, destinationY = handleY(1L) - beyondCenter)
-        assertTrue(handleY(2L) < handleY(1L))
         compose.runOnIdle {
             assertEquals(2, fixture.commits.size)
             assertEquals(afterFirst, fixture.commits.last().expectedIds)
             assertEquals(listOf(2L, 1L, 3L) + (4L..10L).toList(), fixture.commits.last().reorderedIds)
         }
+        // The keyed list can keep occurrence 1 as its viewport anchor when 2 moves above it.
+        list().performScrollToIndex(0)
+        assertTrue(handleY(2L) < handleY(1L))
     }
 
     @Test

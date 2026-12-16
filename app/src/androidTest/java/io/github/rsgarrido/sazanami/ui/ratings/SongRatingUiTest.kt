@@ -2,7 +2,6 @@ package io.github.rsgarrido.sazanami.ui.ratings
 
 import android.net.Uri
 import android.content.res.Configuration
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,6 +29,7 @@ import io.github.rsgarrido.sazanami.controller.SongRatingDialogState
 import io.github.rsgarrido.sazanami.controller.SongRatingUiError
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.SongRating
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,7 +37,7 @@ import org.junit.Test
 
 class SongRatingUiTest {
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     fun starControlHasFiveAccessibleMinimumTargetsAndSelectsOneThroughFive() {

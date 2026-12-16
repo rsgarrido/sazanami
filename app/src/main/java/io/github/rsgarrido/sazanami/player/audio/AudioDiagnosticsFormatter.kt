@@ -89,7 +89,7 @@ fun formatEqualizerPlanApplication(
                 state.lastTransitionDurationMillis,
                 state.lastTransitionFrameCount,
                 state.lastTransitionSampleRateHz
-                    ?.let(::formatSampleRate)
+                    ?.let { formatSampleRate(it) }
                     ?: "unknown rate"
             )
         }
@@ -124,11 +124,11 @@ internal fun friendlyCodecName(mimeType: String, codecs: String?): String = when
     else -> codecs?.takeIf { it.isNotBlank() } ?: mimeType
 }
 
-internal fun formatSampleRate(sampleRateHz: Int): String {
+internal fun formatSampleRate(sampleRateHz: Int, locale: Locale = Locale.ROOT): String {
     val kilohertz = sampleRateHz / 1_000.0
     return if (sampleRateHz % 1_000 == 0) {
         "${sampleRateHz / 1_000} kHz"
     } else {
-        String.format(Locale.ROOT, "%.1f kHz", kilohertz)
+        String.format(locale, "%.1f kHz", kilohertz)
     }
 }

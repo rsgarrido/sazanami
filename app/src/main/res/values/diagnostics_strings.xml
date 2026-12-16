@@ -76,6 +76,12 @@
     <string name="diag_limiter_states">Limiter requested / active / primed</string>
     <string name="diag_limiter_ceiling">Limiter ceiling</string>
     <string name="diag_limiter_lookahead_release">Limiter lookahead / release</string>
+    <plurals name="diag_limiter_lookahead_release_value">
+        <item quantity="one">%1$,d frame (%2$.2f ms) / %3$.1f ms</item>
+        <item quantity="other">%1$,d frames (%2$.2f ms) / %3$.1f ms</item>
+    </plurals>
+    <string name="diag_yes">Yes</string>
+    <string name="diag_no">No</string>
     <string name="diag_limiter_peaks">Limiter pre / post peak</string>
     <string name="diag_limiter_reduction">Limiter current / recent max reduction</string>
     <string name="diag_limiter_samples">Limiter over-range / saturated samples</string>

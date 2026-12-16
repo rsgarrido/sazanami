@@ -233,7 +233,7 @@
         <item quantity="other">%1$d min</item>
     </plurals>
     <plurals name="history_match_linked_result">
-        <item quantity="one">Historial vinculado. Estadísticas ahora lo combinará con la canción local.</item>
+        <item quantity="one">%1$d historial vinculado. Estadísticas ahora lo combinará con la canción local.</item>
         <item quantity="many">%1$d historiales vinculados. Estadísticas ahora los combinará con la canción local.</item>
         <item quantity="other">%1$d historiales vinculados. Estadísticas ahora los combinará con la canción local.</item>
     </plurals>
