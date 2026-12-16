@@ -49,6 +49,7 @@ import io.github.rsgarrido.sazanami.data.ListeningTrendBucket
 import io.github.rsgarrido.sazanami.data.ListeningTrendMetric
 import io.github.rsgarrido.sazanami.ui.AppShellChartAccent
 import java.time.ZoneId
+import java.util.Locale
 
 @Composable
 internal fun ListeningTrendSection(
@@ -215,12 +216,12 @@ internal fun ListeningTrendChart(
             return@Card
         }
 
-        val totalLabel = trendMetricValueText(total, metric)
-        val maximumLabel = trendMetricValueText(maximum, metric)
+        val totalLabel = trendMetricValueText(total, metric, locale)
+        val maximumLabel = trendMetricValueText(maximum, metric, locale)
         val peakPeriod = remember(peak, zoneId, locale, patterns) {
             peak?.let { formatTrendPeakPeriod(it, zoneId, locale, patterns) }.orEmpty()
         }
-        val peakValue = peak?.let { trendMetricValueText(it.valueFor(metric), metric) }.orEmpty()
+        val peakValue = peak?.let { trendMetricValueText(it.valueFor(metric), metric, locale) }.orEmpty()
         val chartDescription = stringResource(
             R.string.statistics_trend_accessibility,
             metricLabel,
@@ -364,11 +365,11 @@ internal fun ListeningTrendChart(
 }
 
 @Composable
-private fun trendMetricValueText(value: Long, metric: ListeningTrendMetric): String = when (metric) {
+private fun trendMetricValueText(value: Long, metric: ListeningTrendMetric, locale: Locale): String = when (metric) {
     ListeningTrendMetric.QUALIFIED_PLAYS -> pluralStringResource(
         R.plurals.statistics_trend_plays,
         value.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-        formatTrendCount(value)
+        formatTrendCount(value, locale)
     )
     ListeningTrendMetric.RECORDED_LISTENING_TIME -> {
         val compact = compactDurationValue(value)
@@ -379,7 +380,7 @@ private fun trendMetricValueText(value: Long, metric: ListeningTrendMetric): Str
                 CompactDurationUnit.DAYS -> R.plurals.statistics_trend_days
             },
             compact.amount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            formatTrendCount(compact.amount)
+            formatTrendCount(compact.amount, locale)
         )
     }
 }

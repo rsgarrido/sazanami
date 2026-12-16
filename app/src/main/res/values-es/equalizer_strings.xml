@@ -45,7 +45,7 @@
     <string name="eq_limiter_ceiling_description">Nivel máximo del limitador, %1$s</string>
     <string name="eq_limiter_lookahead">Anticipación fija: 5 ms · Recuperación: 100 ms</string>
     <string name="eq_limiter_disclaimer">Este limitador de seguridad actúa sobre picos de muestra, no sobre picos reales. Los picos entre muestras aún pueden superar el nivel máximo seleccionado.</string>
-    <string name="eq_limiter_disclaimer_description">Advertencia del limitador de picos de muestra. No es un limitador de picos reales.</string>
+    <string name="eq_limiter_disclaimer_description">Advertencia del limitador de picos de muestra. No es un limitador de picos reales. Los picos entre muestras aún pueden superar el techo seleccionado.</string>
     <string name="eq_saturation_warning">Se detectó saturación en la salida PCM16. Saturar no equivale a limitar.</string>
     <string name="eq_ab_comparison">Comparación A/B</string>
     <string name="eq_ab_equalized">A · Ecualizado</string>

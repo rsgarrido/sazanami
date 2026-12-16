@@ -56,11 +56,25 @@ class TrackInfoFormatterTest {
     }
 
     @Test fun unknownSourceValuesDoNotBecomeZeroRowsOrGuessedBitDepth() {
-        val target = song.copy(title = "", artist = "<unknown>", album = "", filePath = "content://only/1",
+        val target = song.copy(title = "", artist = " ", album = "", filePath = "content://only/1",
             displayName = "", fileSizeBytes = 0, trackNumber = 0, duration = 0, year = 0, genres = emptyList())
         assertTrue(trackInfoSections(target, AudioQualityInfo(null, 0, -1, 0, "", 0)).isEmpty())
         assertEquals("FLAC", (trackInfoSections(song, null).last().rows.single().value as TrackInfoValue.Text).text)
         assertNull(formatTrackInfoCodec(null))
+    }
+
+    @Test fun metadataThatResemblesAFallbackIsStillDisplayed() {
+        val target = song.copy(
+            title = "Unknown Title", artist = "Unknown Artist", album = "Unknown Album",
+            albumArtist = "Artista desconocido", genres = listOf("<unknown>", "Unknown")
+        )
+        val rows = trackInfoSections(target, null, Locale.forLanguageTag("pt-BR"))
+            .flatMap { it.rows }.associate { it.label to it.value }
+        assertEquals(TrackInfoValue.Text(target.title), rows[R.string.metadata_title])
+        assertEquals(TrackInfoValue.Text(target.artist), rows[R.string.metadata_artist])
+        assertEquals(TrackInfoValue.Text(target.album), rows[R.string.metadata_album])
+        assertEquals(TrackInfoValue.Text(target.albumArtist), rows[R.string.metadata_album_artist])
+        assertEquals(TrackInfoValue.Text("<unknown> · Unknown"), rows[R.string.metadata_genre])
     }
 
     @Test fun monoAndMultichannelUseTheirOwnLocalizedValues() {

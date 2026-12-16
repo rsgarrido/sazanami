@@ -247,7 +247,7 @@ private fun RankingRow(
     val plays = pluralStringResource(
         R.plurals.statistics_rankings_plays,
         playCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-        formatAnalyticsCount(playCount)
+        formatAnalyticsCount(playCount, LocalConfiguration.current.locales[0])
     )
     val recorded = stringResource(
         R.string.statistics_rankings_recorded_time,

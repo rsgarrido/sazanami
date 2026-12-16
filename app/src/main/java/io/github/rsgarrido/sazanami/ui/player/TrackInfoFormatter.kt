@@ -48,10 +48,8 @@ internal fun formatTrackInfoCodec(mime: String?): String? = when (val known = mi
     else -> known?.takeIf { it.startsWith("audio/") && it.length > 6 }
 }
 
-internal fun knownTrackInfoText(value: String): String? = value.trim().takeUnless {
-    it.isEmpty() || it.lowercase(Locale.ROOT) in setOf("<unknown>", "unknown", "unknown artist",
-        "unknown album", "unknown title", "artista desconocido", "álbum desconocido", "título desconocido")
-}
+// Stored metadata has no provenance for nonblank names that resemble fallback labels.
+internal fun knownTrackInfoText(value: String): String? = value.takeIf(String::isNotBlank)
 
 internal fun trackInfoSections(
     song: Song,

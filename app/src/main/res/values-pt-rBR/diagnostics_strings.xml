@@ -29,7 +29,7 @@
     <string name="diag_eq_active">Ativo</string>
     <string name="diag_eq_unconfigured">Sem configuração</string>
     <string name="diag_eq_pcm_format">PCM16, %1$s, %2$s</string>
-    <string name="diag_eq_crossfade">Transição gradual de %1$s ms (%2$d quadros a %3$s; última aplicação concluída)</string>
+    <string name="diag_eq_crossfade">Transição do DSP de %1$s ms (%2$d quadros a %3$s; última aplicação concluída)</string>
     <string name="diag_eq_unknown_rate">taxa desconhecida</string>
     <string name="diag_eq_direct_after_flush">Aplicação direta após o Media3 esvaziar o buffer</string>
     <string name="diag_eq_direct_bypass">Alteração direta no bypass (sem mudança no DSP)</string>

@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.equalizer
 
 import android.content.res.Configuration
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +42,7 @@ import io.github.rsgarrido.sazanami.player.equalizer.parametric.ParametricEquali
 import io.github.rsgarrido.sazanami.player.equalizer.parametric.ParametricFilter
 import io.github.rsgarrido.sazanami.player.equalizer.parametric.ParametricFilterFactory
 import io.github.rsgarrido.sazanami.player.equalizer.parametric.gainDbOrNull
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,7 +52,7 @@ import org.junit.Test
 class EqualizerScreenTest {
     @get:Rule
     val composeRule =
-        createAndroidComposeRule<ComponentActivity>()
+        createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     fun importExportActionsAreScopedTruthfullyByMode() {

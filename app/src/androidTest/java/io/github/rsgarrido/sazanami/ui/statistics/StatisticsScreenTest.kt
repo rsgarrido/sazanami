@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.statistics
 
 import android.content.res.Configuration
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -12,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.rsgarrido.sazanami.data.AnalyticsRangePreset
+import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.AnalyticsRangeSelection
 import io.github.rsgarrido.sazanami.data.ListeningOverview
 import io.github.rsgarrido.sazanami.data.ListeningPlayCountBreakdown
@@ -46,9 +47,11 @@ import io.github.rsgarrido.sazanami.data.TrackListeningStats
 import io.github.rsgarrido.sazanami.ui.state.ListeningAnalyticsError
 import io.github.rsgarrido.sazanami.ui.state.ListeningAnalyticsErrorKind
 import io.github.rsgarrido.sazanami.ui.state.ListeningAnalyticsUiState
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import java.time.LocalDate
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -57,7 +60,7 @@ import org.junit.Test
 
 class StatisticsScreenTest {
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     fun overviewFormatsMetricsAndDefaultRangeSemantics() {
@@ -74,6 +77,35 @@ class StatisticsScreenTest {
         composeRule.onNodeWithContentDescription(
             "Not counted, 9. Listening attempts of at least 5 seconds that did not qualify as a play"
         ).assertExists()
+    }
+
+    @Test
+    fun overviewAndCustomRangeUseThePortuguesePresentationLocale() {
+        val locale = Locale.forLanguageTag("pt-BR")
+        val activity = composeRule.activity
+        val configuration = Configuration(activity.resources.configuration).apply { setLocale(locale) }
+        val resources = activity.createConfigurationContext(configuration).resources
+        val start = LocalDate.of(2026, 7, 1)
+        val end = LocalDate.of(2026, 7, 31)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalConfiguration provides configuration, LocalResources provides resources) {
+                MaterialTheme {
+                    StatisticsScreen(
+                        state = ListeningAnalyticsUiState(
+                            overview = overview(), selectedRange = AnalyticsRangeSelection.Custom(start, end)
+                        ),
+                        onBackClick = {}, onPresetSelected = {}, onCustomRangeSelected = { _, _ -> }, onRetry = {},
+                        listState = remember { LazyListState() }
+                    )
+                }
+            }
+        }
+
+        val dateRange = formatCustomDateRange(start, end, locale)
+        composeRule.onNodeWithContentDescription(
+            resources.getString(R.string.statistics_custom_range_description, dateRange)
+        ).assertExists()
+        composeRule.onNodeWithText("1.234").assertExists()
     }
 
     @Test

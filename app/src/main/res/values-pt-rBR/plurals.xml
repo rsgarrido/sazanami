@@ -31,19 +31,19 @@
         <item quantity="other">Artista · %1$d músicas</item>
     </plurals>
     <plurals name="library_search_playlist_subtitle">
-        <item quantity="one">Playlist · %1$d música</item>
-        <item quantity="many">Playlist · %1$d músicas</item>
-        <item quantity="other">Playlist · %1$d músicas</item>
+        <item quantity="one">Playlist · Músicas: %1$d</item>
+        <item quantity="many">Playlist · Músicas: %1$d</item>
+        <item quantity="other">Playlist · Músicas: %1$d</item>
     </plurals>
     <plurals name="core_song_count">
-        <item quantity="one">%1$d música</item>
-        <item quantity="many">%1$d músicas</item>
-        <item quantity="other">%1$d músicas</item>
+        <item quantity="one">Músicas: %1$d</item>
+        <item quantity="many">Músicas: %1$d</item>
+        <item quantity="other">Músicas: %1$d</item>
     </plurals>
     <plurals name="settings_library_song_count">
-        <item quantity="one">%1$d música na sua biblioteca</item>
-        <item quantity="many">%1$d músicas na sua biblioteca</item>
-        <item quantity="other">%1$d músicas na sua biblioteca</item>
+        <item quantity="one">Músicas na biblioteca: %1$d</item>
+        <item quantity="many">Músicas na biblioteca: %1$d</item>
+        <item quantity="other">Músicas na biblioteca: %1$d</item>
     </plurals>
     <plurals name="settings_crossfade_seconds">
         <item quantity="one">%1$d segundo</item>
@@ -51,19 +51,19 @@
         <item quantity="other">%1$d segundos</item>
     </plurals>
     <plurals name="settings_all_folder_sources">
-        <item quantity="one">Todas as pastas e subpastas · %1$d origem</item>
-        <item quantity="many">Todas as pastas e subpastas · %1$d origens</item>
-        <item quantity="other">Todas as pastas e subpastas · %1$d origens</item>
+        <item quantity="one">Todas as pastas e subpastas · Origens: %1$d</item>
+        <item quantity="many">Todas as pastas e subpastas · Origens: %1$d</item>
+        <item quantity="other">Todas as pastas e subpastas · Origens: %1$d</item>
     </plurals>
     <plurals name="settings_all_except_folder_sources">
-        <item quantity="one">Pastas excluídas: %1$d · %2$d origem</item>
-        <item quantity="many">Pastas excluídas: %1$d · %2$d origens</item>
-        <item quantity="other">Pastas excluídas: %1$d · %2$d origens</item>
+        <item quantity="one">Pastas excluídas: %1$d · Origens: %2$d</item>
+        <item quantity="many">Pastas excluídas: %1$d · Origens: %2$d</item>
+        <item quantity="other">Pastas excluídas: %1$d · Origens: %2$d</item>
     </plurals>
     <plurals name="settings_no_folder_sources_selected">
-        <item quantity="one">Nenhuma pasta selecionada · %1$d origem</item>
-        <item quantity="many">Nenhuma pasta selecionada · %1$d origens</item>
-        <item quantity="other">Nenhuma pasta selecionada · %1$d origens</item>
+        <item quantity="one">Nenhuma pasta selecionada · Origens: %1$d</item>
+        <item quantity="many">Nenhuma pasta selecionada · Origens: %1$d</item>
+        <item quantity="other">Nenhuma pasta selecionada · Origens: %1$d</item>
     </plurals>
     <plurals name="settings_folder_roots_selected">
         <item quantity="one">%1$d pasta principal selecionada</item>
@@ -221,9 +221,9 @@
         <item quantity="other">Não foi possível exportar nenhuma música. Foram ignoradas %d músicas indisponíveis.</item>
     </plurals>
     <plurals name="library_folder_child_count">
-        <item quantity="one">%d pasta</item>
-        <item quantity="many">%d pastas</item>
-        <item quantity="other">%d pastas</item>
+        <item quantity="one">Subpastas: %d</item>
+        <item quantity="many">Subpastas: %d</item>
+        <item quantity="other">Subpastas: %d</item>
     </plurals>
     <plurals name="library_queue_track_count">
         <item quantity="one">%d faixa</item>

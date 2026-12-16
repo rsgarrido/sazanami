@@ -107,6 +107,18 @@ class BrazilianPortugueseResourcesTest {
     }
 
     @Test
+    fun emptyLibraryAndFolderSummariesUseNaturalCountLabels() {
+        val resources = localizedResources("pt-BR")
+        assertEquals("Músicas na biblioteca: 0",
+            resources.getQuantityString(R.plurals.settings_library_song_count, 0, 0))
+        assertEquals("Subpastas: 0", resources.getQuantityString(R.plurals.library_folder_child_count, 0, 0))
+        assertEquals("Playlist · Músicas: 0",
+            resources.getQuantityString(R.plurals.library_search_playlist_subtitle, 0, 0))
+        assertEquals("Pastas excluídas: 3 · Origens: 0",
+            resources.getQuantityString(R.plurals.settings_all_except_folder_sources, 0, 3, 0))
+    }
+
+    @Test
     fun advancedSurfacesAndSettingsSummaryResolveBrazilianPortuguese() {
         val resources = localizedResources("pt-BR")
         val expected = mapOf(

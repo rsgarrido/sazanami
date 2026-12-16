@@ -171,7 +171,7 @@
     <string name="settings_use_embedded_only">Usar só as capas dos arquivos</string>
     <string name="settings_embedded_only_dialog_title">Usar só as capas dos arquivos de áudio?</string>
     <string name="settings_embedded_only_dialog_message">O Sazanami vai deixar de usar arquivos como cover.jpg da pasta selecionada e remover o acesso salvo a ela. As capas incorporadas aos arquivos de áudio continuarão disponíveis. Você pode selecionar outra pasta em Configurações.</string>
-    <string name="settings_offload_automatic_description">Usa offload quando disponível. Nos demais casos, reproduz normalmente.</string>
+    <string name="settings_offload_automatic_description">Usa offload quando compatível. Caso contrário, reproduz normalmente.</string>
     <string name="settings_offload_normal_description">Reproduz o áudio decodificado normalmente.</string>
     <string name="settings_device_font">Fonte do dispositivo</string>
     <string name="settings_sazanami_font_description">Space Grotesk, a fonte padrão do Sazanami.</string>

@@ -44,8 +44,8 @@
     <string name="eq_sample_peak_limiter_enabled">Limitador de picos de amostra ativado</string>
     <string name="eq_limiter_ceiling_description">Teto do limitador: %1$s</string>
     <string name="eq_limiter_lookahead">Antecipação fixa: 5 ms · Liberação: 100 ms</string>
-    <string name="eq_limiter_disclaimer">Este limitador protege contra picos de amostra. Ele não limita picos reais (true peak). Picos entre amostras ainda podem passar do teto selecionado.</string>
-    <string name="eq_limiter_disclaimer_description">Aviso sobre o limitador de picos de amostra. Ele não limita picos reais.</string>
+    <string name="eq_limiter_disclaimer">O limitador atua sobre picos de amostra. Ele não é um limitador de true peak. Picos entre amostras ainda podem ultrapassar o teto selecionado.</string>
+    <string name="eq_limiter_disclaimer_description">Aviso sobre o limitador de picos de amostra. Ele não é um limitador de true peak. Picos entre amostras ainda podem ultrapassar o teto selecionado.</string>
     <string name="eq_saturation_warning">Foi detectada saturação na saída PCM16. A saturação não funciona como limitador.</string>
     <string name="eq_ab_comparison">Comparação A/B</string>
     <string name="eq_ab_equalized">A · Com equalização</string>
@@ -276,7 +276,7 @@
     <string name="eq_diag_filter_limit">Limite de filtros excedido.</string>
     <string name="eq_diag_unknown_command">Comando desconhecido.</string>
     <string name="eq_diag_malformed_filter">Declaração de filtro malformada.</string>
-    <string name="eq_diag_shelf_rounding">O valor de prateleira foi arredondado para um valor compatível.</string>
+    <string name="eq_diag_shelf_rounding">A inclinação da prateleira foi arredondada para um valor compatível.</string>
     <string name="eq_diag_unrecognized_text">Texto não reconhecido fora dos comentários.</string>
     <string name="eq_diag_input_too_large">O arquivo de entrada é grande demais.</string>
     <string name="eq_diag_too_many_lines">O arquivo tem linhas demais.</string>

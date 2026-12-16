@@ -1,20 +1,23 @@
 package io.github.rsgarrido.sazanami.ui.player
 
+import android.content.res.Configuration
 import android.net.Uri
 import android.graphics.Rect as AndroidRect
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -40,6 +43,8 @@ import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.player.audioquality.AudioQualityInfo
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
+import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -52,27 +57,39 @@ import kotlin.math.max
 import kotlin.math.min
 
 class NowPlayingTrackInfoSheetTest {
-    @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test fun songMetadataAppearsBeforeAudioAndLongLocationsRemainScrollable() {
         val longPath = "/storage/emulated/0/Music/" + "Long album folder/".repeat(12) + "track.flac"
         val pending = CompletableDeferred<AudioQualityInfo>()
+        val activity = composeRule.activity
+        val configuration = Configuration(activity.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("pt-BR"))
+        }
+        val resources = activity.createConfigurationContext(configuration).resources
+        val target = song(1).copy(artist = "Unknown Artist", album = "", filePath = longPath)
         composeRule.setContent {
-            MaterialTheme {
-                NowPlayingTrackInfoSheet(NowPlayingTrackInfoRequest(song(1).copy(filePath = longPath)), {},
-                    loadAudio = { pending.await() })
+            CompositionLocalProvider(LocalConfiguration provides configuration, LocalResources provides resources) {
+                MaterialTheme {
+                    NowPlayingTrackInfoSheet(NowPlayingTrackInfoRequest(target), {}, loadAudio = { pending.await() })
+                }
             }
         }
         try {
-            composeRule.onNodeWithText("Track information").assertExists()
-            composeRule.onNodeWithTag(TrackInfoDetailsTag).performScrollToNode(hasText("File"))
+            composeRule.onNodeWithText(resources.getString(R.string.player_track_information)).assertExists()
+            val subtitle = resources.getString(R.string.player_more_song_subtitle, target.artist,
+                resources.getString(R.string.player_unknown_album))
+            composeRule.onNodeWithText(subtitle).assertExists()
+            composeRule.onNodeWithTag(TrackInfoDetailsTag)
+                .performScrollToNode(hasText(resources.getString(R.string.player_track_info_file)))
             composeRule.onNodeWithTag(TrackInfoDetailsTag).performScrollToNode(hasText(longPath))
             composeRule.onNodeWithText(longPath).assertExists()
             composeRule.runOnIdle { pending.complete(AudioQualityInfo("FLAC", 16, 44_100, 830, "audio/flac", 2)) }
-            composeRule.onNodeWithTag(TrackInfoDetailsTag).performScrollToNode(hasText("44.1 kHz"))
-            composeRule.onNodeWithText("44.1 kHz").assertExists()
-            composeRule.onNodeWithTag(TrackInfoDetailsTag).performScrollToNode(hasText("Stereo / 2 channels"))
-            composeRule.onNodeWithText("Stereo / 2 channels").assertExists()
+            composeRule.onNodeWithTag(TrackInfoDetailsTag).performScrollToNode(hasText("44,1 kHz"))
+            composeRule.onNodeWithText("44,1 kHz").assertExists()
+            val stereo = resources.getString(R.string.player_track_info_stereo, 2)
+            composeRule.onNodeWithTag(TrackInfoDetailsTag).performScrollToNode(hasText(stereo))
+            composeRule.onNodeWithText(stereo).assertExists()
         } finally {
             pending.complete(AudioQualityInfo(null, null, null, null))
         }

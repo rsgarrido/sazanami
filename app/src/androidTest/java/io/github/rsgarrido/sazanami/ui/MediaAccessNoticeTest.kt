@@ -1,16 +1,17 @@
 package io.github.rsgarrido.sazanami.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import io.github.rsgarrido.sazanami.mediaaccess.MediaAccessPolicy
 import io.github.rsgarrido.sazanami.mediaaccess.MediaPermissions
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Rule
 import org.junit.Test
 
 class MediaAccessNoticeTest {
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     fun initialStateExplainsAndOffersAudioGrant() {

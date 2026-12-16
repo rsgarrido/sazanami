@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.home
 
 import android.content.res.Configuration
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
@@ -24,10 +23,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 
 class HomeStatisticsHeaderTest {
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeRule = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     @Test
     fun portugueseBadgesShowPluralLabelsForZeroAndKeepTheActualCounts() {

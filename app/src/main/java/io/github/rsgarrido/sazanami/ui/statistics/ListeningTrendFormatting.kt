@@ -30,7 +30,7 @@ internal fun compactDurationValue(milliseconds: Long): CompactDurationValue {
     }
 }
 
-internal fun formatTrendCount(value: Long, locale: Locale = Locale.getDefault()): String =
+internal fun formatTrendCount(value: Long, locale: Locale): String =
     NumberFormat.getIntegerInstance(locale).format(value.coerceAtLeast(0L))
 
 internal data class TrendDatePatterns(
