@@ -206,8 +206,8 @@ class ListeningStatsRepositoryTest {
 
         val unknown = identity("Unknown Group", "", "", null)
         database.listeningEventDao().insert(event("unknown-qualified", unknown, 1_100L, 100L, true))
-        assertTrue(repository.getTopAlbums(20).any { it.groupingKey.endsWith("|<unknown-album>") && it.album == "Unknown Album" })
-        assertTrue(repository.getTopArtists(20).any { it.groupingKey == "<unknown-artist>" && it.artist == "Unknown Artist" })
+        assertTrue(repository.getTopAlbums(20).any { it.groupingKey.endsWith("|<unknown-album>") && it.album.isBlank() })
+        assertTrue(repository.getTopArtists(20).any { it.groupingKey == "<unknown-artist>" && it.artist.isBlank() })
     }
 
     @Test

@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.home
 
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
@@ -7,7 +8,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertHasClickAction
@@ -16,6 +19,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -24,6 +28,23 @@ import org.junit.Test
 class HomeStatisticsHeaderTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun portugueseBadgesShowPluralLabelsForZeroAndKeepTheActualCounts() {
+        val activity = composeRule.activity
+        val configuration = Configuration(activity.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("pt-BR"))
+        }
+        val resources = activity.createConfigurationContext(configuration).resources
+        composeRule.setContent {
+            CompositionLocalProvider(LocalConfiguration provides configuration, LocalResources provides resources) {
+                MaterialTheme { HomeStatistics(0, 1, 2, 3) }
+            }
+        }
+        listOf("0", "1", "2", "3", "MÚSICAS", "ÁLBUM", "ARTISTAS", "PLAYLISTS").forEach {
+            composeRule.onNodeWithText(it).assertIsDisplayed()
+        }
+    }
 
     @Test
     fun statisticsKeepFourAcrossOnPhoneAndWrapAllValuesForLargeText() {

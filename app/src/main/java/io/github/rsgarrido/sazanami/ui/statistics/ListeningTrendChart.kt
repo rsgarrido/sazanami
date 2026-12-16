@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.statistics
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -32,8 +33,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -173,6 +175,14 @@ internal fun ListeningTrendChart(
         }
     )
     val locale = LocalConfiguration.current.locales[0]
+    val uses24HourClock = DateFormat.is24HourFormat(LocalContext.current)
+    val patterns = remember(locale, uses24HourClock) {
+        TrendDatePatterns(
+            hour = DateFormat.getBestDateTimePattern(locale, if (uses24HourClock) "Hm" else "ha"),
+            monthDay = DateFormat.getBestDateTimePattern(locale, "MMMd"),
+            monthYear = DateFormat.getBestDateTimePattern(locale, "yMMM")
+        )
+    }
     val emptyDescription = stringResource(
         R.string.statistics_trend_accessibility_empty,
         metricLabel,
@@ -207,8 +217,8 @@ internal fun ListeningTrendChart(
 
         val totalLabel = trendMetricValueText(total, metric)
         val maximumLabel = trendMetricValueText(maximum, metric)
-        val peakPeriod = remember(peak, zoneId, locale) {
-            peak?.let { formatTrendPeakPeriod(it, zoneId, locale) }.orEmpty()
+        val peakPeriod = remember(peak, zoneId, locale, patterns) {
+            peak?.let { formatTrendPeakPeriod(it, zoneId, locale, patterns) }.orEmpty()
         }
         val peakValue = peak?.let { trendMetricValueText(it.valueFor(metric), metric) }.orEmpty()
         val chartDescription = stringResource(
@@ -241,9 +251,9 @@ internal fun ListeningTrendChart(
                 val labelIndices = remember(buckets.size, maximumLabels) {
                     selectTrendLabelIndices(buckets.size, maximumLabels)
                 }
-                val labels = remember(buckets, labelIndices, zoneId, locale) {
+                val labels = remember(buckets, labelIndices, zoneId, locale, patterns) {
                     labelIndices.associateWith { index ->
-                        formatTrendBucketLabel(buckets[index], buckets, zoneId, locale)
+                        formatTrendBucketLabel(buckets[index], buckets, zoneId, locale, patterns)
                     }
                 }
                 val accent = AppShellChartAccent

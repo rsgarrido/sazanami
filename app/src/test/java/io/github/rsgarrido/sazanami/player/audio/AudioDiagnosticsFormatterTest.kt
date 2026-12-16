@@ -2,12 +2,21 @@ package io.github.rsgarrido.sazanami.player.audio
 
 import io.github.rsgarrido.sazanami.player.equalizer.EqualizerPlanApplicationMode
 import io.github.rsgarrido.sazanami.player.equalizer.EqualizerRuntimeState
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AudioDiagnosticsFormatterTest {
+    @Test
+    fun sampleRateUsesTheDisplayLocaleWhileReportFormattingStaysInvariant() {
+        val brazilianPortuguese = Locale.forLanguageTag("pt-BR")
+        assertEquals("44,1 kHz", formatSampleRate(44_100, brazilianPortuguese))
+        assertEquals("48 kHz", formatSampleRate(48_000, brazilianPortuguese))
+        assertEquals("44.1 kHz", formatSampleRate(44_100))
+    }
+
     @Test
     fun sourceFormattingOmitsUnknownValuesAndLabelsKnownValuesAsSource() {
         assertEquals("Unknown", formatAudioSource(null))

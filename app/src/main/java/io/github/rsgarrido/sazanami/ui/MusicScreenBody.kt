@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.rsgarrido.sazanami.data.LibraryFolder
@@ -79,6 +80,7 @@ import io.github.rsgarrido.sazanami.player.PlaybackShuffleMode
 import io.github.rsgarrido.sazanami.ui.equalizer.EqualizerScreen
 import io.github.rsgarrido.sazanami.ui.equalizer.EqualizerScreenState
 import io.github.rsgarrido.sazanami.ui.equalizer.EqualizerUiActions
+import io.github.rsgarrido.sazanami.ui.equalizer.localizedSettingsSummary
 import io.github.rsgarrido.sazanami.ui.home.HomeScreen
 import io.github.rsgarrido.sazanami.ui.library.FolderSelectionScreen
 import io.github.rsgarrido.sazanami.ui.library.FolderBrowseScrollStateHolder
@@ -525,7 +527,7 @@ internal fun MusicScreenBody(
                 onListeningHistoryReconciliationClick =
                     onListeningHistoryReconciliationClick,
                 onDiagnosticsClick = onDiagnosticsClick,
-                equalizerSummary = equalizerScreenState.settingsSummary,
+                equalizerSummary = equalizerScreenState.localizedSettingsSummary(LocalResources.current),
                 onEqualizerClick = onEqualizerClick,
                 isSleepTimerActive = isSleepTimerActive,
                 sleepTimerDisplayText = sleepTimerDisplayText,

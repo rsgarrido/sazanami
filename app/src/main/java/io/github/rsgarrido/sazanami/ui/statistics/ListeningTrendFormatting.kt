@@ -33,11 +33,18 @@ internal fun compactDurationValue(milliseconds: Long): CompactDurationValue {
 internal fun formatTrendCount(value: Long, locale: Locale = Locale.getDefault()): String =
     NumberFormat.getIntegerInstance(locale).format(value.coerceAtLeast(0L))
 
+internal data class TrendDatePatterns(
+    val hour: String = "h a",
+    val monthDay: String = "MMM d",
+    val monthYear: String = "MMM yyyy"
+)
+
 internal fun formatTrendBucketLabel(
     bucket: ListeningTrendBucket,
     allBuckets: List<ListeningTrendBucket>,
     zoneId: ZoneId,
-    locale: Locale = Locale.getDefault()
+    locale: Locale = Locale.getDefault(),
+    patterns: TrendDatePatterns = TrendDatePatterns()
 ): String {
     val start = Instant.ofEpochMilli(bucket.startInclusive).atZone(zoneId)
     return when (bucket.granularity) {
@@ -47,17 +54,17 @@ internal fun formatTrendBucketLabel(
                 Instant.ofEpochMilli(it.startInclusive).atZone(zoneId)
                     .toLocalDateTime().truncatedTo(ChronoUnit.HOURS) == localHour
             } > 1
-            DateTimeFormatter.ofPattern(if (repeated) "h a O" else "h a", locale).format(start)
+            DateTimeFormatter.ofPattern(if (repeated) "${patterns.hour} O" else patterns.hour, locale).format(start)
         }
         AnalyticsBucketGranularity.DAY -> DateTimeFormatter.ofPattern(
-            if (allBuckets.size <= 7) "EEE" else "MMM d",
+            if (allBuckets.size <= 7) "EEE" else patterns.monthDay,
             locale
         ).format(start)
         AnalyticsBucketGranularity.MONTH -> {
             val crossesYear = allBuckets.asSequence()
                 .map { Instant.ofEpochMilli(it.startInclusive).atZone(zoneId).year }
                 .distinct().take(2).count() > 1
-            DateTimeFormatter.ofPattern(if (crossesYear) "MMM yyyy" else "MMM", locale).format(start)
+            DateTimeFormatter.ofPattern(if (crossesYear) patterns.monthYear else "MMM", locale).format(start)
         }
         AnalyticsBucketGranularity.YEAR -> DateTimeFormatter.ofPattern("yyyy", locale).format(start)
     }
@@ -66,13 +73,14 @@ internal fun formatTrendBucketLabel(
 internal fun formatTrendPeakPeriod(
     bucket: ListeningTrendBucket,
     zoneId: ZoneId,
-    locale: Locale = Locale.getDefault()
+    locale: Locale = Locale.getDefault(),
+    patterns: TrendDatePatterns = TrendDatePatterns()
 ): String {
     val start = Instant.ofEpochMilli(bucket.startInclusive).atZone(zoneId)
     val pattern = when (bucket.granularity) {
-        AnalyticsBucketGranularity.HOUR -> "MMM d, h a O"
-        AnalyticsBucketGranularity.DAY -> "MMM d"
-        AnalyticsBucketGranularity.MONTH -> "MMM yyyy"
+        AnalyticsBucketGranularity.HOUR -> "${patterns.monthDay}, ${patterns.hour} O"
+        AnalyticsBucketGranularity.DAY -> patterns.monthDay
+        AnalyticsBucketGranularity.MONTH -> patterns.monthYear
         AnalyticsBucketGranularity.YEAR -> "yyyy"
     }
     return DateTimeFormatter.ofPattern(pattern, locale).format(start)

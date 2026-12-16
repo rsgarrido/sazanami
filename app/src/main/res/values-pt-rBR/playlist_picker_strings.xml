@@ -19,34 +19,42 @@
     <string name="playlist_addition_multiple_destinations">Músicas adicionadas a %d playlists.</string>
     <plurals name="playlist_picker_selected_destinations">
         <item quantity="one">Playlists selecionadas: %d</item>
+        <item quantity="many">%d playlists selecionadas</item>
         <item quantity="other">%d playlists selecionadas</item>
     </plurals>
     <plurals name="playlist_picker_confirm_destinations">
-        <item quantity="one">Adicionar à playlist</item>
+        <item quantity="one">Adicionar a %d playlist</item>
+        <item quantity="many">Adicionar a %d playlists</item>
         <item quantity="other">Adicionar a %d playlists</item>
     </plurals>
     <plurals name="playlist_addition_unavailable">
         <item quantity="one">%d playlist selecionada não está mais disponível. Escolha uma playlist disponível.</item>
+        <item quantity="many">%d playlists selecionadas não estão mais disponíveis. Escolha outras playlists.</item>
         <item quantity="other">%d playlists selecionadas não estão mais disponíveis. Escolha outras playlists.</item>
     </plurals>
     <plurals name="playlist_addition_already_present">
-        <item quantity="one">Todas as músicas selecionadas já estão nesta playlist.</item>
-        <item quantity="other">Todas as músicas selecionadas já estão nestas playlists.</item>
+        <item quantity="one">Todas as músicas selecionadas já estão em %1$d playlist.</item>
+        <item quantity="many">Todas as músicas selecionadas já estão nas %1$d playlists escolhidas.</item>
+        <item quantity="other">Todas as músicas selecionadas já estão nas %1$d playlists escolhidas.</item>
     </plurals>
     <plurals name="playlist_addition_same_songs">
         <item quantity="one">%1$d música adicionada a %2$d playlists.</item>
+        <item quantity="many">%1$d músicas adicionadas a %2$d playlists.</item>
         <item quantity="other">%1$d músicas adicionadas a %2$d playlists.</item>
     </plurals>
     <plurals name="playlist_picker_folder_destinations">
         <item quantity="one">Playlists manuais: %d</item>
+        <item quantity="many">%d playlists manuais</item>
         <item quantity="other">%d playlists manuais</item>
     </plurals>
     <plurals name="playlist_picker_selected_songs">
         <item quantity="one">%d música selecionada</item>
+        <item quantity="many">%d músicas selecionadas</item>
         <item quantity="other">%d músicas selecionadas</item>
     </plurals>
     <plurals name="playlist_picker_added_songs">
         <item quantity="one">%1$d música adicionada a “%2$s”.</item>
+        <item quantity="many">%1$d músicas adicionadas a “%2$s”.</item>
         <item quantity="other">%1$d músicas adicionadas a “%2$s”.</item>
     </plurals>
 </resources>

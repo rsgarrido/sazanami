@@ -41,7 +41,7 @@ private data class PendingTagSave(
 @Composable
 fun rememberTagEditorActions(
     snackbarHostState: SnackbarHostState,
-    onGetUnsupportedEditingMessage: (Song) -> String?,
+    onGetTagEditingIssue: (Song) -> TagEditorResult?,
     onWriteTagsAndArtwork: suspend (Song, EditableSongTags, Uri?) -> TagEditorResult,
     onTagsSaved: (Song, EditableSongTags) -> Unit,
     onSavingChanged: (Boolean) -> Unit,
@@ -107,11 +107,11 @@ fun rememberTagEditorActions(
                 scanEditedSongFile(
                     song = song,
                     editedTags = editedTags,
-                    successMessage = result.message
+                    successMessage = result.localizedMessage(resources)
                 )
             } else {
                 onSavingChanged(false)
-                showMessage(result.message)
+                showMessage(result.localizedMessage(resources))
             }
         }
     }
@@ -141,11 +141,10 @@ fun rememberTagEditorActions(
 
     return TagEditorActions(
         saveTags = { song, editedTags, artworkUri ->
-            val unsupportedMessage =
-                onGetUnsupportedEditingMessage(song)
+            val editingIssue = onGetTagEditingIssue(song)
 
-            if (unsupportedMessage != null) {
-                showMessage(unsupportedMessage)
+            if (editingIssue != null) {
+                showMessage(editingIssue.localizedMessage(resources))
                 return@TagEditorActions
             }
 

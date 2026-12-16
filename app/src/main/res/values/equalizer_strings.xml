@@ -282,4 +282,8 @@
     <string name="eq_import_saved_applied">Preset saved and applied.</string>
     <string name="eq_import_saved">Preset saved.</string>
     <string name="eq_import_applied">Imported profile applied.</string>
+
+    <string name="eq_settings_summary_off">Off</string>
+    <string name="eq_settings_summary">%1$s · %2$s</string>
+    <string name="eq_settings_summary_limiter">%1$s · %2$s · Limiter</string>
 </resources>

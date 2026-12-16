@@ -101,26 +101,23 @@ internal object UsbFeedbackDiagnostics {
     }
 }
 
-internal fun formatFeedbackDiagnostics(evidence: UsbFeedbackDiagnosticEvidence?,locale: Locale): String=buildString {
-    val es=locale.language=="es"
-    fun label(en: String,sp: String)=if(es) sp else en
-    fun value(n: Long)=if(n<0L) label("unavailable","no disponible") else n.toString()
+internal fun formatFeedbackDiagnostics(evidence: UsbFeedbackDiagnosticEvidence?): String=buildString {
+    fun value(n: Long)=if(n<0L) "unavailable" else n.toString()
     fun rate(raw: Long,classification: Long)=if(raw<0L || classification !in listOf(0L,2L,4L)) value(-1)
         else String.format(Locale.ROOT,"%.5f",raw*8000.0/65536.0)
-    val title=label("First fatal feedback decision","Primera decisión fatal de feedback")
-    if(evidence==null) {appendLine("$title: ${label("UNAVAILABLE — no validated v13 snapshot","NO DISPONIBLE — sin captura v13 validada")}");return@buildString}
-    if(!evidence.exists) {appendLine("$title: ${label("NONE (validated v13; no error timeline)","NINGUNA (v13 validada; sin cronología de error)")}");return@buildString}
+    val title="First fatal feedback decision"
+    if(evidence==null) {appendLine("$title: UNAVAILABLE — no validated v13 snapshot");return@buildString}
+    if(!evidence.exists) {appendLine("$title: NONE (validated v13; no error timeline)");return@buildString}
     val f=evidence.fatal
     val phase=if(f[8]>=0L) UsbFullTransportPhase.entries[f[8].toInt()].name else UsbIsoNativeStats.states[f[9].toInt()]
-    appendLine("$title: ${UsbFeedbackDiagnostics.causes[f[1].toInt()]}; seq=${value(f[2])}; firstRejectedSeq=${value(f[3])}; ${label("streak at decision","racha al decidir")}=${f[6]}")
-    appendLine("${label("raw / decoded Hz (interpretation, not acceptance)","raw / Hz decodificados (interpretación, no aceptación)")}=${value(f[4])} / ${rate(f[4],f[5])}; validity=${if(f[5]>=0) UsbFeedbackValidity.entries[f[5].toInt()] else value(-1)}; selectedHz=${f[7]}; windowHz=${f[7]*0.95}..${f[7]*1.05}")
-    appendLine("${label("lifecycle / epoch / confirmed seek serial","fase / época / serial de seek confirmado")}=$phase / ${value(f[10])} / ${value(f[11])}; bootstrapActive=${f[18]}; workerRefillDemand=${f[19]}; heldAcceptedRaw=${f[30]}")
-    appendLine("${label("Host times us: observation / since seek / since OUT / request residence","Tiempos del host us: observación / desde seek / desde OUT / residencia de solicitud")}=${value(f[14])} / ${value(f[12])} / ${value(f[13])} / ${value(f[15])}; firstRejectedElapsedUs=${value(f[29])}; bootstrapElapsedUs=${value(f[22])}")
-    appendLine("OUT=${f[16]}; feedback=${f[17]}; ${label("nominal / estimated coverage us","cobertura nominal / estimada us")}=${f[20]} / ${f[21]}")
-    appendLine("${label("Latest transition elapsed us: admission stopped / pools drained / seek confirmed / fresh prime / first source OUT submission","Últimas transiciones us: admisión detenida / pools drenados / seek confirmado / cebado nuevo / primera solicitud OUT con PCM")}=${(23..27).joinToString(" / ") {value(f[it])}}")
-    appendLine(label("Pre-fatal feedback history (frozen; chronological; maximum 16):","Historial de feedback previo al fallo (congelado; cronológico; máximo 16):"))
+    appendLine("$title: ${UsbFeedbackDiagnostics.causes[f[1].toInt()]}; seq=${value(f[2])}; firstRejectedSeq=${value(f[3])}; streak at decision=${f[6]}")
+    appendLine("raw / decoded Hz (interpretation, not acceptance)=${value(f[4])} / ${rate(f[4],f[5])}; validity=${if(f[5]>=0) UsbFeedbackValidity.entries[f[5].toInt()] else value(-1)}; selectedHz=${f[7]}; windowHz=${f[7]*0.95}..${f[7]*1.05}")
+    appendLine("lifecycle / epoch / confirmed seek serial=$phase / ${value(f[10])} / ${value(f[11])}; bootstrapActive=${f[18]}; workerRefillDemand=${f[19]}; heldAcceptedRaw=${f[30]}")
+    appendLine("Host times us: observation / since seek / since OUT / request residence=${value(f[14])} / ${value(f[12])} / ${value(f[13])} / ${value(f[15])}; firstRejectedElapsedUs=${value(f[29])}; bootstrapElapsedUs=${value(f[22])}")
+    appendLine("OUT=${f[16]}; feedback=${f[17]}; nominal / estimated coverage us=${f[20]} / ${f[21]}")
+    appendLine("Latest transition elapsed us: admission stopped / pools drained / seek confirmed / fresh prime / first source OUT submission=${(23..27).joinToString(" / ") {value(f[it])}}")
+    appendLine("Pre-fatal feedback history (frozen; chronological; maximum 16):")
     appendLine("seq | elapsedUs | raw | decodedHz | validity/reason | accepted | req/actual | urb/packet/errors | requestAgeUs | phase/epoch/seek")
     evidence.history.forEach {r->appendLine("${r[0]} | ${value(r[1])} | ${value(r[2])} | ${rate(r[2],r[3])} | ${UsbFeedbackValidity.entries[r[3].toInt()]}/${UsbFeedbackDiagnostics.rejections[r[4].toInt()]} | ${r[9]} | ${r[5]}/${r[6]} | ${r[7]}/${r[8]}/${r[14]} | ${value(r[10])} | ${value(r[11])}/${value(r[12])}/${value(r[13])}")}
-    appendLine(label("Times measure host observations/request residence, not DAC sample age. OUT time is submission evidence, not wire service. Rejected/shutdown values are not accepted scheduling authority; worker refill demand may be blocked by pending control. Device-internal reconstruction remains unknown.",
-        "Los tiempos miden observaciones/residencia en el host, no edad de muestras del DAC. OUT indica solicitud, no servicio en el cable. Valores rechazados/durante cierre no son autoridad aceptada; un control pendiente puede bloquear la admisión. La reconstrucción interna del DAC sigue desconocida."))
+    appendLine("Times measure host observations/request residence, not DAC sample age. OUT time is submission evidence, not wire service. Rejected/shutdown values are not accepted scheduling authority; worker refill demand may be blocked by pending control. Device-internal reconstruction remains unknown.")
 }

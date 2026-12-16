@@ -131,24 +131,24 @@
         <item quantity="other">%1$d canciones disponibles</item>
     </plurals>
     <plurals name="song_label">
-        <item quantity="one">canción</item>
-        <item quantity="many">canciones</item>
-        <item quantity="other">canciones</item>
+        <item quantity="one">%1$d\ncanción</item>
+        <item quantity="many">%1$d\ncanciones</item>
+        <item quantity="other">%1$d\ncanciones</item>
     </plurals>
     <plurals name="album_label">
-        <item quantity="one">álbum</item>
-        <item quantity="many">álbumes</item>
-        <item quantity="other">álbumes</item>
+        <item quantity="one">%1$d\nálbum</item>
+        <item quantity="many">%1$d\nálbumes</item>
+        <item quantity="other">%1$d\nálbumes</item>
     </plurals>
     <plurals name="artist_label">
-        <item quantity="one">artista</item>
-        <item quantity="many">artistas</item>
-        <item quantity="other">artistas</item>
+        <item quantity="one">%1$d\nartista</item>
+        <item quantity="many">%1$d\nartistas</item>
+        <item quantity="other">%1$d\nartistas</item>
     </plurals>
     <plurals name="playlist_label">
-        <item quantity="one">Lista</item>
-        <item quantity="many">Listas</item>
-        <item quantity="other">Listas</item>
+        <item quantity="one">%1$d\nLista</item>
+        <item quantity="many">%1$d\nListas</item>
+        <item quantity="other">%1$d\nListas</item>
     </plurals>
     <plurals name="sleep_timer_minutes_option">
         <item quantity="one">%d minuto</item>

@@ -294,4 +294,8 @@
         <item quantity="many">%1$d filtros seleccionados no disponibles a esta frecuencia de muestreo.</item>
         <item quantity="other">%1$d filtros seleccionados no disponibles a esta frecuencia de muestreo.</item>
     </plurals>
+
+    <string name="eq_settings_summary_off">Desactivado</string>
+    <string name="eq_settings_summary">%1$s · %2$s</string>
+    <string name="eq_settings_summary_limiter">%1$s · %2$s · Limitador</string>
 </resources>

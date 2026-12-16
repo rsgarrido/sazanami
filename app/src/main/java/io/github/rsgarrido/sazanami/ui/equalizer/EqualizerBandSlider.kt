@@ -48,6 +48,7 @@ internal fun EqualizerBandSlider(
     onFineEditClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val locale = equalizerUiLocale()
     var dragStartValue by remember {
         mutableDoubleStateOf(gainDb)
     }
@@ -69,8 +70,8 @@ internal fun EqualizerBandSlider(
     val zeroColor = thumbColor.copy(alpha = 0.55f)
     val bandDescription = stringResource(
         if (unavailable) R.string.eq_band_description_unavailable else R.string.eq_band_description,
-        formatEqualizerFrequency(frequencyHz),
-        formatEqualizerDb(gainDb)
+        formatEqualizerFrequency(frequencyHz, locale = locale),
+        formatEqualizerDb(gainDb, locale = locale)
     )
 
     Column(
@@ -97,7 +98,7 @@ internal fun EqualizerBandSlider(
             }
     ) {
         Text(
-            text = formatEqualizerFrequency(frequencyHz),
+            text = formatEqualizerFrequency(frequencyHz, locale = locale),
             style = MaterialTheme.typography.labelMedium
         )
         Canvas(
@@ -214,7 +215,7 @@ internal fun EqualizerBandSlider(
             enabled = !unavailable
         ) {
             Text(
-                text = formatEqualizerDb(gainDb),
+                text = formatEqualizerDb(gainDb, locale = locale),
                 style = MaterialTheme.typography.labelMedium
             )
         }

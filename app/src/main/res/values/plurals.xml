@@ -104,21 +104,22 @@
         <item quantity="one">%1$d available song</item>
         <item quantity="other">%1$d available songs</item>
     </plurals>
+    <!-- Home badges render the count and noun on separate lines. Keep the escaped line break. -->
     <plurals name="song_label">
-        <item quantity="one">song</item>
-        <item quantity="other">songs</item>
+        <item quantity="one">%1$d\nsong</item>
+        <item quantity="other">%1$d\nsongs</item>
     </plurals>
     <plurals name="album_label">
-        <item quantity="one">album</item>
-        <item quantity="other">albums</item>
+        <item quantity="one">%1$d\nalbum</item>
+        <item quantity="other">%1$d\nalbums</item>
     </plurals>
     <plurals name="artist_label">
-        <item quantity="one">artist</item>
-        <item quantity="other">artists</item>
+        <item quantity="one">%1$d\nartist</item>
+        <item quantity="other">%1$d\nartists</item>
     </plurals>
     <plurals name="playlist_label">
-        <item quantity="one">playlist</item>
-        <item quantity="other">playlists</item>
+        <item quantity="one">%1$d\nplaylist</item>
+        <item quantity="other">%1$d\nplaylists</item>
     </plurals>
     <plurals name="sleep_timer_minutes_option">
         <item quantity="one">%d minute</item>

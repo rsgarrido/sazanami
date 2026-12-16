@@ -334,8 +334,7 @@ internal fun DiagnosticsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val reportLocale = configuration.locales[0]
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val appContext = context.applicationContext
     val repository = remember(appContext) { WaveformRepository.shared(appContext) }
     val scope = rememberCoroutineScope()
@@ -454,7 +453,7 @@ internal fun DiagnosticsScreen(
         DiagnosticValue(
             stringResource(R.string.diag_automatic_headroom),
             String.format(
-                Locale.ROOT,
+                locale,
                 "%.2f dB",
                 equalizer.automaticHeadroomDb
             )
@@ -503,7 +502,7 @@ internal fun DiagnosticsScreen(
                 DiagnosticValue(
                     stringResource(R.string.diag_processor_latency),
                     String.format(
-                        Locale.ROOT,
+                        locale,
                         "%.3f / %.3f / %.3f / %.3f / %.3f ms",
                         processorPerformance.medianProcessingMillis,
                         processorPerformance.p90ProcessingMillis,
@@ -515,7 +514,7 @@ internal fun DiagnosticsScreen(
                 DiagnosticValue(
                     stringResource(R.string.diag_processor_rtf),
                     String.format(
-                        Locale.ROOT,
+                        locale,
                         "%.4f / %.4f / %.4f / %.4f",
                         processorPerformance.medianRealTimeFactor,
                         processorPerformance.p95RealTimeFactor,
@@ -537,7 +536,7 @@ internal fun DiagnosticsScreen(
                 DiagnosticValue(
                     stringResource(R.string.diag_processor_prepare_time),
                     String.format(
-                        Locale.ROOT,
+                        locale,
                         "%.3f / %.3f ms",
                         processorPerformance.configurePreparationMillis,
                         processorPerformance.flushPreparationMillis
@@ -601,25 +600,26 @@ internal fun DiagnosticsScreen(
                 stringResource(R.string.diag_timing_unavailable)
             )
         }
+        val yes = stringResource(R.string.diag_yes)
+        val no = stringResource(R.string.diag_no)
         DiagnosticValue(
             stringResource(R.string.diag_limiter_states),
-            "${equalizer.limiterRequestedEnabled} / " +
-                "${equalizer.limiterEffectivelyActive} / " +
-                equalizer.limiterPrimed
+            listOf(equalizer.limiterRequestedEnabled, equalizer.limiterEffectivelyActive, equalizer.limiterPrimed)
+                .joinToString(" / ") { if (it) yes else no }
         )
         DiagnosticValue(
             stringResource(R.string.diag_limiter_ceiling),
             String.format(
-                Locale.ROOT,
+                locale,
                 "%.1f dBFS",
                 equalizer.limiterCeilingDbfs
             )
         )
         DiagnosticValue(
             stringResource(R.string.diag_limiter_lookahead_release),
-            String.format(
-                Locale.ROOT,
-                "%d frames (%.2f ms) / %.1f ms",
+            pluralStringResource(
+                R.plurals.diag_limiter_lookahead_release_value,
+                equalizer.limiterLookaheadFrames,
                 equalizer.limiterLookaheadFrames,
                 equalizer.limiterLookaheadMilliseconds,
                 equalizer.limiterReleaseMilliseconds
@@ -628,7 +628,7 @@ internal fun DiagnosticsScreen(
         DiagnosticValue(
             stringResource(R.string.diag_limiter_peaks),
             String.format(
-                Locale.ROOT,
+                locale,
                 "%.1f / %.1f dBFS",
                 equalizer.preLimiterPeakDbfs,
                 equalizer.postLimiterPeakDbfs
@@ -637,7 +637,7 @@ internal fun DiagnosticsScreen(
         DiagnosticValue(
             stringResource(R.string.diag_limiter_reduction),
             String.format(
-                Locale.ROOT,
+                locale,
                 "%.1f / %.1f dB",
                 equalizer.currentGainReductionDb,
                 equalizer.maximumRecentGainReductionDb
@@ -666,12 +666,12 @@ internal fun DiagnosticsScreen(
             )
         )
         audioOutputUiState.replayGainDb?.let { gain ->
-            DiagnosticValue(stringResource(R.string.diag_replay_gain_value), String.format(Locale.ROOT, "%.2f dB", gain))
+            DiagnosticValue(stringResource(R.string.diag_replay_gain_value), String.format(locale, "%.2f dB", gain))
         }
         audioOutputUiState.appliedVolumeMultiplier?.let { multiplier ->
             DiagnosticValue(
                 stringResource(R.string.diag_applied_volume),
-                String.format(Locale.ROOT, "%.3fx", multiplier)
+                String.format(locale, "%.3fx", multiplier)
             )
         }
         audioOutputUiState.audioSessionId?.let { sessionId ->
@@ -709,7 +709,7 @@ internal fun DiagnosticsScreen(
             stringResource(R.string.diagnostics_cache_files),
             pluralStringResource(R.plurals.diagnostics_file_count, cacheStats.fileCount, cacheStats.fileCount)
         )
-        DiagnosticValue(stringResource(R.string.diagnostics_cache_size), formatBytes(cacheStats.totalBytes))
+        DiagnosticValue(stringResource(R.string.diagnostics_cache_size), formatBytes(cacheStats.totalBytes, locale))
         DiagnosticValue(stringResource(R.string.diagnostics_cache_format), WaveformCache.CACHE_FORMAT_VERSION.toString())
         DiagnosticValue(stringResource(R.string.diagnostics_analysis_buckets), WaveformRepository.DEFAULT_ANALYZED_BAR_COUNT.toString())
 
@@ -734,7 +734,7 @@ internal fun DiagnosticsScreen(
                 onClick = {
                     scope.launch {
                         if(BuildConfig.DEBUG) io.github.rsgarrido.sazanami.player.usb.UsbTransportTelemetryBridge.capture()
-                        context.copyToClipboard(formatDiagnosticsSummary(snapshot) + if(BuildConfig.DEBUG) "\n"+io.github.rsgarrido.sazanami.player.formatIntegratedDirectPlayback(io.github.rsgarrido.sazanami.player.IntegratedDirectPlaybackBridge.reportState,reportLocale) else "")
+                        context.copyToClipboard(formatDiagnosticsSummary(snapshot) + if(BuildConfig.DEBUG) "\n"+io.github.rsgarrido.sazanami.player.formatIntegratedDirectPlayback(io.github.rsgarrido.sazanami.player.IntegratedDirectPlaybackBridge.reportState) else "")
                         statusMessage = copiedMessage
                     }
                 },
@@ -799,10 +799,10 @@ private fun formatDuration(milliseconds: Int): String {
     return String.format(Locale.ROOT, "%d:%02d", totalSeconds / 60, totalSeconds % 60)
 }
 
-private fun formatBytes(bytes: Long): String {
+private fun formatBytes(bytes: Long, locale: Locale): String {
     val safeBytes = bytes.coerceAtLeast(0L)
     return if (safeBytes < 1024L) "$safeBytes B" else String.format(
-        Locale.ROOT,
+        locale,
         "%.1f MiB",
         safeBytes / (1024.0 * 1024.0)
     )

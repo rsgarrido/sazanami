@@ -401,7 +401,7 @@ class MusicMetadataPresentationTest {
                             tagEditorActions = TagEditorActions { song, edited, uri -> saves += SavedTags(song, edited, uri) },
                             batchMetadataActions = batchActions,
                             onReadEditableSongTags = { tagReads++; tags(it) },
-                            onGetUnsupportedTagEditingMessage = { capabilityReads++; null },
+                            onGetTagEditingIssue = { capabilityReads++; null },
                             onRequestCloseTagEditor = {
                                 tagCloseRequests++
                                 if (!saving.value) {

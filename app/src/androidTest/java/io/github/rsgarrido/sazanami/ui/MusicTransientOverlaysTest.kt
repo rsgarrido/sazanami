@@ -463,7 +463,7 @@ class MusicTransientOverlaysTest {
             message(first, second.copy(insertedCount = 2, alreadyPresentCount = 0)))
         assertEquals(resources.getQuantityString(R.plurals.playlist_picker_added_songs, 1, 1, second.playlistName),
             message(second, unchanged))
-        assertEquals(resources.getQuantityString(R.plurals.playlist_addition_already_present, 1), message(unchanged))
+        assertEquals(resources.getQuantityString(R.plurals.playlist_addition_already_present, 1, 1), message(unchanged))
     }
 
     @Test

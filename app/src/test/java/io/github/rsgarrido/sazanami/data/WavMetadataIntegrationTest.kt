@@ -50,7 +50,7 @@ class WavMetadataIntegrationTest {
             )
         )
 
-        assertTrue(result.message, result.wasSuccessful)
+        assertTrue(result.outcome.name, result.wasSuccessful)
         val reread = AudioFileIO.read(file)
         val wavTag = reread.tag as WavTag
         assertTrue(wavTag.isExistingId3Tag())
@@ -147,7 +147,7 @@ class WavMetadataIntegrationTest {
             EditableSongTags("New title", "Artist", "Album", "", "")
         )
 
-        assertTrue(result.message, result.wasSuccessful)
+        assertTrue(result.outcome.name, result.wasSuccessful)
         val updated = (AudioFileIO.read(file).tag as WavTag).getID3Tag()
         assertEquals("New title", clean(updated.getFirst(FieldKey.TITLE)))
         assertEquals("CAT-001", clean(updated.getFirst(FieldKey.CATALOG_NO)))
@@ -192,7 +192,7 @@ class WavMetadataIntegrationTest {
         )
         val result = repository.writeTags(song, edited)
 
-        assertTrue(result.message, result.wasSuccessful)
+        assertTrue(result.outcome.name, result.wasSuccessful)
         val updated = AudioFileIO.read(file).tag as WavTag
         assertEquals("Keep title", clean(updated.getID3Tag().getFirst(FieldKey.TITLE)))
         assertEquals(listOf("Rock", "Alternative"), updated.getID3Tag().getAll(FieldKey.GENRE))
@@ -218,8 +218,8 @@ class WavMetadataIntegrationTest {
 
         val result = repository.writeTags(song, unchangedTags)
 
-        assertTrue(result.message, result.wasSuccessful)
-        assertEquals("No metadata changes to save.", result.message)
+        assertTrue(result.outcome.name, result.wasSuccessful)
+        assertEquals(TagEditorOutcome.NO_CHANGES, result.outcome)
         assertArrayEquals(before, file.readBytes())
     }
 
@@ -234,7 +234,7 @@ class WavMetadataIntegrationTest {
         val result = repository.writeTags(song, invalidTags)
 
         assertTrue(!result.wasSuccessful)
-        assertEquals("BPM must be a whole number from 1 to 999.", result.message)
+        assertEquals(TagEditorOutcome.INVALID_BPM, result.outcome)
         assertArrayEquals(before, file.readBytes())
     }
 

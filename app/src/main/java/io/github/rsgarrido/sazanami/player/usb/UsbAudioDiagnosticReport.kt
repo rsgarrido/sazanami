@@ -456,7 +456,7 @@ internal object UsbAudioDiagnosticReport {
                 native.pcm.forEach { appendLine("  ${it.index}; ${it.left}; ${it.right}; ${it.bytes.joinToString(" ") { byte -> usbHex(byte) }}") }
             }
             native.counters.filterKeys {it in UsbIsoNativeStats.historicalFields}.forEach { (name, value) -> appendLine("  $name: $value") }
-            append(formatFeedbackDiagnostics(native.feedbackDiagnostics,java.util.Locale.getDefault()))
+            append(formatFeedbackDiagnostics(native.feedbackDiagnostics))
             appendLine("Kernel OUT actual bytes are raw ISO completion evidence, separately from submitted bytes. Successful frames require zero URB/packet status and exact packet length; no DAC-consumption inference.")
             appendLine("Feedback raw examples (bounded):")
             native.feedback.forEach { sample -> appendLine("  stream=${native.streamGeneration}; elapsed=${sample.elapsedUs} us; conservative age=${sample.conservativeAgeUs} us (submission-to-reap bound); raw bytes=${sample.bytes.joinToString(" ") { usbHex(it) }}; raw unsigned=${sample.raw}; actual length=${sample.length}; packet status=${sample.packetStatus}; validity=${sample.validity}; frames/data service interval=${sample.framesPerServiceInterval(native.count("dataIntervalUs")) ?: "not accepted"}; approximate Hz=${sample.rateHz ?: "not accepted"}") }

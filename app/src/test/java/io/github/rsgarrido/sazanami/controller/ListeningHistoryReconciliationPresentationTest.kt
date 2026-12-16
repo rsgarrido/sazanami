@@ -201,8 +201,8 @@ class ListeningHistoryReconciliationPresentationTest {
             dataset.tracks.filter { it.source.album.isBlank() && it.source.artist.isBlank() },
             ReconciliationSortOption.HISTORICAL_PLAYS
         ).single()
-        assertEquals("Unknown album", unknownAlbum.title)
-        assertEquals("Unknown artist", unknownAlbum.artist)
+        assertEquals("", unknownAlbum.title)
+        assertEquals("", unknownAlbum.artist)
         assertEquals(2, unknownAlbum.importedCount)
         assertEquals(2, unknownAlbum.unmatchedCount)
 
@@ -210,6 +210,16 @@ class ListeningHistoryReconciliationPresentationTest {
             groupReconciliationArtists(dataset.tracks, dataset.tracks, sort)
         }
         assertEquals(originalIds, dataset.tracks.map(ReconciliationTrackPresentation::sourceId))
+    }
+
+    @Test
+    fun literalUnknownMetadataRemainsDistinctFromMissingMetadata() {
+        val missing = unmatchedItem(1, "Missing metadata", "", "")
+        val named = unmatchedItem(2, "Named metadata", "Unknown Artist", "Unknown Album")
+        val tracks = prepareReconciliationDataset(listOf(missing, named), emptyList()).tracks
+        val albums = groupReconciliationAlbums(tracks, tracks, ReconciliationSortOption.ALBUM)
+        assertEquals(setOf("", "Unknown Album"), albums.map { it.title }.toSet())
+        assertEquals(setOf("", "Unknown Artist"), albums.map { it.artist }.toSet())
     }
 
     private fun search(dataset: ReconciliationPreparedDataset, query: String) =

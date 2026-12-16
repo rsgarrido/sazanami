@@ -126,7 +126,7 @@ internal fun TrackRankingRow(
         .ratingsByTrackIdentityId[stats.trackIdentityId]
     RankingRow(
         rank = rank,
-        primary = stats.title,
+        primary = stats.title.ifBlank { stringResource(R.string.player_unknown_title) },
         secondary = formatStatisticsTrackMetadata(stats.artist, stats.album),
         playCount = stats.playCounts.totalPlayCount,
         recordedMs = stats.confirmedDetailedListeningMs,
@@ -155,9 +155,10 @@ internal fun ArtistRankingRow(
     showDivider: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val artistLabel = stats.artist.ifBlank { stringResource(R.string.player_unknown_artist) }
     RankingRow(
         rank = rank,
-        primary = stats.artist,
+        primary = artistLabel,
         secondary = null,
         playCount = stats.playCounts.totalPlayCount,
         recordedMs = stats.confirmedDetailedListeningMs,
@@ -165,7 +166,7 @@ internal fun ArtistRankingRow(
             ArtistPicture(
                 identity = artistIdentity(stats.artist),
                 fallbackModel = fallbackArtworkModel,
-                contentDescription = stats.artist,
+                contentDescription = artistLabel,
                 modifier = Modifier
                     .size(52.dp)
                     .clip(CircleShape)
@@ -187,8 +188,8 @@ internal fun AlbumRankingRow(
 ) {
     RankingRow(
         rank = rank,
-        primary = stats.album,
-        secondary = stats.albumArtist,
+        primary = stats.album.ifBlank { stringResource(R.string.player_unknown_album) },
+        secondary = stats.albumArtist.ifBlank { stringResource(R.string.player_unknown_artist) },
         playCount = stats.playCounts.totalPlayCount,
         recordedMs = stats.confirmedDetailedListeningMs,
         artwork = {

@@ -12,14 +12,17 @@
     <string name="smart_playlist_updated_just_now">Playlist inteligente • Atualizada agora</string>
     <plurals name="smart_playlist_updated_minutes">
         <item quantity="one">Playlist inteligente • Atualizada há %d min</item>
+        <item quantity="many">Playlist inteligente • Atualizada há %d min</item>
         <item quantity="other">Playlist inteligente • Atualizada há %d min</item>
     </plurals>
     <plurals name="smart_playlist_updated_hours">
         <item quantity="one">Playlist inteligente • Atualizada há %d h</item>
+        <item quantity="many">Playlist inteligente • Atualizada há %d h</item>
         <item quantity="other">Playlist inteligente • Atualizada há %d h</item>
     </plurals>
     <plurals name="smart_playlist_updated_days">
         <item quantity="one">Playlist inteligente • Atualizada há %d dia</item>
+        <item quantity="many">Playlist inteligente • Atualizada há %d dias</item>
         <item quantity="other">Playlist inteligente • Atualizada há %d dias</item>
     </plurals>
     <string name="smart_playlist_collection_manual">Manual</string>
@@ -27,27 +30,33 @@
     <string name="smart_playlist_collection_updated_now">Inteligente • Atualizada agora</string>
     <plurals name="smart_playlist_collection_updated_minutes">
         <item quantity="one">Inteligente • Atualizada há %d min</item>
+        <item quantity="many">Inteligente • Atualizada há %d min</item>
         <item quantity="other">Inteligente • Atualizada há %d min</item>
     </plurals>
     <plurals name="smart_playlist_collection_updated_hours">
         <item quantity="one">Inteligente • Atualizada há %d h</item>
+        <item quantity="many">Inteligente • Atualizada há %d h</item>
         <item quantity="other">Inteligente • Atualizada há %d h</item>
     </plurals>
     <plurals name="smart_playlist_collection_updated_days">
         <item quantity="one">Inteligente • Atualizada há %d dia</item>
+        <item quantity="many">Inteligente • Atualizada há %d dias</item>
         <item quantity="other">Inteligente • Atualizada há %d dias</item>
     </plurals>
     <string name="smart_playlist_grid_updated_now">Inteligente • Agora</string>
     <plurals name="smart_playlist_grid_updated_minutes">
         <item quantity="one">Inteligente • Há %d min</item>
+        <item quantity="many">Inteligente • Há %d min</item>
         <item quantity="other">Inteligente • Há %d min</item>
     </plurals>
     <plurals name="smart_playlist_grid_updated_hours">
         <item quantity="one">Inteligente • Há %d h</item>
+        <item quantity="many">Inteligente • Há %d h</item>
         <item quantity="other">Inteligente • Há %d h</item>
     </plurals>
     <plurals name="smart_playlist_grid_updated_days">
         <item quantity="one">Inteligente • Há %d d</item>
+        <item quantity="many">Inteligente • Há %d d</item>
         <item quantity="other">Inteligente • Há %d d</item>
     </plurals>
     <string name="smart_group_listening">Reprodução</string>
@@ -160,30 +169,37 @@
     <string name="smart_error_update_failed">Não foi possível salvar as alterações da playlist inteligente.</string>
     <plurals name="smart_song_matches">
         <item quantity="one">Músicas que atendem às regras: %1$d</item>
+        <item quantity="many">%1$d músicas atendem às regras</item>
         <item quantity="other">%1$d músicas atendem às regras</item>
     </plurals>
     <plurals name="smart_rule_played_within_days">
         <item quantity="one">%1$s · tocada no último %2$s dia</item>
+        <item quantity="many">%1$s · tocada nos últimos %2$s dias</item>
         <item quantity="other">%1$s · tocada nos últimos %2$s dias</item>
     </plurals>
     <plurals name="smart_rule_not_played_days">
         <item quantity="one">%1$s · sem tocar há %2$s dia</item>
+        <item quantity="many">%1$s · sem tocar há %2$s dias</item>
         <item quantity="other">%1$s · sem tocar há %2$s dias</item>
     </plurals>
     <plurals name="smart_rule_within_days">
         <item quantity="one">%1$s · no último %2$s dia</item>
+        <item quantity="many">%1$s · nos últimos %2$s dias</item>
         <item quantity="other">%1$s · nos últimos %2$s dias</item>
     </plurals>
     <plurals name="smart_rule_days_ago">
         <item quantity="one">%1$s · há mais de %2$s dia</item>
+        <item quantity="many">%1$s · há mais de %2$s dias</item>
         <item quantity="other">%1$s · há mais de %2$s dias</item>
     </plurals>
     <plurals name="smart_rule_recent_count">
         <item quantity="one">%1$s · %2$s · %3$s em %4$s dia</item>
+        <item quantity="many">%1$s · %2$s · %3$s em %4$s dias</item>
         <item quantity="other">%1$s · %2$s · %3$s em %4$s dias</item>
     </plurals>
     <plurals name="smart_rule_duration">
         <item quantity="one">%1$s · %2$s · %3$s minuto</item>
+        <item quantity="many">%1$s · %2$s · %3$s minutos</item>
         <item quantity="other">%1$s · %2$s · %3$s minutos</item>
     </plurals>
     <string name="smart_template_heavy_rotation">Em alta na sua biblioteca</string>

@@ -28,13 +28,14 @@ class LocalizationResourceTest {
     }
 
     @Test
-    fun spanishHasParityAndBrazilianPortugueseHasAValidPartialResourceSet() {
+    fun allAdvertisedTranslationsHaveFullEligibleResourceParity() {
         val defaults = readValues("values").filterValues { it.getAttribute("translatable") != "false" }
         val spanish = readValues("values-es")
         val portuguese = readValues("values-pt-rBR")
 
         assertEquals("Spanish keys missing from the locale", emptySet<ResourceKey>(), defaults.keys - spanish.keys)
         assertEquals("Unexpected Spanish keys", emptySet<ResourceKey>(), spanish.keys - defaults.keys)
+        assertEquals("Portuguese keys missing from the locale", emptySet<ResourceKey>(), defaults.keys - portuguese.keys)
         assertEquals("Unexpected Portuguese keys", emptySet<ResourceKey>(), portuguese.keys - defaults.keys)
         val everydayResources = setOf(
             ResourceKey("string", "settings_choose_language"),
@@ -51,7 +52,6 @@ class LocalizationResourceTest {
         )
         assertEquals(emptySet<ResourceKey>(), everydayResources - portuguese.keys)
 
-        // Release parity adds equality with the default key set after the advanced translation batch.
         verifyFormats(defaults, spanish, "es")
         verifyFormats(defaults, portuguese, "pt-BR")
     }
@@ -66,17 +66,23 @@ class LocalizationResourceTest {
             if (key.type == "plurals") {
                 val sourceItems = pluralItems(original, key)
                 val translatedItems = pluralItems(element, key)
+                if (language == "pt-BR") {
+                    assertTrue("$key requires Brazilian Portuguese one, many and other forms",
+                        translatedItems.keys.containsAll(listOf("one", "many", "other")))
+                    assertTrue("$key must format the quantity in 'one', which also matches zero in pt-BR",
+                        placeholders(translatedItems.getValue("one")).any { it != "%%" && it != "%n" })
+                }
                 for ((quantity, text) in translatedItems) {
                     val source = sourceItems[quantity] ?: sourceItems.getValue("other")
-                    assertEquals("$language $key ($quantity)", placeholders(source), placeholders(text))
+                    verifyTextContract("$language $key ($quantity)", source, text)
                 }
                 // Android falls back to the locale's 'other' item for an omitted quantity.
                 for ((quantity, text) in sourceItems) {
                     val translated = translatedItems[quantity] ?: translatedItems.getValue("other")
-                    assertEquals("$language $key ($quantity)", placeholders(text), placeholders(translated))
+                    verifyTextContract("$language $key ($quantity)", text, translated)
                 }
             } else {
-                assertEquals("$language $key", placeholders(original.textContent), placeholders(element.textContent))
+                verifyTextContract("$language $key", original.textContent, element.textContent)
             }
         }
     }
@@ -116,10 +122,21 @@ class LocalizationResourceTest {
     private fun placeholders(text: String): List<String> =
         printfPattern.findAll(text).map { it.value }.sorted().toList()
 
+    private fun verifyTextContract(label: String, source: String, translated: String) {
+        assertEquals(label, placeholders(source), placeholders(translated))
+        assertEquals("$label has mismatched percentage signs", source.count { it == '%' },
+            translated.count { it == '%' })
+        assertFalse("$label has an invalid Android escape", invalidEscape.containsMatchIn(translated))
+        assertEquals("$label has mismatched line-break escapes",
+            escapedLineBreak.findAll(source).count(), escapedLineBreak.findAll(translated).count())
+    }
+
     private data class ResourceKey(val type: String, val name: String)
 
     private companion object {
         val pluralQuantities = setOf("zero", "one", "two", "few", "many", "other")
         val printfPattern = Regex("""%(?:\d+\$)?[-#+ 0,(<]*\d*(?:\.\d+)?(?:[tT][a-zA-Z]|[a-zA-Z%])""")
+        val invalidEscape = Regex("""(?<!\\)\\(?![ntr'"\\@?]|u[\da-fA-F]{4})""")
+        val escapedLineBreak = Regex("""(?<!\\)\\n""")
     }
 }

@@ -64,6 +64,7 @@ internal fun EqualizerScreen(
     actions: EqualizerUiActions,
     modifier: Modifier = Modifier
 ) {
+    val locale = equalizerUiLocale()
     val resources = LocalResources.current
     val modeLabel = stringResource(state.editablePreferences.mode.labelRes)
     val presetLabel = state.presetMatch.localizedLabel()
@@ -409,7 +410,7 @@ internal fun EqualizerScreen(
                     .weight(1f)
                     .semantics {
                         contentDescription =
-                            resources.getString(R.string.eq_preamp_description, formatEqualizerDb(activePreampDb))
+                            resources.getString(R.string.eq_preamp_description, formatEqualizerDb(activePreampDb, locale = locale))
                     }
             )
             TextButton(
@@ -426,7 +427,7 @@ internal fun EqualizerScreen(
                     )
                 }
             ) {
-                Text(formatEqualizerDb(activePreampDb))
+                Text(formatEqualizerDb(activePreampDb, locale = locale))
             }
         }
 
@@ -464,7 +465,7 @@ internal fun EqualizerScreen(
                             onFineEditClick = {
                                 fineEditTarget = FineEditTarget(
                                     title = formatEqualizerFrequency(
-                                        frequencyHz
+                                        frequencyHz, locale = locale
                                     ),
                                     initialValueDb =
                                         preferences.bandGainsDb[index],
@@ -577,7 +578,7 @@ internal fun EqualizerScreen(
                     .weight(1f)
                     .semantics {
                         contentDescription =
-                            resources.getString(R.string.eq_limiter_ceiling_description, formatLimiterDb(preferences.limiterCeilingDbfs))
+                            resources.getString(R.string.eq_limiter_ceiling_description, formatLimiterDb(preferences.limiterCeilingDbfs, locale = locale))
                     }
             )
             TextButton(
@@ -589,7 +590,7 @@ internal fun EqualizerScreen(
             ) {
                 Text(
                     formatLimiterDb(
-                        preferences.limiterCeilingDbfs
+                        preferences.limiterCeilingDbfs, locale = locale
                     )
                 )
             }
@@ -922,6 +923,7 @@ private fun LimiterMeters(
     limiterEnabled: Boolean,
     onReset: () -> Unit
 ) {
+    val locale = equalizerUiLocale()
     val resources = LocalResources.current
     val runtime = state.runtimeState
     Column(
@@ -950,7 +952,7 @@ private fun LimiterMeters(
             positive = true
         )
         Text(
-            stringResource(R.string.eq_recent_max_reduction, formatLimiterDb(runtime.maximumRecentGainReductionDb, positive = true))
+            stringResource(R.string.eq_recent_max_reduction, formatLimiterDb(runtime.maximumRecentGainReductionDb, positive = true, locale = locale))
         )
         Text(
             stringResource(R.string.eq_sample_counts, runtime.overRangeSampleCount, runtime.saturatedSampleCount),
@@ -990,7 +992,8 @@ private fun LimiterMeter(
     progress: Float,
     positive: Boolean = false
 ) {
-    val formattedValue = formatLimiterDb(valueDb, positive)
+    val locale = equalizerUiLocale()
+    val formattedValue = formatLimiterDb(valueDb, positive, locale = locale)
     val meterDescription = stringResource(R.string.eq_meter_description, label, formattedValue)
     Text(
         stringResource(R.string.eq_meter_value, label, formattedValue),
@@ -1013,9 +1016,10 @@ private fun meterProgress(valueDb: Double): Float =
 
 private fun formatLimiterDb(
     value: Double,
-    positive: Boolean = false
+    positive: Boolean = false,
+    locale: Locale
 ): String = String.format(
-    Locale.ROOT,
+    locale,
     if (positive) "%.1f dB" else "%.1f dBFS",
     value
 )
@@ -1024,6 +1028,7 @@ private fun formatLimiterDb(
 private fun EqualizerAnalysisStatus(
     state: EqualizerScreenState
 ) {
+    val locale = equalizerUiLocale()
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1044,25 +1049,25 @@ private fun EqualizerAnalysisStatus(
                             EqualizerMode.PARAMETRIC ->
                                 state.editablePreferences
                                     .parametricState.preampDb
-                        }
+                        }, locale = locale
                     ))
             )
             Text(
                 stringResource(R.string.eq_automatic_attenuation, formatEqualizerDb(
                         state.analysis.automaticHeadroom
                             .attenuationDb,
-                        includePlus = false
+                        includePlus = false, locale = locale
                     ))
             )
             Text(
                 stringResource(R.string.eq_effective_preamp, formatEqualizerDb(
                         state.analysis.automaticHeadroom
-                            .effectivePreampDb
+                            .effectivePreampDb, locale = locale
                     ))
             )
             Text(
                 stringResource(R.string.eq_predicted_maximum, formatEqualizerDb(
-                        state.analysis.predictedMaximumDb
+                        state.analysis.predictedMaximumDb, locale = locale
                     ))
             )
             Text(
@@ -1076,7 +1081,7 @@ private fun EqualizerAnalysisStatus(
                             EqualizerMode.GRAPHIC ->
                                 formatEqualizerFrequency(
                                     GraphicEqualizerDefaults
-                                        .frequenciesHz[index]
+                                        .frequenciesHz[index], locale = locale
                                 )
                             EqualizerMode.PARAMETRIC -> {
                                 val filter =
@@ -1084,7 +1089,7 @@ private fun EqualizerAnalysisStatus(
                                         .parametricState.filters[index]
                                 "${index + 1} " +
                                     formatEqualizerFrequency(
-                                        filter.frequencyHz
+                                        filter.frequencyHz, locale = locale
                                     )
                             }
                         }

@@ -76,18 +76,6 @@ internal data class EqualizerScreenState(
             else -> "A · Active · $presetLabel"
         }
 
-    val settingsSummary: String
-        get() = when {
-            !editablePreferences.enabled -> "Off"
-            else -> buildString {
-                append(editablePreferences.mode.displayName)
-                append(" · ")
-                append(presetLabel)
-                if (editablePreferences.limiterEnabled) {
-                    append(" · Limiter")
-                }
-            }
-        }
 }
 
 internal val EqualizerMode.displayName: String

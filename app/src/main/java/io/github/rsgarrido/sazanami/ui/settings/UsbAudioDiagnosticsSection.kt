@@ -123,6 +123,7 @@ internal fun UsbAudioDiagnosticsSection() {
             }
             message?.let { Text(stringResource(it), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             IntegratedDirectPlaybackSection()
+            Text(stringResource(R.string.usb_diagnostics_report_preview), style = MaterialTheme.typography.labelMedium)
             Text(report, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
             if (BuildConfig.DEBUG) {
                 OutlinedButton(onClick = { legacy = !legacy }, modifier = Modifier.fillMaxWidth()) {
@@ -432,6 +433,7 @@ private fun LegacyUsbAudioDiagnosticsSection() {
             modifier = Modifier.fillMaxWidth()
         ) { Text(stringResource(R.string.usb_diagnostics_copy)) }
         if (copied) Text(stringResource(R.string.usb_diagnostics_copied), color = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.usb_diagnostics_report_preview), style = MaterialTheme.typography.labelMedium)
         Text(parsedReport, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
     }
 }

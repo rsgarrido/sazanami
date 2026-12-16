@@ -10,12 +10,20 @@ import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
 import io.github.rsgarrido.sazanami.data.PlaylistDestinationAddition
 import io.github.rsgarrido.sazanami.data.Song
+import io.github.rsgarrido.sazanami.data.TagEditorOutcome
+import io.github.rsgarrido.sazanami.data.TagEditorResult
 import io.github.rsgarrido.sazanami.data.UNKNOWN_ARTIST_IDENTITY
+import io.github.rsgarrido.sazanami.player.equalizer.EqualizerBuiltInPresetId
+import io.github.rsgarrido.sazanami.player.equalizer.EqualizerPreferencesState
+import io.github.rsgarrido.sazanami.player.equalizer.EqualizerPresetMatch
+import io.github.rsgarrido.sazanami.ui.equalizer.EqualizerScreenState
+import io.github.rsgarrido.sazanami.ui.equalizer.localizedSettingsSummary
 import io.github.rsgarrido.sazanami.ui.library.buildLibraryAlbumGroups
 import io.github.rsgarrido.sazanami.ui.library.buildLibraryArtistGroups
 import io.github.rsgarrido.sazanami.ui.library.localizedName
 import io.github.rsgarrido.sazanami.ui.library.localizedTitle
 import io.github.rsgarrido.sazanami.ui.playlist.committedPlaylistAdditionMessage
+import io.github.rsgarrido.sazanami.ui.tageditor.localizedMessage
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -57,11 +65,22 @@ class BrazilianPortugueseResourcesTest {
             )
         )
         assertEquals(
-            "Todas as músicas selecionadas já estão nesta playlist.",
+            "Todas as músicas selecionadas já estão em 1 playlist.",
             committedPlaylistAdditionMessage(
                 resources, PlaylistAdditionResult.Committed(listOf(one.copy(insertedCount = 0)))
             )
         )
+        assertEquals(
+            "Todas as músicas selecionadas já estão nas 2 playlists escolhidas.",
+            committedPlaylistAdditionMessage(
+                resources, PlaylistAdditionResult.Committed(listOf(one.copy(insertedCount = 0), two.copy(insertedCount = 0)))
+            )
+        )
+        assertEquals("Adicionar a playlists", resources.getString(R.string.playlist_picker_confirm_empty))
+        assertEquals("Adicionar a 1 playlist",
+            resources.getQuantityString(R.plurals.playlist_picker_confirm_destinations, 1, 1))
+        assertEquals("Adicionar a 2 playlists",
+            resources.getQuantityString(R.plurals.playlist_picker_confirm_destinations, 2, 2))
         assertEquals(
             "Playlists selecionadas: 0",
             resources.getQuantityString(R.plurals.playlist_picker_selected_destinations, 0, 0)
@@ -69,6 +88,74 @@ class BrazilianPortugueseResourcesTest {
         assertEquals(
             "1.234 músicas selecionadas",
             resources.getQuantityString(R.plurals.onboarding_music_selected_songs, 1234, 1234)
+        )
+        assertEquals(
+            "1.000.000 músicas selecionadas",
+            resources.getQuantityString(R.plurals.onboarding_music_selected_songs, 1_000_000, 1_000_000)
+        )
+    }
+
+    @Test
+    fun historyLinkFeedbackUsesTheCountAndKeepsASeparateEmptyResult() {
+        val resources = localizedResources("pt-BR")
+        assertEquals("Nenhum histórico selecionado foi alterado.",
+            resources.getString(R.string.history_match_batch_no_change))
+        assertEquals("1 histórico vinculado. As Estatísticas vão combiná-lo com o da faixa local.",
+            resources.getQuantityString(R.plurals.history_match_linked_result, 1, 1))
+        assertEquals("2 históricos vinculados. As Estatísticas vão combiná-los com o da faixa local.",
+            resources.getQuantityString(R.plurals.history_match_linked_result, 2, 2))
+    }
+
+    @Test
+    fun advancedSurfacesAndSettingsSummaryResolveBrazilianPortuguese() {
+        val resources = localizedResources("pt-BR")
+        val expected = mapOf(
+            R.string.eq_mode_parametric to "Paramétrico",
+            R.string.eq_preamp to "Pré-amplificação",
+            R.string.eq_automatic_headroom to "Margem de segurança automática",
+            R.string.settings_crossfade to "Transição gradual",
+            R.string.usb_settings_preparing to "Preparando USB direto…",
+            R.string.usb_diagnostics_copy to "Copiar relatório de áudio USB",
+            R.string.lyrics_editor_title to "Editor de letras",
+            R.string.history_match_title to "Vincular faixas importadas",
+            R.string.history_import_title to "Importar histórico de reprodução",
+            R.string.default_player_editor_title to "Personalizar player",
+            R.string.backup_restore_confirm_title to "Restaurar backup?"
+        )
+        expected.forEach { (id, text) -> assertEquals(text, resources.getString(id)) }
+        val state = EqualizerScreenState(
+            editablePreferences = EqualizerPreferencesState(enabled = true, limiterEnabled = true),
+            presetMatch = EqualizerPresetMatch("Bass Lift", builtInId = EqualizerBuiltInPresetId.BASS_LIFT)
+        )
+        assertEquals("Gráfico · Reforço de graves · Limitador", state.localizedSettingsSummary(resources))
+        val userPreset = state.copy(presetMatch = EqualizerPresetMatch("Bass Lift", userPresetId = "custom"))
+        assertEquals("Gráfico · Bass Lift · Limitador", userPreset.localizedSettingsSummary(resources))
+        assertEquals(
+            "1.234 quadros (1,25 ms) / 2,5 ms",
+            resources.getQuantityString(R.plurals.diag_limiter_lookahead_release_value, 1234, 1234, 1.25, 2.5)
+        )
+    }
+
+    @Test
+    fun metadataOutcomePresentationLocalizesFailuresWithoutChangingPayloads() {
+        val resources = localizedResources("pt-BR")
+        val expected = mapOf(
+            TagEditorOutcome.SAVED to "Tags salvas.",
+            TagEditorOutcome.ARTWORK_UNREADABLE to "Não foi possível ler a capa selecionada.",
+            TagEditorOutcome.PERMISSION_DENIED to "A permissão para gravar foi negada.",
+            TagEditorOutcome.FILE_MISSING to "Não foi possível encontrar o arquivo de áudio.",
+            TagEditorOutcome.WRITE_FAILED to "Não foi possível salvar as alterações neste arquivo de áudio."
+        )
+        expected.forEach { (outcome, text) ->
+            assertEquals(text, TagEditorResult(outcome).localizedMessage(resources))
+        }
+        assertEquals(
+            "A edição de tags não está disponível para arquivos .xyz.",
+            TagEditorResult(TagEditorOutcome.UNSUPPORTED_FORMAT, "xyz").localizedMessage(resources)
+        )
+        assertEquals(
+            "Não foi possível definir a imagem do artista.",
+            resources.getString(R.string.library_artist_picture_set_failed)
         )
     }
 

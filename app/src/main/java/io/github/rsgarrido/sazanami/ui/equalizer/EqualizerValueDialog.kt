@@ -31,8 +31,9 @@ internal fun EqualizerValueDialog(
     onCancel: () -> Unit,
     onApply: (Double) -> Unit
 ) {
+    val locale = equalizerUiLocale()
     var valueText by remember(initialValueDb) {
-        mutableStateOf("%.1f".format(java.util.Locale.ROOT, initialValueDb))
+        mutableStateOf("%.1f".format(locale, initialValueDb))
     }
     val parsed = parseEqualizerValue(
         valueText,
@@ -82,7 +83,7 @@ internal fun EqualizerValueDialog(
                                 (parsed ?: initialValueDb) - 0.1
                                 ).coerceAtLeast(minimumDb)
                             valueText = "%.1f".format(
-                                java.util.Locale.ROOT,
+                                locale,
                                 next
                             )
                             onPreview(next)
@@ -104,7 +105,7 @@ internal fun EqualizerValueDialog(
                                 (parsed ?: initialValueDb) + 0.1
                                 ).coerceAtMost(maximumDb)
                             valueText = "%.1f".format(
-                                java.util.Locale.ROOT,
+                                locale,
                                 next
                             )
                             onPreview(next)

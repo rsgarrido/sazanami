@@ -4,7 +4,6 @@ import io.github.rsgarrido.sazanami.player.*
 import io.github.rsgarrido.sazanami.player.usb.*
 import java.nio.file.Files
 import java.nio.file.Paths
-import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -18,7 +17,7 @@ class IntegratedDirectDiagnosticAccessTest {
             .substringBefore("internal fun dismissExpandedPlayerPresentation")
         val presentation=source("ui/MusicPlayerPresentation.kt")
         val banner=source("ui/settings/IntegratedDirectPlaybackSection.kt").substringAfter("internal fun IntegratedDirectPlaybackBanner(")
-            .substringBefore("private suspend fun Context.copyIntegratedDirectReport")
+            .substringBefore("private fun integratedProgress")
         assertTrue(root.contains("Column(modifier = modifier.fillMaxSize().appShellBackground())"))
         assertTrue(root.contains("Modifier.weight(1f).fillMaxWidth()"))
         val viewport = Regex(
@@ -48,13 +47,14 @@ class IntegratedDirectDiagnosticAccessTest {
 
     @Test fun statusHasBoundedTextAndOnlyVisibleControlsConsumeInput() {
         val banner=source("ui/settings/IntegratedDirectPlaybackSection.kt").substringAfter("internal fun IntegratedDirectPlaybackBanner(")
-            .substringBefore("private suspend fun Context.copyIntegratedDirectReport")
+            .substringBefore("private fun integratedProgress")
         assertTrue(banner.contains("heightIn(max=144.dp)"))
         assertTrue(banner.contains("maxLines=1,overflow=TextOverflow.Ellipsis"))
         assertTrue(banner.contains("Modifier.weight(1f)")) // action labels share width, not remaining zero width
         for (forbidden in listOf("fillMaxSize","fillMaxHeight","Surface(","Dialog(","pointerInput","zIndex","BackHandler","clickable("))
             assertFalse(forbidden,banner.contains(forbidden))
-        assertTrue(banner.contains("state.error ?: state.notice ?: state.engine?.status?.name"))
+        assertTrue(banner.contains("state.error != null -> R.string.usb_integrated_status_error"))
+        assertTrue(banner.contains("state.notice != null -> R.string.usb_integrated_command_unavailable"))
         assertFalse(banner.contains("IntegratedDirectPlaybackBridge::start")) // no accidental retry from the strip
         assertFalse(banner.contains("IntegratedDirectPlaybackBridge.select"))
     }
@@ -114,10 +114,9 @@ class IntegratedDirectDiagnosticAccessTest {
         val copy=section.substringAfter("private suspend fun Context.copyIntegratedDirectReport()")
         assertTrue(copy.contains("UsbTransportTelemetryBridge.capture()"))
         assertTrue(copy.indexOf("UsbTransportTelemetryBridge.capture()")<copy.indexOf("setPrimaryClip"))
-        // The copy path delegates retained evidence plus an explicit locale, rather than pinning a one-argument signature.
-        assertTrue("Copy must delegate retained evidence to the shared formatter",Regex(
-            """formatIntegratedDirectPlayback\s*\(\s*IntegratedDirectPlaybackBridge\.reportState\s*,""").containsMatchIn(copy))
-        assertTrue("The non-composable helper must read the current resource locale at copy time",copy.contains("resources.configuration.locales[0]"))
+        assertTrue("Copy must delegate retained evidence to the English report formatter", Regex(
+            """formatIntegratedDirectPlayback\s*\(\s*IntegratedDirectPlaybackBridge\.reportState\s*\)"""
+        ).containsMatchIn(copy))
         assertTrue(copy.contains("setPrimaryClip"))
         assertTrue(copy.contains("ClipData.newPlainText"))
         assertFalse(section.contains("fun formatIntegratedDirectPlayback"))
@@ -125,7 +124,6 @@ class IntegratedDirectDiagnosticAccessTest {
         assertTrue(screen.contains("context.copyToClipboard("))
         val copyAction=screen.substringAfter("context.copyToClipboard(").substringBefore("},")
         assertTrue(copyAction.contains("IntegratedDirectPlaybackBridge.reportState"))
-        assertTrue(copyAction.contains("reportLocale"));assertTrue(screen.contains("LocalConfiguration.current"))
         assertFalse(copyAction.contains("resources.configuration"))
         assertTrue(Regex("""if\s*\(\s*BuildConfig\.DEBUG\s*\)""").containsMatchIn(copyAction))
         for (command in listOf(".stop(",".start(",".select(",".prepare(",".release(",".runIntegratedFull(",
@@ -133,17 +131,17 @@ class IntegratedDirectDiagnosticAccessTest {
             assertFalse(command,copy.contains(command));assertFalse(command,copyAction.contains(command))
         }
         assertTrue(source("player/IntegratedDirectPlaybackReport.kt").contains("internal fun formatIntegratedDirectPlayback("))
-        // Exercise the production formatter's locale argument and immutable evidence, beyond source-expression matching.
         val transport=UsbIsoTransportResult(7,2)
         val result=UsbSilentTransportExperimentResult(7,2,UsbSilentTransportResolution(),status=UsbSilentStatus.FAILED,transport=transport)
         val state=IntegratedDirectPlaybackState(enabled=true,phase=IntegratedDirectPhase.ERROR,generation=7,
             libraryId=88,completedFrames=44100,totalFrames=88200,sampleRateHz=44100,error="DIRECT_TRANSPORT_FAILED",engine=result)
         val before=state.copy()
-        for((locale,title) in listOf(Locale.ENGLISH to "First fatal feedback decision",Locale("es") to "Primera decisión fatal de feedback")) {
-            val report=formatIntegratedDirectPlayback(state,locale)
-            assertTrue(report.contains(title));assertTrue(report.contains("DIRECT_TRANSPORT_FAILED"))
-            assertTrue(report.contains("DAC-internal bit-perfect output: NOT INDEPENDENTLY VERIFIED"))
-            assertEquals(before,state);assertSame(result,state.engine);assertSame(transport,state.engine?.transport)
-        }
+        val report = formatIntegratedDirectPlayback(state)
+        assertTrue(report.contains("First fatal feedback decision"))
+        assertTrue(report.contains("DIRECT_TRANSPORT_FAILED"))
+        assertTrue(report.contains("DAC-internal bit-perfect output: NOT INDEPENDENTLY VERIFIED"))
+        assertEquals(before, state)
+        assertSame(result, state.engine)
+        assertSame(transport, state.engine?.transport)
     }
 }

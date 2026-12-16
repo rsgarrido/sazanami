@@ -157,8 +157,8 @@ fun groupReconciliationAlbums(
         val representative = all.minWith(reconciliationTrackComparator(ReconciliationSortOption.TRACK_TITLE))
         ReconciliationAlbumPresentation(
             key = key,
-            title = representative.source.album.ifBlank { "Unknown album" },
-            artist = representative.source.artist.ifBlank { "Unknown artist" },
+            title = representative.source.album,
+            artist = representative.source.artist,
             tracks = visible.sortedWith(reconciliationTrackComparator(sort)),
             importedCount = all.size,
             linkedCount = all.count { it.status == ReconciliationTrackStatus.LINKED },
@@ -180,7 +180,7 @@ fun groupReconciliationArtists(
         val representative = all.minWith(reconciliationTrackComparator(ReconciliationSortOption.TRACK_TITLE))
         ReconciliationArtistPresentation(
             key = key,
-            artist = representative.source.artist.ifBlank { "Unknown artist" },
+            artist = representative.source.artist,
             albums = groupReconciliationAlbums(all, visible, sort),
             tracks = visible.sortedWith(reconciliationTrackComparator(sort)),
             importedCount = all.size,

@@ -824,7 +824,7 @@ internal fun MusicRoute(
                     setEqualizerComparisonBypassed
             ),
             onReadEditableSongTags = musicViewModel::readEditableSongTags,
-            onGetUnsupportedTagEditingMessage = musicViewModel::getUnsupportedTagEditingMessage,
+            onGetTagEditingIssue = musicViewModel::getTagEditingIssue,
             onWriteTagsAndArtwork = musicViewModel::writeTagsAndArtwork,
             batchMetadataOperationState = batchMetadataOperationState,
             onBeginBatchMetadata = musicViewModel::beginBatchMetadata,

@@ -42,6 +42,7 @@ internal fun EqualizerPresetSelectorDialog(
     onRename: (UserEqualizerPreset) -> Unit,
     onDelete: (UserEqualizerPreset) -> Unit
 ) {
+    val locale = equalizerUiLocale()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.eq_choose_preset_title)) },
@@ -62,7 +63,7 @@ internal fun EqualizerPresetSelectorDialog(
                                 preset.bandGainsDb.joinToString(
                                     separator = "  "
                                 ) { gain ->
-                                    formatEqualizerDb(gain)
+                                    formatEqualizerDb(gain, locale = locale)
                                 }
                             )
                         },

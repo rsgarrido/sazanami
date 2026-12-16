@@ -459,6 +459,7 @@ internal fun EqualizerImportPreviewScreen(
 private fun ImportSummary(
     preview: EqualizerImportPreviewState
 ) {
+    val locale = equalizerUiLocale()
     val result = preview.parseResult
     val resources = LocalResources.current
     val formatLabel = formatName(result.detectedFormat)
@@ -480,7 +481,7 @@ private fun ImportSummary(
                 }
             )
             Text(
-                stringResource(R.string.eq_import_preamp, formatEqualizerDb(result.preampDb ?: 0.0))
+                stringResource(R.string.eq_import_preamp, formatEqualizerDb(result.preampDb ?: 0.0, locale = locale))
             )
             Text(
                 stringResource(R.string.eq_import_filter_selection, result.declarations.size, preview.selectedFilters.size),
@@ -507,6 +508,7 @@ private fun ImportSummary(
 
 @Composable
 private fun ImportAnalysisSummary(state: EqualizerScreenState) {
+    val locale = equalizerUiLocale()
     val analysis = state.importAnalysis
     Card(
         modifier = Modifier
@@ -519,17 +521,17 @@ private fun ImportAnalysisSummary(state: EqualizerScreenState) {
                 style = MaterialTheme.typography.titleSmall
             )
             Text(
-                stringResource(R.string.eq_predicted_maximum, formatEqualizerDb(analysis.predictedMaximumDb))
+                stringResource(R.string.eq_predicted_maximum, formatEqualizerDb(analysis.predictedMaximumDb, locale = locale))
             )
             Text(
                 stringResource(R.string.eq_automatic_attenuation, formatEqualizerDb(
                         analysis.automaticHeadroom.attenuationDb,
-                        includePlus = false
+                        includePlus = false, locale = locale
                     ))
             )
             Text(
                 stringResource(R.string.eq_effective_preamp, formatEqualizerDb(
-                        analysis.automaticHeadroom.effectivePreampDb
+                        analysis.automaticHeadroom.effectivePreampDb, locale = locale
                     ))
             )
             Text(stringResource(R.string.eq_sample_rate, analysis.sampleRateHz))
@@ -717,25 +719,23 @@ private fun SafetyCheckbox(
 
 @Composable
 private fun ParametricFilter.summary(): String {
+    val locale = equalizerUiLocale()
     val enabledLabel = stringResource(if (enabled) R.string.eq_on else R.string.eq_off)
     val typeLabel = stringResource(type.labelRes)
     val parameters = buildList {
         add(enabledLabel)
         add(typeLabel)
-        add(formatFrequency(frequencyHz))
-        gainDbOrNull?.let { add(formatEqualizerDb(it)) }
+        add(String.format(locale, "%.1f Hz", frequencyHz))
+        gainDbOrNull?.let { add(formatEqualizerDb(it, locale = locale)) }
         qOrNull?.let {
-            add(String.format(Locale.ROOT, "Q %.2f", it))
+            add(String.format(locale, "Q %.2f", it))
         }
         slopeOrNull?.let {
-            add(String.format(Locale.ROOT, "S %.2f", it))
+            add(String.format(locale, "S %.2f", it))
         }
     }
     return parameters.joinToString(" · ")
 }
-
-private fun formatFrequency(value: Double): String =
-    String.format(Locale.ROOT, "%.1f Hz", value)
 
 @Composable
 private fun formatName(format: EqualizerProfileFormat): String =
