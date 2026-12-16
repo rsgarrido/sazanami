@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="default_player_presets_title">Predefinições do player</string>
+    <string name="default_player_presets_manage">Gerenciar predefinições do player</string>
+    <string name="default_player_presets_active">Predefinição ativa: %1$s</string>
+    <string name="default_player_presets_loading">Carregando predefinições…</string>
+    <string name="default_player_presets_read_only">As predefinições salvas são somente para leitura porque esta versão não pode atualizá-las com segurança.</string>
+    <string name="default_player_presets_read_failed">Não foi possível carregar as predefinições do player.</string>
+</resources>

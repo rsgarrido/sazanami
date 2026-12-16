@@ -14,10 +14,13 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.TagEditorRepository
 import io.github.rsgarrido.sazanami.data.parseMetadataYear
+import io.github.rsgarrido.sazanami.localization.appLanguageContext
 import io.github.rsgarrido.sazanami.player.audioquality.AudioQualityInfo
 import io.github.rsgarrido.sazanami.player.audioquality.AudioQualityRepository
 import io.github.rsgarrido.sazanami.player.audioquality.normalizeAudioFormat
+import java.text.NumberFormat
 import java.util.LinkedHashMap
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -138,10 +141,13 @@ internal class AlbumPresentationMetadataRepository(context: Context) {
             }
         }.awaitAll()
 
+        val presentationContext = appContext.appLanguageContext()
         summarizeAlbumAudioQuality(
             qualityInfo = qualityInfo,
-            mixedFormatsLabel = appContext.getString(R.string.library_album_mixed_formats),
-            mixedQualityLabel = appContext.getString(R.string.library_album_mixed_quality)
+            mixedFormatsLabel = presentationContext.getString(R.string.library_album_mixed_formats),
+            mixedQualityLabel = presentationContext.getString(R.string.library_album_mixed_quality),
+            locale = presentationContext.resources.configuration.locales[0] ?: Locale.ROOT,
+            formatBitDepth = { presentationContext.getString(R.string.player_track_info_bits, it) }
         )
     }
 
@@ -216,7 +222,9 @@ internal fun albumPresentationMetadataKey(album: LibraryAlbumGroup): String = bu
 internal fun summarizeAlbumAudioQuality(
     qualityInfo: List<AudioQualityInfo>,
     mixedFormatsLabel: String,
-    mixedQualityLabel: String
+    mixedQualityLabel: String,
+    locale: Locale,
+    formatBitDepth: (Int) -> String
 ): AlbumAudioQualitySummary? {
     val formats = qualityInfo
         .mapNotNull { info -> normalizeAudioFormat(info.format) }
@@ -241,10 +249,14 @@ internal fun summarizeAlbumAudioQuality(
         bitDepths.isEmpty() && sampleRates.isEmpty() -> null
         else -> buildList {
             bitDepths.singleOrNull()?.let { bitDepth ->
-                add("$bitDepth-bit")
+                add(formatBitDepth(bitDepth))
             }
             sampleRates.singleOrNull()?.let { sampleRate ->
-                add(formatSampleRate(sampleRate))
+                val kilohertz = NumberFormat.getNumberInstance(locale).apply {
+                    maximumFractionDigits = 1
+                    isGroupingUsed = false
+                }.format(sampleRate / 1_000.0)
+                add("$kilohertz kHz")
             }
         }.joinToString(separator = " • ").ifBlank { null }
     }
@@ -256,17 +268,6 @@ internal fun summarizeAlbumAudioQuality(
     )
 }
 
-private fun formatSampleRate(sampleRateHz: Int): String {
-    val kilohertz = sampleRateHz / 1_000.0
-    val displayValue = if (sampleRateHz % 1_000 == 0) {
-        (sampleRateHz / 1_000).toString()
-    } else {
-        String.format(java.util.Locale.ROOT, "%.1f", kilohertz)
-            .trimEnd('0')
-            .trimEnd('.')
-    }
-    return "$displayValue kHz"
-}
 
 private fun songMetadataCacheKey(song: Song): String = buildString {
     append(song.id)

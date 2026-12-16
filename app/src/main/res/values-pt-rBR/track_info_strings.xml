@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_track_information">Informações da faixa</string>
+    <string name="player_open_track_information">Abrir informações da faixa</string>
+    <string name="player_track_info_track">Faixa</string>
+    <string name="player_track_info_file">Arquivo</string>
+    <string name="player_track_info_audio">Áudio (arquivo de origem)</string>
+    <string name="player_track_info_filename">Nome do arquivo</string>
+    <string name="player_track_info_file_size">Tamanho do arquivo</string>
+    <string name="player_track_info_location">Local</string>
+    <string name="player_track_info_format">Formato / contêiner</string>
+    <string name="player_track_info_codec">Codec</string>
+    <string name="player_track_info_sample_rate">Taxa de amostragem</string>
+    <string name="player_track_info_bit_depth">Profundidade de bits</string>
+    <string name="player_track_info_bitrate">Taxa de bits</string>
+    <string name="player_track_info_channels">Canais</string>
+    <string name="player_track_info_bits">%1$d bits</string>
+    <string name="player_track_info_kbps">%1$d kbps</string>
+    <string name="player_track_info_mono">Mono / %1$d canal</string>
+    <string name="player_track_info_stereo">Estéreo / %1$d canais</string>
+    <string name="player_track_info_channel_count">%1$d canais</string>
+</resources>

@@ -85,6 +85,7 @@ fun ArtistListScreen(
             items = artists,
             key = { artist -> artist.key }
         ) { artist ->
+            val name = artist.localizedName(resources)
             val firstSong = artist.songs.firstOrNull()
             val songCountText = pluralStringResource(
                 AppR.plurals.song_count,
@@ -113,14 +114,14 @@ fun ArtistListScreen(
                             fallbackModel = firstSong?.albumArtUri,
                             unresolvedFallbackArtwork = firstSong.hasUnresolvedLibraryArtwork(),
                             neutralWhileLoading = true,
-                            contentDescription = stringResource(AppR.string.library_artist_artwork_for, artist.name),
+                            contentDescription = stringResource(AppR.string.library_artist_artwork_for, name),
                             modifier = artworkModifier,
                             variant = VisualAssetVariant.THUMBNAIL
                         )
                     }
                 },
                 headlineContent = {
-                    Text(text = artist.name)
+                    Text(text = name)
                 },
                 supportingContent = {
                     Text(text = songCountText)
@@ -133,7 +134,7 @@ fun ArtistListScreen(
                         )
                     )
                     .libraryItemActions(
-                        clickLabel = stringResource(AppR.string.library_artist_open, artist.name),
+                        clickLabel = stringResource(AppR.string.library_artist_open, name),
                         onClick = {
                             onArtistClick(artist.name)
                         },

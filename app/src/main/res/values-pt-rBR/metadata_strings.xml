@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="metadata_title">Título</string>
+    <string name="metadata_artist">Artista</string>
+    <string name="metadata_album">Álbum</string>
+    <string name="metadata_track_number">Número da faixa</string>
+    <string name="metadata_date_year">Data / ano</string>
+    <string name="metadata_album_artist">Artista do álbum</string>
+    <string name="metadata_disc_number">Número do disco</string>
+    <string name="metadata_genre">Gênero</string>
+</resources>

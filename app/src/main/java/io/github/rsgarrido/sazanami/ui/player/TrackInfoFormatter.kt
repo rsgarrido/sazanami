@@ -91,7 +91,7 @@ internal fun trackInfoSections(
         text(R.string.player_track_info_format, normalizeAudioFormat(audio?.format) ?: normalizeAudioFormat(extension))
         text(R.string.player_track_info_codec, formatTrackInfoCodec(audio?.codecMimeType))
         audio?.sampleRateHz?.takeIf { it > 0 }?.let {
-            text(R.string.player_track_info_sample_rate, "${formatSampleRate(it)} kHz")
+            text(R.string.player_track_info_sample_rate, "${formatSampleRate(it, locale)} kHz")
         }
         number(R.string.player_track_info_bit_depth, audio?.bitDepth, R.string.player_track_info_bits)
         number(R.string.player_track_info_bitrate, audio?.bitrateKbps, R.string.player_track_info_kbps)

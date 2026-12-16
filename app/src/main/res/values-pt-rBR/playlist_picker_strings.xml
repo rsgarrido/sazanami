@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playlist_picker_search">Buscar playlists</string>
+    <string name="playlist_picker_sort">Ordenar playlists: %1$s</string>
+    <string name="playlist_picker_sort_recent">Alteradas recentemente</string>
+    <string name="playlist_picker_sort_ascending">Nome A–Z</string>
+    <string name="playlist_picker_sort_descending">Nome Z–A</string>
+    <string name="playlist_picker_root">Raiz das playlists</string>
+    <string name="playlist_picker_no_results">Nenhuma playlist encontrada.</string>
+    <string name="playlist_picker_folder_empty">Nenhuma playlist manual nesta pasta.</string>
+    <string name="playlist_picker_create_failed">Não foi possível criar a playlist.</string>
+    <string name="playlist_picker_folder_create_failed">Não foi possível criar a playlist na pasta selecionada.</string>
+    <string name="playlist_picker_added_song">“%1$s” foi adicionada a “%2$s”.</string>
+    <string name="playlist_picker_confirm_empty">Adicionar a playlists</string>
+    <string name="playlist_picker_create_separately">Ao criar, as músicas serão adicionadas apenas à nova playlist e esta janela será fechada.</string>
+    <string name="playlist_addition_in_progress">Adicionando músicas…</string>
+    <string name="playlist_addition_failed">Não foi possível adicionar as músicas. Tente de novo.</string>
+    <string name="playlist_addition_review_destinations">Algumas das playlists selecionadas não podem mais receber músicas.</string>
+    <string name="playlist_addition_multiple_destinations">Músicas adicionadas a %d playlists.</string>
+    <plurals name="playlist_picker_selected_destinations">
+        <item quantity="one">Playlists selecionadas: %d</item>
+        <item quantity="other">%d playlists selecionadas</item>
+    </plurals>
+    <plurals name="playlist_picker_confirm_destinations">
+        <item quantity="one">Adicionar à playlist</item>
+        <item quantity="other">Adicionar a %d playlists</item>
+    </plurals>
+    <plurals name="playlist_addition_unavailable">
+        <item quantity="one">%d playlist selecionada não está mais disponível. Escolha uma playlist disponível.</item>
+        <item quantity="other">%d playlists selecionadas não estão mais disponíveis. Escolha outras playlists.</item>
+    </plurals>
+    <plurals name="playlist_addition_already_present">
+        <item quantity="one">Todas as músicas selecionadas já estão nesta playlist.</item>
+        <item quantity="other">Todas as músicas selecionadas já estão nestas playlists.</item>
+    </plurals>
+    <plurals name="playlist_addition_same_songs">
+        <item quantity="one">%1$d música adicionada a %2$d playlists.</item>
+        <item quantity="other">%1$d músicas adicionadas a %2$d playlists.</item>
+    </plurals>
+    <plurals name="playlist_picker_folder_destinations">
+        <item quantity="one">Playlists manuais: %d</item>
+        <item quantity="other">%d playlists manuais</item>
+    </plurals>
+    <plurals name="playlist_picker_selected_songs">
+        <item quantity="one">%d música selecionada</item>
+        <item quantity="other">%d músicas selecionadas</item>
+    </plurals>
+    <plurals name="playlist_picker_added_songs">
+        <item quantity="one">%1$d música adicionada a “%2$s”.</item>
+        <item quantity="other">%1$d músicas adicionadas a “%2$s”.</item>
+    </plurals>
+</resources>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_more_actions">Mais ações</string>
+    <string name="player_more_short">MAIS</string>
+    <string name="player_more_song_subtitle">%1$s · %2$s</string>
+    <string name="player_go_to_album">Ir para o álbum</string>
+    <string name="player_lyrics">Letras</string>
+    <string name="player_open_lyrics">Abrir letras</string>
+    <string name="player_shuffle_on">Aleatório ativado</string>
+    <string name="player_shuffle_off">Aleatório desativado</string>
+    <string name="player_previous_song">Faixa anterior</string>
+    <string name="player_next_song">Próxima faixa</string>
+    <string name="player_repeat_off">Repetição desativada</string>
+    <string name="player_repeat_all">Repetir tudo</string>
+    <string name="player_repeat_one">Repetir uma faixa</string>
+    <string name="player_pause">Pausar</string>
+    <string name="player_play">Reproduzir</string>
+    <string name="player_sleep_timer_active">Temporizador ativo</string>
+    <string name="player_open_queues">Abrir filas</string>
+    <string name="player_collapse">Recolher player</string>
+    <string name="player_album_art_for">Capa do álbum de %1$s</string>
+    <string name="player_open_for">Abrir o player de %1$s</string>
+    <string name="player_unknown_title">Título desconhecido</string>
+    <string name="player_unknown_artist">Artista desconhecido</string>
+    <string name="player_unknown_album">Álbum desconhecido</string>
+    <string name="player_current_album_artwork">Capa do álbum atual</string>
+    <string name="player_previous_hold">Faixa anterior. Mantenha pressionado para retroceder</string>
+    <string name="player_next_hold">Próxima faixa. Mantenha pressionado para avançar</string>
+    <string name="player_seek_backward_hold">Retroceder enquanto estiver pressionado</string>
+    <string name="player_seek_forward_hold">Avançar enquanto estiver pressionado</string>
+    <string name="player_disable_shuffle">Desativar modo aleatório</string>
+    <string name="player_enable_shuffle">Ativar modo aleatório</string>
+    <string name="player_enable_repeat_all">Repetir todas as faixas</string>
+    <string name="player_enable_repeat_one">Repetir uma faixa</string>
+    <string name="player_disable_repeat">Desativar repetição</string>
+    <string name="player_remove_favorite">Remover dos favoritos</string>
+    <string name="player_add_favorite">Adicionar aos favoritos</string>
+    <string name="player_added_to_favorites">Adicionada aos favoritos</string>
+    <string name="player_removed_from_favorites">Removida dos favoritos</string>
+    <string name="player_no_track_loaded">Nenhuma faixa carregada</string>
+    <string name="player_open_current_album">Abrir álbum atual</string>
+    <string name="player_track_position">POSIÇÃO NA FAIXA</string>
+    <string name="player_view_artwork">Ver capa</string>
+    <string name="player_artwork_viewer">Visualizador de capa</string>
+    <string name="player_artwork_unavailable">Capa indisponível</string>
+    <string name="player_artwork_loading">Carregando capa</string>
+</resources>

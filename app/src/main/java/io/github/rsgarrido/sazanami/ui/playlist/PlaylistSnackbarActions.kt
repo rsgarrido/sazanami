@@ -49,7 +49,7 @@ fun rememberPlaylistSnackbarActions(
 
             coroutineScope.launch {
                 snackbarHostState.showSnackbar(
-                    message = "\"${playlistSong.title}\" removed from playlist",
+                    message = resources.getString(R.string.playlist_song_removed, playlistSong.title),
                     duration = SnackbarDuration.Short,
                     withDismissAction = true
                 )

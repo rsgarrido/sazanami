@@ -34,7 +34,7 @@ class TrackInfoFormatterTest {
     }
 
     @Test fun audioSourceValuesKeepContainerCodecAndUnitsSeparate() {
-        val rows = trackInfoSections(song, AudioQualityInfo("OGG", 16, 44_100, 830, "audio/vorbis", 2))
+        val rows = trackInfoSections(song, AudioQualityInfo("OGG", 16, 44_100, 830, "audio/vorbis", 2), Locale.US)
             .last().rows.associate { it.label to it.value }
         assertEquals(TrackInfoValue.Text("OGG"), rows[R.string.player_track_info_format])
         assertEquals(TrackInfoValue.Text("Vorbis"), rows[R.string.player_track_info_codec])
@@ -45,6 +45,14 @@ class TrackInfoFormatterTest {
             rows[R.string.player_track_info_bitrate])
         assertEquals(TrackInfoValue.Localized(R.string.player_track_info_stereo, listOf(2)),
             rows[R.string.player_track_info_channels])
+    }
+
+    @Test fun portugueseTrackInfoUsesTheRequestedDecimalSeparator() {
+        val locale = Locale.forLanguageTag("pt-BR")
+        val rows = trackInfoSections(song, AudioQualityInfo("FLAC", 24, 44_100, null), locale)
+            .flatMap { it.rows }.associate { it.label to it.value }
+        assertEquals(TrackInfoValue.Text("44,1 kHz"), rows[R.string.player_track_info_sample_rate])
+        assertEquals(TrackInfoValue.Text("1,5 KiB"), rows[R.string.player_track_info_file_size])
     }
 
     @Test fun unknownSourceValuesDoNotBecomeZeroRowsOrGuessedBitDepth() {

@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="rated_filter_stars">
+        <item quantity="one">%1$d estrela</item>
+        <item quantity="other">%1$d estrelas</item>
+    </plurals>
+    <plurals name="library_search_see_all_songs">
+        <item quantity="one">Ver %1$d música</item>
+        <item quantity="other">Ver todas as %1$d músicas</item>
+    </plurals>
+    <plurals name="library_search_see_all_albums">
+        <item quantity="one">Ver %1$d álbum</item>
+        <item quantity="other">Ver todos os %1$d álbuns</item>
+    </plurals>
+    <plurals name="library_search_see_all_artists">
+        <item quantity="one">Ver %1$d artista</item>
+        <item quantity="other">Ver todos os %1$d artistas</item>
+    </plurals>
+    <plurals name="library_search_see_all_playlists">
+        <item quantity="one">Ver %1$d playlist</item>
+        <item quantity="other">Ver todas as %1$d playlists</item>
+    </plurals>
+    <plurals name="library_search_artist_subtitle">
+        <item quantity="one">Artista · %1$d música</item>
+        <item quantity="other">Artista · %1$d músicas</item>
+    </plurals>
+    <plurals name="library_search_playlist_subtitle">
+        <item quantity="one">Playlist · %1$d música</item>
+        <item quantity="other">Playlist · %1$d músicas</item>
+    </plurals>
+    <plurals name="core_song_count">
+        <item quantity="one">%1$d música</item>
+        <item quantity="other">%1$d músicas</item>
+    </plurals>
+    <plurals name="settings_library_song_count">
+        <item quantity="one">%1$d música na sua biblioteca</item>
+        <item quantity="other">%1$d músicas na sua biblioteca</item>
+    </plurals>
+    <plurals name="settings_crossfade_seconds">
+        <item quantity="one">%1$d segundo</item>
+        <item quantity="other">%1$d segundos</item>
+    </plurals>
+    <plurals name="settings_all_folder_sources">
+        <item quantity="one">Todas as pastas e subpastas · %1$d origem</item>
+        <item quantity="other">Todas as pastas e subpastas · %1$d origens</item>
+    </plurals>
+    <plurals name="settings_all_except_folder_sources">
+        <item quantity="one">Pastas excluídas: %1$d · %2$d origem</item>
+        <item quantity="other">Pastas excluídas: %1$d · %2$d origens</item>
+    </plurals>
+    <plurals name="settings_no_folder_sources_selected">
+        <item quantity="one">Nenhuma pasta selecionada · %1$d origem</item>
+        <item quantity="other">Nenhuma pasta selecionada · %1$d origens</item>
+    </plurals>
+    <plurals name="settings_folder_roots_selected">
+        <item quantity="one">%1$d pasta principal selecionada</item>
+        <item quantity="other">%1$d pastas principais selecionadas</item>
+    </plurals>
+    <plurals name="settings_scan_added">
+        <item quantity="one">Adições: %1$d</item>
+        <item quantity="other">Adições: %1$d</item>
+    </plurals>
+    <plurals name="settings_scan_updated">
+        <item quantity="one">Atualizações: %1$d</item>
+        <item quantity="other">Atualizações: %1$d</item>
+    </plurals>
+    <plurals name="settings_scan_moved">
+        <item quantity="one">Mudanças de pasta: %1$d</item>
+        <item quantity="other">Mudanças de pasta: %1$d</item>
+    </plurals>
+    <plurals name="settings_scan_removed">
+        <item quantity="one">Remoções: %1$d</item>
+        <item quantity="other">Remoções: %1$d</item>
+    </plurals>
+    <plurals name="onboarding_music_selected_songs">
+        <item quantity="one">Músicas selecionadas: %1$,d</item>
+        <item quantity="other">%1$,d músicas selecionadas</item>
+    </plurals>
+    <plurals name="onboarding_folder_song_count">
+        <item quantity="one">Músicas: %1$,d</item>
+        <item quantity="other">%1$,d músicas</item>
+    </plurals>
+    <plurals name="folder_selection_exclusions">
+        <item quantity="one">Todas as pastas e subpastas estão incluídas. Exclusões: %1$d.</item>
+        <item quantity="other">Todas as pastas e subpastas estão incluídas. Exclusões: %1$d.</item>
+    </plurals>
+    <plurals name="folder_selection_roots_included">
+        <item quantity="one">%1$d pasta principal incluída.</item>
+        <item quantity="other">%1$d pastas principais incluídas.</item>
+    </plurals>
+    <plurals name="folder_selection_songs_in_tree">
+        <item quantity="one">%1$d música nesta pasta e nas subpastas</item>
+        <item quantity="other">%1$d músicas nesta pasta e nas subpastas</item>
+    </plurals>
+    <plurals name="song_count">
+        <item quantity="one">Músicas: %1$d</item>
+        <item quantity="other">%1$d músicas</item>
+    </plurals>
+    <plurals name="filtered_song_count">
+        <item quantity="one">%1$d de %2$d música</item>
+        <item quantity="other">%1$d de %2$d músicas</item>
+    </plurals>
+    <plurals name="available_song_count">
+        <item quantity="one">%1$d música disponível</item>
+        <item quantity="other">%1$d músicas disponíveis</item>
+    </plurals>
+    <plurals name="song_label">
+        <item quantity="one">música</item>
+        <item quantity="other">músicas</item>
+    </plurals>
+    <plurals name="album_label">
+        <item quantity="one">álbum</item>
+        <item quantity="other">álbuns</item>
+    </plurals>
+    <plurals name="artist_label">
+        <item quantity="one">artista</item>
+        <item quantity="other">artistas</item>
+    </plurals>
+    <plurals name="playlist_label">
+        <item quantity="one">playlist</item>
+        <item quantity="other">playlists</item>
+    </plurals>
+    <plurals name="sleep_timer_minutes_option">
+        <item quantity="one">%d minuto</item>
+        <item quantity="other">%d minutos</item>
+    </plurals>
+    <plurals name="playlist_folder_delete_explanation">
+        <item quantity="one">A pasta “%1$s” será removida. Playlists a mover para a raiz: %2$d. Nenhuma playlist será excluída.</item>
+        <item quantity="other">A pasta “%1$s” será removida. As %2$d playlists vão para a raiz. Nenhuma playlist será excluída.</item>
+    </plurals>
+    <plurals name="playlist_song_count_all_added">
+        <item quantity="one">%d música · Já adicionada</item>
+        <item quantity="other">%d músicas · Já adicionadas</item>
+    </plurals>
+    <plurals name="playlist_song_count_part_added">
+        <item quantity="one">%1$d música · Já adicionadas da seleção: %2$d</item>
+        <item quantity="other">%1$d músicas · Já adicionadas da seleção: %2$d</item>
+    </plurals>
+    <plurals name="playlist_folder_count">
+        <item quantity="one">Playlists: %d</item>
+        <item quantity="other">%d playlists</item>
+    </plurals>
+    <plurals name="playlist_root_counts_one_playlist">
+        <item quantity="one">%1$d playlist · %2$d pasta</item>
+        <item quantity="other">%1$d playlist · %2$d pastas</item>
+    </plurals>
+    <plurals name="playlist_root_counts_many_playlists">
+        <item quantity="one">Playlists: %1$d · %2$d pasta</item>
+        <item quantity="other">Playlists: %1$d · %2$d pastas</item>
+    </plurals>
+    <plurals name="playlist_import_success">
+        <item quantity="one">%1$d música importada para %2$s</item>
+        <item quantity="other">%1$d músicas importadas para %2$s</item>
+    </plurals>
+    <plurals name="playlist_import_one_song_with_unmatched">
+        <item quantity="one">%1$d música importada para %2$s. Entrada sem correspondência: %3$d.</item>
+        <item quantity="other">%1$d música importada para %2$s. Entradas sem correspondência: %3$d.</item>
+    </plurals>
+    <plurals name="playlist_import_many_songs_with_unmatched">
+        <item quantity="one">%1$d músicas importadas para %2$s. Entrada sem correspondência: %3$d.</item>
+        <item quantity="other">%1$d músicas importadas para %2$s. Entradas sem correspondência: %3$d.</item>
+    </plurals>
+    <plurals name="playlist_export_success">
+        <item quantity="one">%d música exportada</item>
+        <item quantity="other">%d músicas exportadas</item>
+    </plurals>
+    <plurals name="playlist_export_one_song_with_skipped">
+        <item quantity="one">%1$d música exportada. Foi ignorada %2$d música indisponível.</item>
+        <item quantity="other">%1$d música exportada. Foram ignoradas %2$d músicas indisponíveis.</item>
+    </plurals>
+    <plurals name="playlist_export_many_songs_with_skipped">
+        <item quantity="one">%1$d músicas exportadas. Foi ignorada %2$d música indisponível.</item>
+        <item quantity="other">%1$d músicas exportadas. Foram ignoradas %2$d músicas indisponíveis.</item>
+    </plurals>
+    <plurals name="playlist_export_none_with_skipped">
+        <item quantity="one">Não foi possível exportar nenhuma música. Foi ignorada %d música indisponível.</item>
+        <item quantity="other">Não foi possível exportar nenhuma música. Foram ignoradas %d músicas indisponíveis.</item>
+    </plurals>
+    <plurals name="library_folder_child_count">
+        <item quantity="one">%d pasta</item>
+        <item quantity="other">%d pastas</item>
+    </plurals>
+    <plurals name="library_queue_track_count">
+        <item quantity="one">%d faixa</item>
+        <item quantity="other">%d faixas</item>
+    </plurals>
+    <plurals name="library_queue_track_count_with_title">
+        <item quantity="one">%1$d faixa · %2$s</item>
+        <item quantity="other">%1$d faixas · %2$s</item>
+    </plurals>
+    <plurals name="library_selection_songs_title">
+        <item quantity="one">%d música selecionada</item>
+        <item quantity="other">%d músicas selecionadas</item>
+    </plurals>
+    <plurals name="library_selection_songs_artwork">
+        <item quantity="one">%d música selecionada</item>
+        <item quantity="other">%d músicas selecionadas</item>
+    </plurals>
+    <plurals name="library_selection_albums_title">
+        <item quantity="one">%d álbum selecionado</item>
+        <item quantity="other">%d álbuns selecionados</item>
+    </plurals>
+    <plurals name="library_selection_albums_artwork">
+        <item quantity="one">%d álbum selecionado</item>
+        <item quantity="other">%d álbuns selecionados</item>
+    </plurals>
+    <plurals name="library_selection_count">
+        <item quantity="one">Seleção: %d</item>
+        <item quantity="other">Seleção: %d</item>
+    </plurals>
+    <plurals name="library_organize_active_filters">
+        <item quantity="one">Organizar biblioteca, %d filtro ativo</item>
+        <item quantity="other">Organizar biblioteca, %d filtros ativos</item>
+    </plurals>
+    <plurals name="library_album_artist_song_count">
+        <item quantity="one">%1$s · %2$d música</item>
+        <item quantity="other">%1$s · %2$d músicas</item>
+    </plurals>
+</resources>

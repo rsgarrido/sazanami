@@ -219,7 +219,7 @@ fun AlbumDetailScreen(
             modifier = Modifier.fillMaxSize().readableContentWidth()
         ) {
             LibraryDetailTopBar(
-                title = album.title,
+                title = album.localizedTitle(resources),
                 showTitle = showCompactTitle,
                 containerColor = if (showCompactTitle) {
                     baseBackground.copy(alpha = 0.97f)
@@ -357,6 +357,7 @@ private fun AlbumDetailHero(
     onAddToPlaylistClick: () -> Unit
 ) {
     val artworkModel = album.songs.firstOrNull()?.albumArtUri
+    val title = album.localizedTitle(LocalResources.current)
     val artworkRequest = rememberLibraryArtworkRequest(
         ownerType = LibraryArtworkOwnerType.ALBUM,
         ownerKey = album.key,
@@ -387,7 +388,7 @@ private fun AlbumDetailHero(
                 )
                 AsyncImage(
                     model = artworkRequest,
-                    contentDescription = stringResource(R.string.library_album_art_for, album.title),
+                    contentDescription = stringResource(R.string.library_album_art_for, title),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
@@ -401,7 +402,7 @@ private fun AlbumDetailHero(
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
-                text = album.title,
+                text = title,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,

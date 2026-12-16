@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="modern_option_artwork_transition_slide_description">A capa atual desliza junto com a próxima.</string>
+    <string name="modern_option_artwork_transition_depth_scale_description">As capas vão sumindo à medida que se afastam e aumentam de tamanho quando voltam ao primeiro plano.</string>
+    <string name="modern_option_artwork_transition_cover_flow_description">As capas giram em perspectiva ao sair do centro.</string>
+    <string name="modern_option_artwork_transition_stack_reveal_description">A capa atual sai para revelar a próxima por baixo.</string>
+    <string name="modern_option_artwork_transition_style_slide">Deslizar</string>
+    <string name="modern_option_artwork_transition_style_depth_scale">Profundidade e escala</string>
+    <string name="modern_option_artwork_transition_style_cover_flow">Cover Flow</string>
+    <string name="modern_option_artwork_transition_style_stack_reveal">Revelar próxima capa</string>
+    <string name="modern_option_layout_density_balanced">Equilibrado</string>
+    <string name="modern_option_landscape_wide_waveform">Forma de onda ampla</string>
+    <string name="modern_remaining_time_description">Tempo restante: %1$s</string>
+</resources>

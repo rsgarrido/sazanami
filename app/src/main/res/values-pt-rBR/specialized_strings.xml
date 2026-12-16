@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="rating_rate_stars">
+        <item quantity="one">Avaliar com %d estrela</item>
+        <item quantity="other">Avaliar com %d estrelas</item>
+    </plurals>
+    <string name="settings_offload_disabled_label">Desativado</string>
+    <string name="settings_offload_automatic_label">Automático</string>
+    <string name="queue_state_playing">EM REPRODUÇÃO</string>
+    <string name="queue_state_viewing">EM EXIBIÇÃO</string>
+    <string name="queue_message_load_failed">Não foi possível carregar as filas salvas.</string>
+    <string name="queue_message_live_unavailable">As atualizações da fila em tempo real estão temporariamente indisponíveis.</string>
+    <string name="queue_message_switch_failed">Não foi possível mudar de fila. A reprodução atual foi mantida.</string>
+    <string name="queue_message_start_playback">Comece a reprodução antes de criar uma fila a partir da sessão atual.</string>
+    <string name="queue_message_name_blank">Dê um nome à fila.</string>
+    <string name="queue_message_rename_failed">Não foi possível renomear a fila.</string>
+    <string name="queue_message_delete_failed">Não foi possível excluir a fila.</string>
+    <string name="queue_message_only_remaining">A última fila não pode ser excluída.</string>
+    <string name="queue_message_active_cannot_delete">A fila ativa não pode ser excluída.</string>
+    <string name="queue_message_create_play_failed">Não foi possível criar e reproduzir a nova fila.</string>
+    <string name="queue_message_create_failed">Não foi possível criar a nova fila.</string>
+    <string name="queue_message_add_failed">Não foi possível adicionar as faixas à fila.</string>
+    <string name="queue_message_remove_failed">Não foi possível remover este item da fila.</string>
+    <string name="queue_message_play_failed">Não foi possível reproduzir este item da fila.</string>
+    <string name="queue_message_restore_failed">Não foi possível restaurar este item da fila.</string>
+    <string name="queue_message_reorder_failed">Não foi possível alterar a ordem da fila.</string>
+    <string name="queue_message_partial_load">Não foi possível carregar algumas filas.</string>
+    <string name="library_artwork_refresh_failed">Não foi possível atualizar as capas.</string>
+    <string name="library_audio_access_lost">O acesso ao áudio não está mais disponível.</string>
+    <string name="library_query_failed">Não foi possível carregar a biblioteca.</string>
+    <string name="queue_generated_name">Fila %1$d</string>
+    <string name="widget_unknown_title">Título desconhecido</string>
+    <string name="widget_unknown_artist">Artista desconhecido</string>
+    <string name="widget_now_playing">TOCANDO AGORA</string>
+    <string name="auto_browse_playlists">Playlists</string>
+    <string name="auto_browse_albums">Álbuns</string>
+    <string name="auto_browse_artists">Artistas</string>
+    <string name="auto_browse_songs">Músicas</string>
+    <string name="auto_unknown_artist">Artista desconhecido</string>
+    <string name="auto_unknown_title">Título desconhecido</string>
+    <string name="auto_unknown_album">Álbum desconhecido</string>
+    <string name="auto_various_artists">Vários artistas</string>
+    <string name="auto_shuffle_on">Aleatório ativado</string>
+    <string name="auto_shuffle">Aleatório</string>
+    <string name="auto_repeat_all_on">Repetição de todas as faixas ativada</string>
+    <string name="auto_repeat_all">Repetir tudo</string>
+    <plurals name="auto_browse_song_count">
+        <item quantity="one">Músicas: %1$d</item>
+        <item quantity="other">%1$d músicas</item>
+    </plurals>
+    <string name="replay_gain_off">Desativado</string>
+    <string name="replay_gain_track">Ganho por faixa</string>
+    <string name="replay_gain_album">Ganho por álbum</string>
+    <string name="replay_gain_smart">Inteligente</string>
+    <string name="player_theme_default">Padrão do Sazanami</string>
+    <string name="modern_preset_sazanami_default">Padrão do Sazanami</string>
+    <string name="modern_preset_artwork_focus">Capa em destaque</string>
+    <string name="modern_preset_minimal">Minimalista</string>
+    <string name="modern_preset_colorful">Colorido</string>
+    <string name="modern_preset_immersive">Imersivo</string>
+    <string name="modern_choice_my_player">Meu player</string>
+    <string name="modern_choice_default">Padrão</string>
+    <string name="modern_landscape_layout">Layout do player em modo paisagem</string>
+    <string name="modern_landscape_layout_description">Vale para o player padrão quando há espaço suficiente. Janelas compactas ou em modo retrato usam o layout vertical.</string>
+</resources>

@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_playlist_load_rules_failed">Não foi possível carregar as regras da playlist inteligente.</string>
+    <string name="smart_playlist_refresh_failed">Não foi possível atualizar esta playlist.</string>
+    <string name="smart_playlist_unsupported_rules">Esta versão do app não é compatível com algumas regras.</string>
+    <string name="smart_playlist_no_matching_songs">Nenhuma música corresponde às regras desta playlist inteligente no momento.</string>
+    <string name="smart_playlist_edit_action">Editar playlist inteligente</string>
+    <string name="smart_playlist_refresh_action">Atualizar</string>
+    <string name="smart_playlist_refreshing">Atualizando</string>
+    <string name="smart_playlist_kind">Playlist inteligente</string>
+    <string name="smart_playlist_updates_automatically">Playlist inteligente • Atualização automática</string>
+    <string name="smart_playlist_updated_just_now">Playlist inteligente • Atualizada agora</string>
+    <plurals name="smart_playlist_updated_minutes">
+        <item quantity="one">Playlist inteligente • Atualizada há %d min</item>
+        <item quantity="other">Playlist inteligente • Atualizada há %d min</item>
+    </plurals>
+    <plurals name="smart_playlist_updated_hours">
+        <item quantity="one">Playlist inteligente • Atualizada há %d h</item>
+        <item quantity="other">Playlist inteligente • Atualizada há %d h</item>
+    </plurals>
+    <plurals name="smart_playlist_updated_days">
+        <item quantity="one">Playlist inteligente • Atualizada há %d dia</item>
+        <item quantity="other">Playlist inteligente • Atualizada há %d dias</item>
+    </plurals>
+    <string name="smart_playlist_collection_manual">Manual</string>
+    <string name="smart_playlist_collection_smart">Inteligente</string>
+    <string name="smart_playlist_collection_updated_now">Inteligente • Atualizada agora</string>
+    <plurals name="smart_playlist_collection_updated_minutes">
+        <item quantity="one">Inteligente • Atualizada há %d min</item>
+        <item quantity="other">Inteligente • Atualizada há %d min</item>
+    </plurals>
+    <plurals name="smart_playlist_collection_updated_hours">
+        <item quantity="one">Inteligente • Atualizada há %d h</item>
+        <item quantity="other">Inteligente • Atualizada há %d h</item>
+    </plurals>
+    <plurals name="smart_playlist_collection_updated_days">
+        <item quantity="one">Inteligente • Atualizada há %d dia</item>
+        <item quantity="other">Inteligente • Atualizada há %d dias</item>
+    </plurals>
+    <string name="smart_playlist_grid_updated_now">Inteligente • Agora</string>
+    <plurals name="smart_playlist_grid_updated_minutes">
+        <item quantity="one">Inteligente • Há %d min</item>
+        <item quantity="other">Inteligente • Há %d min</item>
+    </plurals>
+    <plurals name="smart_playlist_grid_updated_hours">
+        <item quantity="one">Inteligente • Há %d h</item>
+        <item quantity="other">Inteligente • Há %d h</item>
+    </plurals>
+    <plurals name="smart_playlist_grid_updated_days">
+        <item quantity="one">Inteligente • Há %d d</item>
+        <item quantity="other">Inteligente • Há %d d</item>
+    </plurals>
+    <string name="smart_group_listening">Reprodução</string>
+    <string name="smart_group_metadata">Metadados</string>
+    <string name="smart_group_library_file">Biblioteca e arquivo</string>
+    <string name="smart_op_equals">igual a</string>
+    <string name="smart_op_is_not">diferente de</string>
+    <string name="smart_op_at_least">no mínimo</string>
+    <string name="smart_op_at_most">no máximo</string>
+    <string name="smart_op_between">entre</string>
+    <string name="smart_op_within_last_days">nos últimos N dias</string>
+    <string name="smart_op_more_than_days_ago">há mais de N dias</string>
+    <string name="smart_op_unrated">sem avaliação</string>
+    <string name="smart_op_never_played">Nunca tocada</string>
+    <string name="smart_op_played_within_last">Tocada nos últimos</string>
+    <string name="smart_op_not_played_for">Sem tocar há</string>
+    <string name="smart_op_is">é</string>
+    <string name="smart_op_contains">contém</string>
+    <string name="smart_op_before">antes de</string>
+    <string name="smart_op_after">depois de</string>
+    <string name="smart_op_greater_than">maior que</string>
+    <string name="smart_op_less_than">menor que</string>
+    <string name="smart_op_shorter_than">mais curta que</string>
+    <string name="smart_op_longer_than">mais longa que</string>
+    <string name="smart_op_about">aproximadamente</string>
+    <string name="smart_op_does_not_contain">não contém</string>
+    <string name="smart_field_rating">Avaliação</string>
+    <string name="smart_field_total_play_count">Total de reproduções</string>
+    <string name="smart_field_play_count">Número de reproduções</string>
+    <string name="smart_field_listening_history">Histórico de reprodução</string>
+    <string name="smart_field_title">Título</string>
+    <string name="smart_field_artist">Artista</string>
+    <string name="smart_field_album">Álbum</string>
+    <string name="smart_field_genre">Gênero</string>
+    <string name="smart_field_composer">Compositor</string>
+    <string name="smart_field_publisher">Editora</string>
+    <string name="smart_field_year">Ano</string>
+    <string name="smart_field_bpm">BPM</string>
+    <string name="smart_field_duration">Duração</string>
+    <string name="smart_field_date_added">Data de adição</string>
+    <string name="smart_sort_recent_play_count">Reproduções recentes</string>
+    <string name="smart_sort_historical_strength">Frequência no histórico e avaliação</string>
+    <string name="smart_sort_last_played">Última reprodução</string>
+    <string name="smart_sort_ascending">Crescente</string>
+    <string name="smart_sort_descending">Decrescente</string>
+    <string name="smart_unsupported_value">Valor incompatível (%1$s)</string>
+    <string name="smart_error_name_required">Digite um nome para a playlist.</string>
+    <string name="smart_error_name_duplicate">Já existe uma playlist com esse nome.</string>
+    <string name="smart_error_limit_whole">Digite um número inteiro para o limite.</string>
+    <string name="smart_error_limit_range">O limite deve ser de 1 a 10.000.</string>
+    <string name="smart_error_rule_required">Adicione pelo menos uma regra.</string>
+    <string name="smart_error_recent_rule_required">Para ordenar por reproduções recentes, adicione uma regra de contagem com um período.</string>
+    <string name="smart_error_unsupported_field">O campo desta regra não é compatível com esta versão.</string>
+    <string name="smart_error_unsupported_operator">Esta condição não está disponível para este campo.</string>
+    <string name="smart_error_value_required">Digite um valor.</string>
+    <string name="smart_error_rating_range">Escolha de 1 a 5 estrelas.</string>
+    <string name="smart_error_positive_days">Digite um número de dias maior que zero.</string>
+    <string name="smart_error_positive_window">Informe um período de reprodução maior que zero.</string>
+    <string name="smart_error_valid_whole">Digite um número inteiro válido.</string>
+    <string name="smart_error_upper_whole">Digite um número inteiro maior ou igual ao primeiro.</string>
+    <string name="smart_error_valid_number">Digite um número válido.</string>
+    <string name="smart_error_upper_number">Digite um valor maior ou igual ao primeiro.</string>
+    <string name="smart_new_playlist">Nova playlist</string>
+    <string name="smart_manual_playlist">Playlist manual</string>
+    <string name="smart_playlist">Playlist inteligente</string>
+    <string name="smart_playlist_ideas">Ideias para playlists inteligentes</string>
+    <string name="smart_cancel">Cancelar</string>
+    <string name="smart_close_editor">Fechar editor</string>
+    <string name="smart_new_smart_playlist">Nova playlist inteligente</string>
+    <string name="smart_edit_smart_playlist">Editar playlist inteligente</string>
+    <string name="smart_saving">Salvando…</string>
+    <string name="smart_save">Salvar</string>
+    <string name="smart_name">Nome</string>
+    <string name="smart_rules">Regras</string>
+    <string name="smart_songs_must_match">As músicas precisam atender a:</string>
+    <string name="smart_all_conditions">Todas as condições</string>
+    <string name="smart_any_condition">Pelo menos uma condição</string>
+    <string name="smart_every_condition">Todas as condições precisam ser atendidas.</string>
+    <string name="smart_at_least_one_condition">Pelo menos uma condição precisa ser atendida.</string>
+    <string name="smart_add_rule">Adicionar regra</string>
+    <string name="smart_results">Resultados</string>
+    <string name="smart_sort_field">Ordenar por</string>
+    <string name="smart_direction">Ordem</string>
+    <string name="smart_limit_optional">Limite (opcional)</string>
+    <string name="smart_field_label">Campo</string>
+    <string name="smart_choose_rule_field">Escolher campo da regra</string>
+    <string name="smart_remove_rule">Remover regra</string>
+    <string name="smart_unsupported_field">Campo incompatível: %1$s</string>
+    <string name="smart_choose_genre">Escolher gênero</string>
+    <string name="smart_stars">Estrelas</string>
+    <string name="smart_minutes">Minutos</string>
+    <string name="smart_days">Dias</string>
+    <string name="smart_value">Valor</string>
+    <string name="smart_and_minutes">E (minutos)</string>
+    <string name="smart_and">E</string>
+    <string name="smart_within_last_days">Nos últimos (dias)</string>
+    <string name="smart_choose_field">Escolher um campo</string>
+    <string name="smart_selected">Selecionado</string>
+    <string name="smart_matches">Resultados</string>
+    <string name="smart_nearest_minute_help">Arredonda para o minuto mais próximo. Por exemplo, cerca de 4 min inclui durações de 3:30 a 4:29.</string>
+    <string name="smart_checking_matches">Buscando músicas que atendem às regras…</string>
+    <string name="smart_no_recent_matches">Nenhuma música corresponde às regras. Períodos recentes só incluem reproduções válidas com data. Totais antigos sem data ficam de fora.</string>
+    <string name="smart_preview_song">%1$s — %2$s</string>
+    <string name="smart_and_more">e mais %1$d</string>
+    <string name="smart_rule_summary_value">%1$s | %2$s | %3$s</string>
+    <string name="smart_rule_summary_no_value">%1$s | %2$s</string>
+    <string name="smart_rule_duration_between">%1$s | entre | %2$s e %3$s min</string>
+    <string name="smart_rule_between">%1$s | entre | %2$s e %3$s</string>
+    <string name="smart_error_invalid_definition">As regras desta playlist inteligente são inválidas.</string>
+    <string name="smart_error_update_failed">Não foi possível salvar as alterações da playlist inteligente.</string>
+    <plurals name="smart_song_matches">
+        <item quantity="one">Músicas que atendem às regras: %1$d</item>
+        <item quantity="other">%1$d músicas atendem às regras</item>
+    </plurals>
+    <plurals name="smart_rule_played_within_days">
+        <item quantity="one">%1$s · tocada no último %2$s dia</item>
+        <item quantity="other">%1$s · tocada nos últimos %2$s dias</item>
+    </plurals>
+    <plurals name="smart_rule_not_played_days">
+        <item quantity="one">%1$s · sem tocar há %2$s dia</item>
+        <item quantity="other">%1$s · sem tocar há %2$s dias</item>
+    </plurals>
+    <plurals name="smart_rule_within_days">
+        <item quantity="one">%1$s · no último %2$s dia</item>
+        <item quantity="other">%1$s · nos últimos %2$s dias</item>
+    </plurals>
+    <plurals name="smart_rule_days_ago">
+        <item quantity="one">%1$s · há mais de %2$s dia</item>
+        <item quantity="other">%1$s · há mais de %2$s dias</item>
+    </plurals>
+    <plurals name="smart_rule_recent_count">
+        <item quantity="one">%1$s · %2$s · %3$s em %4$s dia</item>
+        <item quantity="other">%1$s · %2$s · %3$s em %4$s dias</item>
+    </plurals>
+    <plurals name="smart_rule_duration">
+        <item quantity="one">%1$s · %2$s · %3$s minuto</item>
+        <item quantity="other">%1$s · %2$s · %3$s minutos</item>
+    </plurals>
+    <string name="smart_template_heavy_rotation">Em alta na sua biblioteca</string>
+    <string name="smart_template_heavy_rotation_description">As músicas que você mais ouviu nos últimos 30 dias.</string>
+    <string name="smart_template_forgotten_favorites">Favoritas esquecidas</string>
+    <string name="smart_template_forgotten_favorites_description">Músicas que você costumava ouvir bastante e que não toca há 90 dias.</string>
+    <string name="smart_template_top_rated">Mais bem avaliadas</string>
+    <string name="smart_template_top_rated_description">Músicas com quatro estrelas ou mais.</string>
+    <string name="smart_template_never_played">Nunca tocadas</string>
+    <string name="smart_template_never_played_description">Músicas locais sem reprodução registrada no histórico.</string>
+    <string name="smart_template_selected">Modelo %1$s</string>
+</resources>

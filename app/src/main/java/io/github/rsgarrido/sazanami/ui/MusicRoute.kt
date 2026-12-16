@@ -240,10 +240,10 @@ internal fun MusicRoute(
         pendingArtistPicture = null
         if (uri != null && identity != null) {
             musicViewModel.changeArtistPicture(identity, uri) { result ->
-                result.exceptionOrNull()?.let { failure ->
+                result.onFailure {
                     routeScope.launch {
                         snackbarHostState.showSnackbar(
-                            failure.message ?: "Unable to set artist picture."
+                            resources.getString(R.string.library_artist_picture_set_failed)
                         )
                     }
                 }
@@ -306,7 +306,7 @@ internal fun MusicRoute(
         musicViewModel.preparePlaylistQueueSongs(playlist) { result ->
             result.onSuccess(onPrepared).onFailure {
                 routeScope.launch {
-                    snackbarHostState.showSnackbar("Unable to load playlist tracks")
+                    snackbarHostState.showSnackbar(resources.getString(R.string.playlist_load_tracks_failed))
                 }
             }
         }
@@ -362,10 +362,10 @@ internal fun MusicRoute(
             },
             onRemovePicture = { identity ->
                 musicViewModel.removeArtistPicture(identity) { result ->
-                    result.exceptionOrNull()?.let { failure ->
+                    result.onFailure {
                         routeScope.launch {
                             snackbarHostState.showSnackbar(
-                                failure.message ?: "Unable to remove artist picture."
+                                resources.getString(R.string.library_artist_picture_remove_failed)
                             )
                         }
                     }
@@ -629,9 +629,9 @@ internal fun MusicRoute(
                 musicViewModel.changePlaylistArtwork(playlist, uri) { result ->
                     routeScope.launch {
                         snackbarHostState.showSnackbar(
-                            result.fold(
-                                onSuccess = { "Playlist artwork updated." },
-                                onFailure = { it.message ?: "Unable to update playlist artwork." }
+                            resources.getString(
+                                if (result.isSuccess) R.string.playlist_artwork_updated
+                                else R.string.playlist_artwork_update_failed
                             )
                         )
                     }
@@ -641,9 +641,9 @@ internal fun MusicRoute(
                 musicViewModel.resetPlaylistArtwork(playlist) { result ->
                     routeScope.launch {
                         snackbarHostState.showSnackbar(
-                            result.fold(
-                                onSuccess = { "Using automatic playlist artwork." },
-                                onFailure = { it.message ?: "Unable to reset playlist artwork." }
+                            resources.getString(
+                                if (result.isSuccess) R.string.playlist_artwork_automatic_restored
+                                else R.string.playlist_artwork_reset_failed
                             )
                         )
                     }
@@ -920,7 +920,7 @@ internal fun MusicRoute(
                         } else {
                             routeScope.launch {
                                 snackbarHostState.showSnackbar(
-                                    "Unable to add tracks to that queue."
+                                    resources.getString(R.string.queue_message_add_failed)
                                 )
                                 musicViewModel.clearPlaybackQueueMessage()
                             }
@@ -939,7 +939,7 @@ internal fun MusicRoute(
                         } else {
                             routeScope.launch {
                                 snackbarHostState.showSnackbar(
-                                    "Unable to create the new queue."
+                                    resources.getString(R.string.queue_message_create_failed)
                                 )
                                 musicViewModel.clearPlaybackQueueMessage()
                             }

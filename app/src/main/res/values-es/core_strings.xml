@@ -550,4 +550,13 @@
     <string name="horizon_wave_subtle">Sutiles</string>
     <string name="horizon_wave_off">Desactivadas</string>
     <string name="horizon_appearance_preview">Vista previa de la apariencia de Pocket Horizon</string>
+
+    <string name="playlist_load_tracks_failed">No se pudieron cargar las canciones de la lista de reproducción.</string>
+    <string name="playlist_song_removed">Se quitó «%1$s» de la lista de reproducción</string>
+    <string name="playlist_artwork_updated">Se actualizó la portada de la lista de reproducción.</string>
+    <string name="playlist_artwork_update_failed">No se pudo actualizar la portada de la lista de reproducción.</string>
+    <string name="playlist_artwork_automatic_restored">Se restauró la portada automática.</string>
+    <string name="playlist_artwork_reset_failed">No se pudo restaurar la portada automática.</string>
+    <string name="library_artist_picture_set_failed">No se pudo establecer la imagen del artista.</string>
+    <string name="library_artist_picture_remove_failed">No se pudo quitar la imagen del artista.</string>
 </resources>
