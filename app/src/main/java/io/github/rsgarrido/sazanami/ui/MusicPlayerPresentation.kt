@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import io.github.rsgarrido.sazanami.ui.player.pockethorizon.*
 import io.github.rsgarrido.sazanami.ui.state.PlaybackUiState
 import io.github.rsgarrido.sazanami.ui.state.LibraryUiState
@@ -47,6 +49,7 @@ import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.ui.player.PlayerEndpointBounds
 import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsTransitionState
 import io.github.rsgarrido.sazanami.ui.player.PlayerMorphState
+import io.github.rsgarrido.sazanami.ui.player.PlayerPresentation
 import io.github.rsgarrido.sazanami.ui.player.PlayerPresentationIdentity
 import io.github.rsgarrido.sazanami.ui.player.ResolvedPlayerPresentation
 import io.github.rsgarrido.sazanami.ui.player.pocketadvance.PocketAdvanceNavigationState
@@ -175,6 +178,7 @@ internal fun prepareMusicPlayerPresentation(
     pocketHorizonNavigationState: PocketHorizonNavigationState = rememberPocketHorizonNavigationState(),
     liveDefault: LiveDefaultPlayerConfiguration? = null,
     defaultWindowAllowed: Boolean = true,
+    dismissActivePlayerOverlay: (() -> Unit)? = null,
 ): @Composable BoxScope.(PlayerEndpointBounds) -> Unit {
     PocketAdvanceNavigationLifecycleEffect(pocketAdvanceNavigationState, playerMorphState, playerPresentation.identity)
     PocketHorizonNavigationLifecycleEffect(pocketHorizonNavigationState, playerMorphState,
@@ -420,11 +424,15 @@ internal fun prepareMusicPlayerPresentation(
 
         // Always use the same pane/slot, across breakpoints and while chrome yields to the player.
         // Only destination content is inset. The player overlays below still fill the logical host.
+        val suspendBrowsingBack = shouldComposePlayerOverlays &&
+            (playerMorphState.shouldConsumeBack || dismissActivePlayerOverlay != null)
         Box(Modifier.fillMaxSize().musicContentPane(shellLayout)) {
             if (shouldShowMetadataEditor) {
                 metadataEditorContent()
             } else {
-                bodyPresentation(bottomContentPadding)
+                CompositionLocalProvider(LocalPlayerPresentationOwnsBack provides suspendBrowsingBack) {
+                    bodyPresentation(bottomContentPadding)
+                }
             }
         }
 
@@ -519,6 +527,14 @@ internal fun prepareMusicPlayerPresentation(
 
         bottomNavigationContent()
 
+        // Register above the browsing pane and below the player's own modal and theme content.
+        PlayerPresentationBackHandler(
+            morphState = playerMorphState,
+            lyricsState = lyricsTransitionState,
+            isLyricsVisible = isLyricsVisible,
+            dismissOverlay = dismissActivePlayerOverlay,
+            enabled = shouldComposePlayerOverlays && !shouldShowMetadataEditor
+        )
         metadataDialogContent()
 
         if (shouldComposePlayerOverlays) {
@@ -594,6 +610,31 @@ internal fun prepareMusicPlayerPresentation(
             )
             transientOverlayContent()
         }
+        }
+    }
+}
+
+// Browsing handlers may be registered after the player host when a detail screen enters composition.
+internal val LocalPlayerPresentationOwnsBack = compositionLocalOf { false }
+
+@Composable
+internal fun PlayerPresentationBackHandler(
+    morphState: PlayerMorphState,
+    lyricsState: PlayerLyricsTransitionState,
+    isLyricsVisible: Boolean,
+    dismissOverlay: (() -> Unit)? = null,
+    enabled: Boolean = true,
+) {
+    BackHandler(
+        enabled = enabled &&
+            (dismissOverlay != null || isLyricsVisible || lyricsState.lyricsOwnsInput || morphState.shouldConsumeBack)
+    ) {
+        when {
+            dismissOverlay != null -> dismissOverlay()
+            isLyricsVisible || lyricsState.lyricsOwnsInput -> lyricsState.returnToExpanded()
+            morphState.targetPresentation == PlayerPresentation.Expanded || morphState.isDragging ->
+                dismissExpandedPlayerPresentation(lyricsState::snapToExpanded, morphState::collapse)
+            // A collapse already in flight still owns Back until the browsing pane is exposed.
         }
     }
 }

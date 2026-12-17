@@ -17,9 +17,11 @@ internal fun modernArtistClickCallback(
     hasVisibleContent: Boolean,
     isCurrentTrackDisplayed: Boolean
 ): (() -> Unit)? = onClick?.takeIf {
-    canOpenModernMore(
-        playerMorphState, lyricsTransitionState, carouselOffsetX,
-        hasVisibleContent, isCurrentTrackDisplayed
+    canUseModernTrackAction(
+        playerMorphState, lyricsTransitionState,
+        carouselAllowsAction = carouselOffsetX == 0f,
+        hasExpandedContent = hasVisibleContent,
+        isCurrentTrackDisplayed = isCurrentTrackDisplayed
     )
 }
 

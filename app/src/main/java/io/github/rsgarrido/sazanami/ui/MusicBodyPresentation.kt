@@ -214,7 +214,6 @@ internal fun prepareMusicBodyPresentation(
     addPlaylistToQueue: (Playlist) -> Unit,
     onCloseSettings: () -> Unit,
     clearPlaylistSelection: (Boolean) -> Unit,
-    onRecordPlaybackLaunchContext: () -> Unit,
     onExpandPlayer: () -> Unit,
     onShowSleepTimer: () -> Unit,
     onShowAddToPlaylist: (Song) -> Unit,
@@ -480,14 +479,8 @@ internal fun prepareMusicBodyPresentation(
                 clearPlaylistSelection(false)
                 mainDestination = MainDestination.LIBRARY
             },
-            onSongClick = { song, playbackContext ->
-                onRecordPlaybackLaunchContext()
-                onSongClick(song, playbackContext)
-            },
-            onPlaySongsClick = { playbackContext, shuffleMode ->
-                onRecordPlaybackLaunchContext()
-                onPlaySongsClick(playbackContext, shuffleMode)
-            },
+            onSongClick = onSongClick,
+            onPlaySongsClick = onPlaySongsClick,
             onPlayPauseClick = onPlayPauseClick,
             onPreviousClick = onPreviousClick,
             onNextClick = onNextClick,

@@ -709,6 +709,33 @@ class DefaultPlayerEditorTest {
         sampleBar.assertIsDisplayed()
     }
 
+    @Test fun artworkSizeChoicesUpdateTheFittedEditorPreviewInEveryArrangement() {
+        viewport.value = DpSize(1200.dp, 720.dp)
+        mount(requireNotNull(catalog.resolve(BuiltIn(DefaultPlayerBuiltInPreset.DEFAULT))))
+        selectCategory(DefaultPlayerEditorCategory.Appearance)
+        openAppearanceGroup("artwork")
+        val artwork = compose.onNodeWithTag("default_player_preview_artwork", useUnmergedTree = true)
+        for (choice in DefaultPlayerEditorPreviewArrangement.entries) {
+            chooseArrangement(choice)
+            val frame = compose.onNodeWithTag("default_player_editor_preview_${choice.name}").assertIsDisplayed()
+            val frameSize = frame.fetchSemanticsNode().boundsInRoot.size
+            val (compact, standard, large) = ModernArtworkSize.entries.map { size ->
+                selectAppearance("artwork_size", size)
+                val width = artwork.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.width
+                val expected = compose.runOnIdle {
+                    val working = requireNotNull(session.draft).working
+                    assertEquals(size, working.appearance.artwork.size)
+                    choice.resolve(working).layout.artworkSize.value * frameSize.width / choice.viewport.width.value
+                }
+                assertEquals("$choice / $size", expected, width, 1.5f)
+                assertEquals(frameSize, frame.fetchSemanticsNode().boundsInRoot.size)
+                width
+            }
+            assertTrue(compact < standard && standard < large)
+        }
+        compose.runOnIdle { assertTrue(submissions.isEmpty()) }
+    }
+
     @Test fun artworkAndGradientControlsRenderAndRetainIndependentDraftValues() {
         viewport.value = DpSize(1200.dp, 720.dp)
         mount()

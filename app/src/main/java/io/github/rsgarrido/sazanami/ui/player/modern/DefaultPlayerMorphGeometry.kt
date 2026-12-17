@@ -323,6 +323,10 @@ fun morphProgressWindow(
         .coerceIn(0f, 1f)
 }
 
+internal fun defaultMorphControlsReveal(progress: Float): Float = morphProgressWindow(
+    progress, DefaultPlayerMorphSpec.ControlsRevealStart, DefaultPlayerMorphSpec.ControlsRevealEnd
+)
+
 fun morphProgressFromDrag(
     startProgress: Float,
     deltaY: Float,

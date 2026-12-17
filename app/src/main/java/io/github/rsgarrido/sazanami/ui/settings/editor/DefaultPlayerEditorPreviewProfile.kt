@@ -13,6 +13,8 @@ import io.github.rsgarrido.sazanami.ui.player.modern.resolveDefaultPlayerLayout
 
 internal val editorPreviewCanvasInset = 16.dp
 internal val editorPreviewStatusBarHeight = 24.dp
+// Reserve representative system bars inside the simulated window, before fitting it into the editor.
+internal val editorPreviewInsets = DefaultPlayerInsets(top = editorPreviewStatusBarHeight, bottom = 24.dp)
 // The bundled Quiet Tide image is 640 × 640. The preview never inspects live artwork.
 private const val EDITOR_PREVIEW_ARTWORK_ASPECT = 1f
 internal const val MIN_COMPACT_EDITOR_PREVIEW_SCALE = .18f
@@ -48,7 +50,7 @@ internal enum class DefaultPlayerEditorPreviewArrangement(
         val layout = resolveDefaultPlayerLayout(
             width = viewport.width,
             height = viewport.height,
-            insets = DefaultPlayerInsets(top = editorPreviewStatusBarHeight),
+            insets = editorPreviewInsets,
             appearance = working.appearance,
             preferredLandscapeLayout = preference,
             layoutConfiguration = working.layout,

@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -249,8 +250,8 @@ internal fun ModernExpandedPlayer(
                     hidePersistentContent = morphOwnsPersistentContent,
                     onOpenAlbumClick = onOpenAlbumClick.takeUnless { plannedEndpointHidden },
                     onTrackInfoClick = onTrackInfoClick.takeIf {
-                        canOpenModernMore(
-                            playerMorphState, lyricsTransitionState, carouselState.offsetX,
+                        canUseModernTrackAction(
+                            playerMorphState, lyricsTransitionState, carouselAllowsAction = carouselState.offsetX == 0f,
                             hasExpandedContent = expandedOwnsPersistentContent ||
                                     defaultMorphVisualState?.metadataAlpha == 1f,
                             isCurrentTrackDisplayed = displayedCarouselSongs.current.membershipKey() ==
@@ -278,14 +279,12 @@ internal fun ModernExpandedPlayer(
                         .fillMaxWidth()
                         .suppressDefaultMorphSemantics(!expandedControlsInteractive),
                     onOpenMoreClick = onOpenMoreClick,
-                    moreEnabled = canOpenModernMore(
-                        playerMorphState = playerMorphState,
-                        lyricsTransitionState = lyricsTransitionState,
-                        carouselOffsetX = carouselState.offsetX,
+                    moreEnabled = canUseModernTrackAction(
+                        playerMorphState, lyricsTransitionState, carouselAllowsAction = carouselState.isIdle,
                         hasExpandedContent = expandedVisible,
-                        isCurrentTrackDisplayed = displayedCarouselSongs.current.membershipKey() ==
-                                currentSong.membershipKey()
+                        isCurrentTrackDisplayed = displayedCarouselSongs.current.membershipKey() == currentSong.membershipKey()
                     ),
+                    moreAlpha = modernMoreVisualAlpha(playerMorphState.progress, lyricsTransitionState, expandedVisible),
                     onOpenQueueClick = onOpenUpNextClick,
                     queueEnabled = expandedControlsInteractive,
                     tint = style.contentColor
@@ -363,39 +362,58 @@ internal fun ModernExpandedPlayer(
     }
 }
 
-internal fun canOpenModernMore(
+internal fun modernMoreVisualAlpha(
+    progress: Float,
+    lyricsTransitionState: PlayerLyricsTransitionState,
+    hasExpandedContent: Boolean
+): Float = if (hasExpandedContent && !lyricsTransitionState.isDragging && !lyricsTransitionState.lyricsOwnsInput) {
+    defaultMorphControlsReveal(progress)
+} else 0f
+
+internal fun canUseModernTrackAction(
     playerMorphState: PlayerMorphState,
     lyricsTransitionState: PlayerLyricsTransitionState,
-    carouselOffsetX: Float,
+    carouselAllowsAction: Boolean,
     hasExpandedContent: Boolean,
     isCurrentTrackDisplayed: Boolean
-): Boolean = hasExpandedContent && isCurrentTrackDisplayed &&
+): Boolean = hasExpandedContent && isCurrentTrackDisplayed && carouselAllowsAction &&
         playerMorphState.targetPresentation == PlayerPresentation.Expanded &&
         playerMorphState.settledPresentation == PlayerPresentation.Expanded &&
         playerMorphState.progress == 1f && !playerMorphState.isDragging &&
         !playerMorphState.isAnimating && !lyricsTransitionState.isDragging &&
-        !lyricsTransitionState.lyricsOwnsInput && carouselOffsetX == 0f
+        !lyricsTransitionState.lyricsOwnsInput
+
+internal const val ModernMoreIconTag = "modern_more_icon"
 
 @Composable
 internal fun ModernMoreButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     tint: Color = Color.Unspecified,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    visualAlpha: Float = if (enabled) 1f else 0f
 ) {
     // Keep Queue Hub's existing 42 dp row geometry while giving More a 48 dp touch target.
-    // Reserve the slot during transitions without exposing an inactive action.
+    // Keep the same slot through both the horizontal carousel and the vertical presentation.
     Box(
         modifier = modifier.size(width = 48.dp, height = 42.dp),
         contentAlignment = Alignment.Center
     ) {
-        if (enabled) {
-            IconButton(onClick = onClick, modifier = Modifier.requiredSize(48.dp)) {
+        if (visualAlpha > 0f) {
+            val glyph: @Composable (String?) -> Unit = { description ->
                 Icon(
                     imageVector = Icons.Filled.MoreVert,
-                    contentDescription = stringResource(R.string.player_more_actions),
-                    tint = tint
+                    contentDescription = description,
+                    tint = tint,
+                    modifier = Modifier.testTag(ModernMoreIconTag).graphicsLayer { alpha = visualAlpha }
                 )
+            }
+            if (enabled && visualAlpha == 1f) {
+                IconButton(onClick = onClick, modifier = Modifier.requiredSize(48.dp)) {
+                    glyph(stringResource(R.string.player_more_actions))
+                }
+            } else {
+                glyph(null)
             }
         }
     }

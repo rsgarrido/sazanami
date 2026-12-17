@@ -3,7 +3,6 @@ package io.github.rsgarrido.sazanami.ui
 import androidx.compose.runtime.mutableStateOf
 import io.github.rsgarrido.sazanami.ui.library.*
 import io.github.rsgarrido.sazanami.ui.navigation.MainDestination
-import io.github.rsgarrido.sazanami.ui.navigation.PlaybackLaunchContext
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -108,7 +107,6 @@ class SearchNavigationStateTest {
         return MusicNavigationState(
             mainDestination = mutableStateOf(origin),
             selectedLibraryTab = mutableStateOf(LibraryTab.SONGS),
-            playbackLaunchContext = mutableStateOf(PlaybackLaunchContext.Home),
             selectedArtistName = mutableStateOf(null),
             selectedAlbumKey = mutableStateOf(null),
             selectedGenreKey = mutableStateOf(null),

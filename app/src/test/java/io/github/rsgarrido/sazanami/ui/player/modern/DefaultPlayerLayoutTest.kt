@@ -28,6 +28,55 @@ class DefaultPlayerLayoutTest {
     }
 
     @Test
+    fun portraitArtworkChoicesShareTheStableDetailsBudgetAndKeepVisibleSizeSteps() {
+        val height = 790.dp
+        val insets = DefaultPlayerInsets(top = 24.dp, bottom = 24.dp)
+        val usableHeight = height - insets.top - insets.bottom - ModernPlayerDefaults.ContentVerticalPadding * 2
+        for (showQuality in listOf(false, true)) {
+            val layouts = ModernArtworkSize.entries.map { size ->
+                resolveDefaultPlayerLayout(412.dp, height, insets,
+                    appearance = appearance(artworkSize = size, showQuality = showQuality))
+            }
+            assertTrue(layouts.all { it.arrangement == DefaultPlayerArrangement.Vertical && !it.scrollVertical })
+            val (compact, standard, large) = layouts
+            assertTrue(compact.artworkSize < standard.artworkSize)
+            assertTrue(large.artworkSize - standard.artworkSize >= 16.dp)
+            assertEquals(standard.minimumDetailsHeight, large.minimumDetailsHeight)
+            val artworkGap = playerSectionGapDp(
+                DefaultPlayerSection.ARTWORK, DefaultPlayerSection.METADATA, large.arrangement, large.density
+            )
+            assertTrue(large.artworkSize + artworkGap + large.minimumDetailsHeight <= usableHeight)
+        }
+    }
+
+    @Test
+    fun safeWidthAndLargeTextCanStillClampStandardAndLargeToTheSameSize() {
+        fun sizes(width: Dp, height: Dp, insets: DefaultPlayerInsets, fontScale: Float) =
+            listOf(ModernArtworkSize.STANDARD, ModernArtworkSize.LARGE).map { artworkSize ->
+                resolveDefaultPlayerLayout(width, height, insets, fontScale, appearance(artworkSize = artworkSize))
+            }
+
+        val widthLimited = sizes(312.dp, 900.dp, DefaultPlayerInsets(left = 16.dp, right = 16.dp), 1f)
+        assertTrue(widthLimited.all { it.artworkSize == 248.dp })
+        val (standard, large) = sizes(412.dp, 740.dp, DefaultPlayerInsets(top = 12.dp, bottom = 8.dp), 2f)
+        assertDp(standard.artworkSize, large.artworkSize)
+        assertEquals(standard.scrollVertical, large.scrollVertical)
+    }
+
+    @Test
+    fun wideWaveformSizesItsArtworkInsideTheUpperRowWithoutTakingProgressSpace() {
+        val (standard, large) = listOf(ModernArtworkSize.STANDARD, ModernArtworkSize.LARGE).map { artworkSize ->
+            resolveDefaultPlayerLayout(1280.dp, 447.dp, appearance = appearance(artworkSize = artworkSize),
+                preferredLandscapeLayout = ModernLandscapeLayout.WIDE_WAVEFORM)
+        }
+        assertEquals(DefaultPlayerArrangement.WideWaveform, standard.arrangement)
+        assertEquals(standard.arrangement, large.arrangement)
+        assertTrue(large.artworkSize - standard.artworkSize >= 8.dp)
+        assertDp(standard.progressRegionHeight, large.progressRegionHeight)
+        assertTrue(large.artworkSize + large.regionGap + large.progressRegionHeight <= 423.dp)
+    }
+
+    @Test
     fun largeFontFittingPortraitLeavesRoomForReservedMetadataAndTransport() {
         val height = 740.dp
         val insets = DefaultPlayerInsets(top = 12.dp, bottom = 8.dp)

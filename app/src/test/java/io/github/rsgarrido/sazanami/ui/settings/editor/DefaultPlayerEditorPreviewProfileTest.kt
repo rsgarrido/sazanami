@@ -11,6 +11,7 @@ import io.github.rsgarrido.sazanami.player.customization.normalizeDefaultPlayerL
 import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerConfigurationSnapshot
 import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerMorphStructure
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernAppearancePreset
+import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -57,6 +58,20 @@ class DefaultPlayerEditorPreviewProfileTest {
         }
     }
 
+    @Test fun typicalSystemInsetsLeaveDistinctDefaultArtworkTiersInEveryPreviewArrangement() {
+        val original = DefaultPlayerConfigurationSnapshot.fromLegacy(ModernAppearancePreset.DEFAULT.appearance())
+        for (arrangement in DefaultPlayerEditorPreviewArrangement.entries) {
+            val (compact, standard, large) = ModernArtworkSize.entries.map { size ->
+                val appearance = original.appearance.copy(artwork = original.appearance.artwork.copy(size = size))
+                arrangement.resolve(original.copy(appearance = appearance)).layout
+            }
+            assertEquals(arrangement.arrangement, large.arrangement)
+            assertTrue("$arrangement Compact to Standard", standard.artworkSize > compact.artworkSize)
+            assertTrue("$arrangement Standard to Large", large.artworkSize - standard.artworkSize >= 16.dp)
+            assertEquals(standard.minimumDetailsHeight, large.minimumDetailsHeight)
+        }
+    }
+
     @Test fun previewProfilesInterpretTheSameCanonicalOrderPlacementAndVisibility() {
         val snapshot = DefaultPlayerConfigurationSnapshot(
             ModernAppearancePreset.COLORFUL.appearance(),
@@ -87,6 +102,7 @@ class DefaultPlayerEditorPreviewProfileTest {
                 val shownProfile = arrangement.resolve(visible)
                 assertEquals(arrangement.arrangement, shownProfile.layout.arrangement)
                 assertEquals(editorPreviewStatusBarHeight, shownProfile.layout.safePadding.calculateTopPadding())
+                assertEquals(editorPreviewInsets.bottom, shownProfile.layout.safePadding.calculateBottomPadding())
                 assertEquals(shownProfile, arrangement.resolve(hidden))
             }
             assertEquals(DefaultPlayerMorphStructure.from(visible), DefaultPlayerMorphStructure.from(hidden))

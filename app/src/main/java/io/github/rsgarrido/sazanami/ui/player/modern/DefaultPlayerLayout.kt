@@ -64,6 +64,17 @@ internal data class DefaultPlayerInsets(
     val bottom: Dp = 0.dp
 )
 
+private val MinimumVerticalArtwork = 112.dp
+private val SharedVerticalArtworkHeight = 160.dp
+private val MinimumHorizontalArtwork = 240.dp
+
+private fun artworkHeightForPreference(availableHeight: Dp, sharedHeight: Dp, size: ModernArtworkSize): Dp {
+    // Keep the base usable in a tight window. Apply the preset's scale to the extra height
+    // so Standard and Large do not both consume the entire flexible artwork budget.
+    val extraHeight = (availableHeight - sharedHeight).coerceAtLeast(0.dp)
+    return availableHeight - extraHeight * (1f - size.maximumScale / ModernArtworkSize.LARGE.maximumScale)
+}
+
 /** Preserve the established portrait budget, including its pre-inset height calculation. */
 internal fun verticalDefaultArtworkSize(
     width: Dp,
@@ -74,7 +85,11 @@ internal fun verticalDefaultArtworkSize(
     albumArtSize * appearance.artwork.size.maximumScale,
     (width - 32.dp).coerceAtLeast(1.dp),
     height * appearance.artwork.size.maximumHeightFraction,
-    (height - verticalDefaultReservedHeight(appearance)).coerceAtLeast(112.dp)
+    artworkHeightForPreference(
+        (height - verticalDefaultReservedHeight(appearance)).coerceAtLeast(MinimumVerticalArtwork),
+        SharedVerticalArtworkHeight,
+        appearance.artwork.size
+    )
 )
 
 private fun verticalDefaultReservedHeight(appearance: ModernPlayerAppearance): Dp =
@@ -153,8 +168,10 @@ internal fun resolveDefaultPlayerLayout(
         appearance.layout.density.minimumFlexibleGapDp.dp + balancedSeekHeight + 18.dp +
         appearance.controls.preferredPrimarySizeDp.dp + 20.dp
     val minimumHorizontalWidth = maxOf(760.dp,
-        minimumDetailsWidth + (if (hasArtwork) 240.dp + gap else 0.dp))
-    val balanced = (!hasArtwork || albumArtSize * appearance.artwork.size.maximumScale >= 240.dp) &&
+        minimumDetailsWidth + (if (hasArtwork) MinimumHorizontalArtwork + gap else 0.dp))
+    val size = appearance.artwork.size
+    val nominalArtworkSize = albumArtSize * size.maximumScale
+    val balanced = (!hasArtwork || nominalArtworkSize >= MinimumHorizontalArtwork) &&
         usableWidth >= minimumHorizontalWidth &&
         usableWidth >= usableHeight * 1.15f &&
         usableHeight >= maxOf(if (hasArtwork) 320.dp else 0.dp, minimumDetailsHeight)
@@ -165,9 +182,9 @@ internal fun resolveDefaultPlayerLayout(
     val minimumUpperDetailsHeight = if (!useLegacySizing) contentHeight(DefaultPlayerArrangement.WideWaveform) else metadataHeight + 48.dp + upperFlexibleGap +
         appearance.controls.preferredPrimarySizeDp.dp + 20.dp
     val upperHeight = (usableHeight - wideSeekHeight - gap).coerceAtLeast(0.dp)
-    val minimumWideHeight = maxOf(if (hasArtwork) 240.dp else 0.dp, minimumUpperDetailsHeight) + wideSeekHeight + gap
+    val minimumWideHeight = maxOf(if (hasArtwork) MinimumHorizontalArtwork else 0.dp, minimumUpperDetailsHeight) + wideSeekHeight + gap
     val wideWaveform = preferredLandscapeLayout == ModernLandscapeLayout.WIDE_WAVEFORM &&
-        (!hasArtwork || albumArtSize * appearance.artwork.size.maximumScale >= 240.dp) &&
+        (!hasArtwork || nominalArtworkSize >= MinimumHorizontalArtwork) &&
         usableWidth >= minimumHorizontalWidth &&
         usableWidth >= usableHeight * 1.15f &&
         usableHeight >= minimumWideHeight
@@ -197,30 +214,29 @@ internal fun resolveDefaultPlayerLayout(
             appearance.artwork.immersiveTrackDetailsPlacement == ModernImmersiveTrackDetailsPlacement.OVER_FADE,
         fittedArtworkAspect = fittedArtworkAspect
     ) else null
-    val minimumVerticalHeight = verticalReserved + (if (hasArtwork) 112.dp else 0.dp)
+    val minimumVerticalHeight = verticalReserved + (if (hasArtwork) MinimumVerticalArtwork else 0.dp)
     val legacyScrollMinimum = if (useLegacySizing) {
-        maxOf(verticalDefaultReservedHeight(appearance) + 112.dp, minimumDetailsHeight + 136.dp)
+        maxOf(verticalDefaultReservedHeight(appearance) + MinimumVerticalArtwork, minimumDetailsHeight + 136.dp)
     } else 0.dp
     val scrollVertical = immersiveComposition?.scrolls
         ?: (!horizontal && usableHeight < maxOf(minimumVerticalHeight, legacyScrollMinimum))
     val artwork = if (!hasArtwork) 0.dp else if (horizontal) {
-        minOf(albumArtSize * appearance.artwork.size.maximumScale,
-            if (wideWaveform) upperHeight else usableHeight,
+        val availableArtworkHeight = if (wideWaveform) upperHeight else usableHeight
+        minOf(nominalArtworkSize,
+            artworkHeightForPreference(availableArtworkHeight, MinimumHorizontalArtwork, size),
             usableWidth - gap - minimumDetailsWidth)
     } else if (immersive) {
         immersiveWidth
-    } else if (useLegacySizing) {
-        val preferred = verticalDefaultArtworkSize(width, height, appearance, albumArtSize)
-        // Keep the legacy artwork preference where it leaves room for the reserved text and controls.
-        if (scrollVertical) preferred else minOf(preferred, usableHeight - verticalReserved)
+    } else if (useLegacySizing && scrollVertical) {
+        // The established scroll fallback can fit an artwork frame taller than the unscrolled budget.
+        minOf(verticalDefaultArtworkSize(width, height, appearance, albumArtSize), usableWidth.coerceAtLeast(1.dp))
     } else {
-        // Keep the artwork preference's height basis. The plan already reserves the actual
-        // control width's resolved height and the visible timing/metadata budget below.
+        // Preserve the legacy height basis and size the artwork after reserving the stable
+        // metadata and controls. Pass the same safe width to the artwork and its measured endpoint.
         val artworkHeightBasis = if (legacy) height else usableHeight
-        val preferredArtworkSize = minOf(albumArtSize * appearance.artwork.size.maximumScale,
-            artworkHeightBasis * appearance.artwork.size.maximumHeightFraction)
-        minOf(preferredArtworkSize, usableWidth.coerceAtLeast(1.dp),
-            (usableHeight - verticalReserved).coerceAtLeast(112.dp))
+        val availableArtworkHeight = (usableHeight - verticalReserved).coerceAtLeast(MinimumVerticalArtwork)
+        minOf(nominalArtworkSize, artworkHeightBasis * size.maximumHeightFraction, usableWidth.coerceAtLeast(1.dp),
+            artworkHeightForPreference(availableArtworkHeight, SharedVerticalArtworkHeight, size))
     }
     return DefaultPlayerLayout(
         arrangement = arrangement,

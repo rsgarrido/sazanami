@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -37,6 +38,7 @@ import io.github.rsgarrido.sazanami.controller.SpotifyImportUiState
 import io.github.rsgarrido.sazanami.data.FolderSelectionMode
 import io.github.rsgarrido.sazanami.data.PlayerTheme
 import io.github.rsgarrido.sazanami.data.Playlist
+import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.buildFolderBrowseIndex
@@ -63,8 +65,8 @@ import io.github.rsgarrido.sazanami.ui.library.LibraryTab
 import io.github.rsgarrido.sazanami.ui.library.LocalLibrarySelectionUi
 import io.github.rsgarrido.sazanami.ui.library.SearchCategory
 import io.github.rsgarrido.sazanami.ui.navigation.MainDestination
-import io.github.rsgarrido.sazanami.ui.navigation.PlaybackLaunchContext
-import io.github.rsgarrido.sazanami.ui.navigation.capturePlaybackLaunchContext
+import io.github.rsgarrido.sazanami.ui.player.PlayerPresentation
+import io.github.rsgarrido.sazanami.ui.player.rememberPlayerLyricsTransitionState
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkTransitionStyle
 import io.github.rsgarrido.sazanami.ui.player.theme.defaultTokens
 import io.github.rsgarrido.sazanami.ui.playlist.PlaylistSnackbarActions
@@ -150,13 +152,61 @@ class MusicBodyPresentationTest {
     }
 
     @Test
-    fun libraryAndSearchPlaybackCaptureTheLiveOwnerBeforeDispatch() {
+    fun backAfterHomePlaybackKeepsTheBrowsedPlaylistFolder() {
+        val folder = PlaylistFolder(9, "Listening folder", 0, 0, 0)
+        val fixture = Fixture(playlistFolder = folder)
+        composeRule.setContent { fixture.Content() }
+        // The recently played shelf is the first collection after the Home header.
+        composeRule.runOnIdle { fixture.homeScroll.requestScrollToItem(1) }
+        composeRule.onAllNodesWithText(fixture.songs.first().title)[0].performClick()
+        composeRule.runOnIdle {
+            assertEquals(MainDestination.HOME, fixture.navigation.mainDestination.value)
+            assertSame(fixture.songs.first(), fixture.playedSong)
+            fixture.navigation.mainDestination.value = MainDestination.LIBRARY
+            fixture.navigation.selectedLibraryTab.value = LibraryTab.PLAYLISTS
+        }
+        composeRule.onNodeWithText(folder.name).performClick()
+        composeRule.onNodeWithText(fixture.playlist.name).assertExists()
+        repeat(2) {
+            expandAndPressBack(fixture)
+            composeRule.onNodeWithText(fixture.playlist.name).assertExists()
+        }
+        composeRule.runOnIdle {
+            assertEquals(MainDestination.LIBRARY, fixture.navigation.mainDestination.value)
+            assertEquals(LibraryTab.PLAYLISTS, fixture.navigation.selectedLibraryTab.value)
+            assertEquals(listOf("play"), fixture.calls)
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.onNodeWithText(fixture.playlist.name).assertDoesNotExist()
+        composeRule.onNodeWithText(folder.name).assertExists()
+    }
+
+    @Test
+    fun backFromAWidgetOpenedPlayerKeepsTheColdOrWarmShellDestination() {
+        val fixture = mount()
+        composeRule.runOnIdle { fixture.overlays.openPlayerFromWidget() }
+        pressPlayerBack(fixture)
+        composeRule.runOnIdle {
+            assertEquals(MainDestination.HOME, fixture.navigation.mainDestination.value)
+            fixture.navigation.mainDestination.value = MainDestination.LIBRARY
+            fixture.navigation.selectedLibraryTab.value = LibraryTab.ARTISTS
+            fixture.overlays.openPlayerFromWidget()
+        }
+        pressPlayerBack(fixture)
+        composeRule.runOnIdle {
+            assertEquals(MainDestination.LIBRARY, fixture.navigation.mainDestination.value)
+            assertEquals(LibraryTab.ARTISTS, fixture.navigation.selectedLibraryTab.value)
+            assertTrue(fixture.calls.isEmpty())
+        }
+    }
+
+    @Test
+    fun libraryAndSearchPlaybackDispatchTheDisplayedSongsAndKeepTheQuery() {
         val fixture = mount()
         composeRule.runOnIdle { fixture.navigation.mainDestination.value = MainDestination.LIBRARY }
         composeRule.onAllNodesWithText(fixture.songs.first().title)[0].performClick()
         composeRule.runOnIdle {
-            assertEquals(listOf("capture", "play"), fixture.calls)
-            assertEquals(PlaybackLaunchContext.LibrarySection(LibraryTab.SONGS), fixture.launches.single())
+            assertEquals(listOf("play"), fixture.calls)
             assertSame(fixture.songs.first(), fixture.playedSong)
             fixture.calls.clear()
             fixture.navigation.mainDestination.value = MainDestination.SEARCH
@@ -169,10 +219,16 @@ class MusicBodyPresentationTest {
         composeRule.onAllNodesWithText(fixture.songs.first().title)[0].performClick()
         composeRule.runOnIdle {
             assertEquals("Boundary track", fixture.navigation.searchQuery.value)
-            assertEquals(listOf("capture", "play"), fixture.calls)
-            assertEquals(PlaybackLaunchContext.Search("Boundary track"), fixture.launches.last())
+            assertEquals(listOf("play"), fixture.calls)
             assertEquals(fixture.songs, fixture.playedSongs)
         }
+        expandAndPressBack(fixture)
+        composeRule.runOnIdle {
+            assertEquals(MainDestination.SEARCH, fixture.navigation.mainDestination.value)
+            assertEquals(SearchCategory.SONGS, fixture.navigation.searchCategory.value)
+            assertEquals("Boundary track", fixture.navigation.searchQuery.value)
+        }
+        composeRule.onNodeWithText(fixture.songs.first().title).assertExists()
         composeRule.onNodeWithContentDescription(text(R.string.library_search_clear)).performClick()
         composeRule.runOnIdle { assertEquals("", fixture.navigation.searchQuery.value) }
     }
@@ -205,7 +261,7 @@ class MusicBodyPresentationTest {
                 fixture.navigation.selectedSongSortState.value
             )
             assertEquals(listOf(newest, middle, oldest), fixture.playedSongs)
-            assertEquals(PlaybackLaunchContext.LibrarySection(LibraryTab.SONGS), fixture.launches.last())
+            assertEquals(LibraryTab.SONGS, fixture.navigation.selectedLibraryTab.value)
             fixture.navigation.selectedLibraryTab.value = LibraryTab.RECENTLY_ADDED
         }
 
@@ -241,6 +297,11 @@ class MusicBodyPresentationTest {
             assertEquals(DetailEntryOrigin.SEARCH, fixture.navigation.artistDetailOrigin.value)
             assertEquals(beforeArtist + 1, fixture.selectionClears)
         }
+        expandAndPressBack(fixture)
+        composeRule.runOnIdle {
+            assertEquals("Boundary artist", fixture.navigation.selectedArtistName.value)
+            assertEquals(DetailEntryOrigin.SEARCH, fixture.navigation.artistDetailOrigin.value)
+        }
         composeRule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
         composeRule.runOnIdle {
             assertEquals(MainDestination.SEARCH, fixture.navigation.mainDestination.value)
@@ -262,9 +323,13 @@ class MusicBodyPresentationTest {
             .performScrollToNode(hasText(fixture.songs.first().title))
         composeRule.onAllNodesWithText(fixture.songs.first().title)[0].performClick()
         composeRule.runOnIdle {
-            assertEquals(listOf("capture", "play"), fixture.calls)
-            assertEquals(PlaybackLaunchContext.AlbumDetail(fixture.songs.first().folderPath),
-                fixture.launches.single())
+            assertEquals(listOf("play"), fixture.calls)
+            assertSame(fixture.songs.first(), fixture.playedSong)
+        }
+        expandAndPressBack(fixture)
+        composeRule.runOnIdle {
+            assertEquals(fixture.songs.first().folderPath, fixture.navigation.selectedAlbumKey.value)
+            assertEquals(DetailEntryOrigin.SEARCH, fixture.navigation.albumDetailOrigin.value)
         }
         composeRule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
         composeRule.runOnIdle {
@@ -292,9 +357,13 @@ class MusicBodyPresentationTest {
             .performScrollToNode(hasText(fixture.songs.first().title))
         composeRule.onNodeWithText(fixture.songs.first().title).performClick()
         composeRule.runOnIdle {
-            assertEquals(listOf("capture", "play"), fixture.calls)
-            assertEquals(PlaybackLaunchContext.PlaylistDetail(fixture.playlist.playlistId),
-                fixture.launches.single())
+            assertEquals(listOf("play"), fixture.calls)
+            assertEquals(fixture.songs.first().id, fixture.playedSong?.id)
+        }
+        expandAndPressBack(fixture)
+        composeRule.runOnIdle {
+            assertEquals(fixture.playlist.playlistId, fixture.navigation.selectedPlaylistId.value)
+            assertEquals(LibraryTab.PLAYLISTS, fixture.navigation.selectedLibraryTab.value)
         }
         composeRule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
         composeRule.runOnIdle {
@@ -305,7 +374,8 @@ class MusicBodyPresentationTest {
 
     @Test
     fun folderEntryPlaybackAndParentBackKeepExternalNavigationAndScrollHolder() {
-        val fixture = mount()
+        val fixture = Fixture(songCount = 40)
+        composeRule.setContent { fixture.Content() }
         val root = fixture.folderIndex.roots.single()
         val rootList = fixture.folderScroll.listStateFor(null)
         composeRule.runOnIdle {
@@ -316,10 +386,31 @@ class MusicBodyPresentationTest {
         composeRule.runOnIdle { assertEquals(root.id, fixture.navigation.selectedFolderId.value) }
         composeRule.onAllNodesWithText(fixture.songs.first().title)[0].performClick()
         composeRule.runOnIdle {
-            assertEquals(PlaybackLaunchContext.FolderDetail(root.id), fixture.launches.single())
-            assertEquals(listOf("capture", "play"), fixture.calls)
+            assertEquals(root.id, fixture.navigation.selectedFolderId.value)
+            assertEquals(listOf("play"), fixture.calls)
         }
-        composeRule.onNodeWithContentDescription(text(R.string.library_folder_back_parent)).performClick()
+        val folderList = fixture.folderScroll.listStateFor(root.id)
+        composeRule.runOnIdle { folderList.requestScrollToItem(4, 17) }
+        val position = composeRule.runOnIdle {
+            folderList.firstVisibleItemIndex to folderList.firstVisibleItemScrollOffset
+        }
+        assertTrue(position.first > 0)
+        expandAndPressBack(fixture)
+        composeRule.runOnIdle {
+            assertEquals(MainDestination.LIBRARY, fixture.navigation.mainDestination.value)
+            assertEquals(LibraryTab.FOLDERS, fixture.navigation.selectedLibraryTab.value)
+            assertEquals(root.id, fixture.navigation.selectedFolderId.value)
+            assertSame(folderList, fixture.folderScroll.listStateFor(root.id))
+            assertEquals(position, folderList.firstVisibleItemIndex to folderList.firstVisibleItemScrollOffset)
+            assertSame(fixture.songs.first(), fixture.playedSong)
+            assertEquals(root.directSongs, fixture.playedSongs)
+            assertEquals(listOf("play"), fixture.calls)
+        }
+        // The parent button is in the first lazy item. Reveal it after verifying the restored scroll.
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        composeRule.onNodeWithContentDescription(text(R.string.library_folder_back_parent))
+            .assertIsDisplayed()
+            .performClick()
         composeRule.runOnIdle {
             assertEquals(null, fixture.navigation.selectedFolderId.value)
             assertSame(rootList, fixture.folderScroll.listStateFor(null))
@@ -448,19 +539,38 @@ class MusicBodyPresentationTest {
 
     private fun text(id: Int) = composeRule.activity.getString(id)
 
+    private fun expandAndPressBack(fixture: Fixture) {
+        composeRule.runOnIdle { fixture.overlays.playerMorphState.expand() }
+        pressPlayerBack(fixture)
+    }
+
+    private fun pressPlayerBack(fixture: Fixture) {
+        composeRule.runOnIdle {
+            assertEquals(PlayerPresentation.Expanded, fixture.overlays.playerMorphState.settledPresentation)
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.runOnIdle {
+            assertTrue(fixture.overlays.playerMorphState.isCollapsedAndIdle)
+        }
+    }
+
     private fun mount(): Fixture = Fixture().also { fixture ->
         composeRule.setContent { fixture.Content() }
     }
 
-    private class Fixture(dateAddedById: Map<Long, Long> = emptyMap()) {
-        val songs = (1L..3L).map { id ->
+    private class Fixture(
+        dateAddedById: Map<Long, Long> = emptyMap(),
+        private val playlistFolder: PlaylistFolder? = null,
+        songCount: Long = 3,
+    ) {
+        val songs = (1L..songCount).map { id ->
             Song(id, "Boundary track $id", "Boundary artist", "Boundary album", id.toInt(),
                 60_000L, Uri.parse("content://media/external/audio/media/$id"),
                 "/storage/emulated/0/Music/$id.mp3", "/storage/emulated/0/Music", null,
                 volumeName = "external_primary", relativePath = "Music/",
                 dateAddedEpochSeconds = dateAddedById[id] ?: 0L)
         }
-        val playlist = Playlist(42L, "Boundary playlist", songs.size)
+        val playlist = Playlist(42L, "Boundary playlist", songs.size, folderId = playlistFolder?.folderId)
         val playlistSongs = songs.mapIndexed { index, song ->
             PlaylistSong(song.id, playlist.playlistId, song.membershipKey(), index,
                 song.title, song.artist, song.album, song.duration, resolvedSong = song)
@@ -474,7 +584,6 @@ class MusicBodyPresentationTest {
         val padding = mutableStateOf(37.dp)
         val bodyMounted = mutableStateOf(true)
         val calls = mutableListOf<String>()
-        val launches = mutableListOf<PlaybackLaunchContext>()
         var playedSong: Song? = null
         var playedSongs: List<Song> = emptyList()
         var selectionClears = 0
@@ -573,20 +682,11 @@ class MusicBodyPresentationTest {
             onMessageDismissed = {},
         )
 
-        private fun captureLaunchContext() {
-            calls += "capture"
-            launches += capturePlaybackLaunchContext(
-                navigation.mainDestination.value, navigation.selectedLibraryTab.value,
-                navigation.selectedAlbumKey.value, navigation.selectedArtistName.value,
-                navigation.selectedGenreKey.value, navigation.selectedPlaylistId.value,
-                navigation.searchQuery.value, navigation.selectedFolderId.value
-            )
-        }
-
         @Composable
         fun Content() {
             navigation = rememberMusicNavigationState()
             overlays = rememberMusicOverlayState()
+            val lyrics = rememberPlayerLyricsTransitionState(false) {}
             help = remember(overlays) { SettingsHelpNavigation(overlays) }
             expectedPaddingPx = with(LocalDensity.current) { padding.value.roundToPx() }
             val selectionUi = LibrarySelectionUiEnvironment(
@@ -646,7 +746,7 @@ class MusicBodyPresentationTest {
                 unresolvedListeningHistoryCount = 0,
                 onToggleFavoriteClick = {},
                 playlists = listOf(playlist),
-                playlistFolders = emptyList(),
+                playlistFolders = listOfNotNull(playlistFolder),
                 selectedPlaylistStateId = navigation.selectedPlaylistId.value,
                 selectedPlaylistName = "Boundary playlist",
                 selectedPlaylistSongs = playlistSongs,
@@ -712,7 +812,7 @@ class MusicBodyPresentationTest {
                 spotifyImportActions = importActions,
                 navigationState = navigation,
                 librarySelectionUi = selectionUi,
-                isPlayerExpanded = false,
+                isPlayerExpanded = overlays.playerMorphState.isExpandedOrTransitioning,
                 folderBrowseIndex = folderIndex,
                 folderBrowseScrollStateHolder = folderScroll,
                 resolvedFolderId = navigation.selectedFolderId.value,
@@ -726,7 +826,6 @@ class MusicBodyPresentationTest {
                 addPlaylistToQueue = {},
                 onCloseSettings = { calls += "close-settings"; overlays.isSettingsScreenVisible.value = false },
                 clearPlaylistSelection = { returnToOrigin -> if (returnToOrigin) navigation.closePlaylist() else navigation.clearPlaylist() },
-                onRecordPlaybackLaunchContext = ::captureLaunchContext,
                 onExpandPlayer = {},
                 onShowSleepTimer = { calls += "sleep-timer" },
                 onShowAddToPlaylist = {},
@@ -746,8 +845,16 @@ class MusicBodyPresentationTest {
                 listeningHistoryReconciliationVisible = overlays.isListeningHistoryReconciliationVisible,
             )
             MaterialTheme {
-                CompositionLocalProvider(LocalLibrarySelectionUi provides selectionUi) {
+                CompositionLocalProvider(
+                    LocalLibrarySelectionUi provides selectionUi,
+                    LocalPlayerPresentationOwnsBack provides overlays.playerMorphState.shouldConsumeBack
+                ) {
                     if (bodyMounted.value) body(padding.value) else Text("Replacement content")
+                    PlayerPresentationBackHandler(
+                        morphState = overlays.playerMorphState,
+                        lyricsState = lyrics,
+                        isLyricsVisible = false
+                    )
                 }
             }
         }

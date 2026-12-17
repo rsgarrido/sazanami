@@ -408,11 +408,12 @@ internal fun ModernPlayerUtilityActions(
     tint: Color,
     modifier: Modifier = Modifier.fillMaxWidth(),
     moreEnabled: Boolean = true,
-    queueEnabled: Boolean = true
+    queueEnabled: Boolean = true,
+    moreAlpha: Float = if (moreEnabled) 1f else 0f
 ) {
     Row(modifier = modifier, horizontalArrangement = Arrangement.End) {
         if (onOpenMoreClick != null) {
-            ModernMoreButton(onClick = onOpenMoreClick, enabled = moreEnabled, tint = tint)
+            ModernMoreButton(onClick = onOpenMoreClick, enabled = moreEnabled, tint = tint, visualAlpha = moreAlpha)
         }
         ModernQueueHubButton(onClick = onOpenQueueClick, enabled = queueEnabled, tint = tint)
     }
