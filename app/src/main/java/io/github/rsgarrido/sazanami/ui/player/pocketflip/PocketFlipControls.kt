@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.player.RepeatMode
-import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsGestureRegion
 import io.github.rsgarrido.sazanami.ui.player.playerEndpointInput
 
 @Composable
@@ -83,8 +82,7 @@ internal fun PocketFlipControlHalf(
     morphBounds: PocketFlipMorphBounds? = null,
     sharedOwner: PocketFlipSharedOwner = PocketFlipSharedOwner.EXPANDED,
     deckDetailsDragModifier: Modifier = Modifier,
-    lyricsGestureModifier: Modifier = Modifier,
-    lyricsGestureRegion: PlayerLyricsGestureRegion? = null
+    lyricsGestureModifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
@@ -97,9 +95,6 @@ internal fun PocketFlipControlHalf(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .onGloballyPositioned { coordinates ->
-                    lyricsGestureRegion?.updateBottom(coordinates.boundsInRoot())
-                }
                 .then(lyricsGestureModifier),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically

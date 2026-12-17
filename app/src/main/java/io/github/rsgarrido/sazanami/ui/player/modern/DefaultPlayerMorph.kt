@@ -113,13 +113,7 @@ internal fun DefaultPlayerMorph(
                 DefaultPlayerMorphSpec.MetadataRevealEnd
             )
         } else if (expandedFallback) 1f else 0f,
-        controlsAlpha = if (ready) {
-            morphProgressWindow(
-                safeProgress,
-                DefaultPlayerMorphSpec.ControlsRevealStart,
-                DefaultPlayerMorphSpec.ControlsRevealEnd
-            )
-        } else if (expandedFallback) 1f else 0f,
+        controlsAlpha = if (ready) defaultMorphControlsReveal(safeProgress) else if (expandedFallback) 1f else 0f,
         expensiveContentActive = expandedFallback || ready && shouldRunDefaultExpandedWork(safeProgress),
         expandedOwnsPersistentContent = expandedFallback || expandedEndpoint
     )

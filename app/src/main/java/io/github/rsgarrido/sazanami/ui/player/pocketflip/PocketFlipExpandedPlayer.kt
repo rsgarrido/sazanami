@@ -17,13 +17,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.player.RepeatMode
-import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsGestureRegion
 import io.github.rsgarrido.sazanami.ui.player.theme.PlayerThemeTokens
 
 @Composable
@@ -59,7 +56,6 @@ fun PocketFlipExpandedPlayer(
     onMorphDragEnd: (Float) -> Unit = {},
     onMorphDragCancel: () -> Unit = {},
     lyricsGestureModifier: Modifier = Modifier,
-    lyricsGestureRegion: PlayerLyricsGestureRegion? = null,
     onViewArtwork: ((Song) -> Unit)? = null
 ) {
     val palette = remember(tokens) { PocketFlipPalette.from(tokens) }
@@ -96,9 +92,6 @@ fun PocketFlipExpandedPlayer(
                 compact = compact,
                 modifier = Modifier
                     .weight(if (compact) 0.54f else 0.57f)
-                    .onGloballyPositioned { coordinates ->
-                        lyricsGestureRegion?.updateTop(coordinates.boundsInRoot())
-                    }
                     .then(lyricsGestureModifier),
                 displayReveal = displayReveal,
                 inputEnabled = inputEnabled,
@@ -137,8 +130,7 @@ fun PocketFlipExpandedPlayer(
                 morphBounds = morphBounds,
                 sharedOwner = sharedOwner,
                 deckDetailsDragModifier = safeCollapseDragModifier,
-                lyricsGestureModifier = lyricsGestureModifier,
-                lyricsGestureRegion = lyricsGestureRegion
+                lyricsGestureModifier = lyricsGestureModifier
             )
         }
     }

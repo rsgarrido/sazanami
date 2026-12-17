@@ -2,7 +2,9 @@ package io.github.rsgarrido.sazanami.ui.player.modern
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerLayoutRequest
 import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerSection
+import io.github.rsgarrido.sazanami.player.customization.normalizeDefaultPlayerLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,6 +27,214 @@ class DefaultPlayerLayoutTest {
             appearance = appearance(artworkSize = ModernArtworkSize.COMPACT)
         )
         assertDp(289.dp, compactArtwork.artworkSize)
+    }
+
+    @Test
+    fun portraitArtworkChoicesShareTheStableDetailsBudgetAndKeepVisibleSizeSteps() {
+        val height = 790.dp
+        val insets = DefaultPlayerInsets(top = 24.dp, bottom = 24.dp)
+        for (showQuality in listOf(false, true)) {
+            val layouts = ModernArtworkSize.entries.map { size ->
+                resolveDefaultPlayerLayout(412.dp, height, insets,
+                    appearance = appearance(artworkSize = size, showQuality = showQuality))
+            }
+            assertTrue(layouts.all { it.arrangement == DefaultPlayerArrangement.Vertical && !it.scrollVertical })
+            val (compact, standard, large) = layouts
+            assertTrue(compact.artworkSize < standard.artworkSize)
+            assertTrue(large.artworkSize - standard.artworkSize >= 16.dp)
+            assertEquals(standard.minimumDetailsHeight, large.minimumDetailsHeight)
+            val usableHeight = height - insets.top - insets.bottom -
+                large.topContentPadding - ModernPlayerDefaults.ContentVerticalPadding
+            assertTrue(large.artworkSize + large.artworkDetailsGap + large.minimumDetailsHeight <= usableHeight)
+        }
+    }
+
+    @Test
+    fun largePortraitArtworkUsesOnlyThePaddingNeededToApproachItsWidthCap() {
+        val insets = DefaultPlayerInsets(top = 24.dp, bottom = 24.dp)
+        fun portrait(height: Dp, size: ModernArtworkSize) =
+            resolveDefaultPlayerLayout(412.dp, height, insets, appearance = appearance(artworkSize = size))
+
+        val compact = portrait(850.dp, ModernArtworkSize.COMPACT)
+        val standard = portrait(850.dp, ModernArtworkSize.STANDARD)
+        assertDp(160.dp + 185.dp * (0.78f / 1.18f), compact.artworkSize)
+        assertDp(160.dp + 185.dp * (1f / 1.18f), standard.artworkSize)
+        for (layout in listOf(compact, standard)) {
+            assertDp(12.dp, layout.topContentPadding)
+            assertDp(24.dp, layout.artworkDetailsGap)
+        }
+
+        val large = portrait(850.dp, ModernArtworkSize.LARGE)
+        assertFalse(large.scrollVertical)
+        assertDp(369.dp, large.artworkSize)
+        assertDp(4.dp, large.topContentPadding)
+        assertDp(8.dp, large.artworkDetailsGap)
+        // Large extends into its own margins, so the start of the details keeps its full budget.
+        assertDp(12.dp + 345.dp + 24.dp, large.topContentPadding + large.artworkSize + large.artworkDetailsGap)
+
+        val almostFits = portrait(880.dp, ModernArtworkSize.LARGE)
+        assertDp(380.dp, almostFits.artworkSize)
+        assertDp(7.dp, almostFits.topContentPadding)
+        assertDp(24.dp, almostFits.artworkDetailsGap)
+        val previewSized = portrait(900.dp, ModernArtworkSize.LARGE)
+        assertDp(380.dp, previewSized.artworkSize)
+        assertDp(12.dp, previewSized.topContentPadding)
+        assertDp(24.dp, previewSized.artworkDetailsGap)
+    }
+
+    @Test
+    fun verticalMetadataKeepsArtworkSizingAndRebalancesTheTitleAndProgressGaps() {
+        val insets = DefaultPlayerInsets(top = 24.dp, bottom = 24.dp)
+        val expectedWidths = listOf(306.dp, 160.dp + 235.dp * (1f / 1.18f), 380.dp)
+        ModernArtworkSize.entries.zip(expectedWidths).forEach { (size, width) ->
+            val appearance = appearance(artworkSize = size)
+            val before = resolveDefaultPlayerLayout(412.dp, 900.dp, insets, appearance = appearance)
+            val after = resolveDefaultPlayerLayout(412.dp, 900.dp, insets, appearance = appearance,
+                verticalPillHeight = 26.dp)
+            assertDp(width, before.artworkSize)
+            assertDp(before.artworkSize, after.artworkSize)
+            assertDp(24.dp, before.artworkDetailsGap)
+            assertDp(36.dp, after.artworkDetailsGap)
+            assertDp(10.dp, after.utilityProgressGapReduction)
+            assertFalse(after.scrollVertical)
+        }
+    }
+
+    @Test
+    fun verticalTraditionalReservesItsDensityTitleGapBeforeCappingArtwork() {
+        val insets = DefaultPlayerInsets(top = 24.dp, bottom = 24.dp)
+        val minimums = ModernLayoutDensity.entries.zip(listOf(24.dp, 32.dp, 40.dp))
+        for ((density, minimum) in minimums) for (showPill in listOf(false, true)) {
+            val (standard, large) = listOf(ModernArtworkSize.STANDARD, ModernArtworkSize.LARGE).map { size ->
+                resolveDefaultPlayerLayout(412.dp, 790.dp, insets,
+                    appearance = appearance(artworkSize = size, showQuality = showPill, density = density),
+                    verticalPillHeight = 26.dp).also { layout ->
+                    assertFalse(layout.scrollVertical)
+                    assertTrue(layout.artworkDetailsGap >= minimum)
+                    val usableHeight = 790.dp - insets.top - insets.bottom -
+                        layout.topContentPadding - ModernPlayerDefaults.ContentVerticalPadding
+                    assertTrue(layout.artworkSize + layout.minimumDetailsHeight <= usableHeight)
+                }
+            }
+            assertTrue(large.artworkSize >= standard.artworkSize + 16.dp)
+        }
+
+        val tight = appearance(artworkSize = ModernArtworkSize.LARGE)
+        val fitted = resolveDefaultPlayerLayout(412.dp, 790.dp, insets, appearance = tight, verticalPillHeight = 26.dp)
+        assertDp(32.dp, fitted.artworkDetailsGap)
+        assertDp(14.dp, fitted.utilityProgressGapReduction)
+        assertDp(307.dp, fitted.artworkSize)
+        val scrolling = resolveDefaultPlayerLayout(412.dp, 420.dp, insets, appearance = tight, verticalPillHeight = 26.dp)
+        assertTrue(scrolling.scrollVertical)
+        assertDp(32.dp, scrolling.artworkDetailsGap)
+    }
+
+    @Test
+    fun largePortraitReclaimsOnlyTheGapBeforeTransportWhenWaveformIsLast() {
+        val insets = DefaultPlayerInsets(top = 24.dp, bottom = 24.dp)
+        val order = listOf(DefaultPlayerSection.ARTWORK, DefaultPlayerSection.METADATA, DefaultPlayerSection.UTILITY_ACTIONS,
+            DefaultPlayerSection.PLAYBACK_CONTROLS, DefaultPlayerSection.PROGRESS)
+        val request = DefaultPlayerLayoutRequest().let { request ->
+            request.copy(sections = order.map { section -> request.sections.single { it.sectionId == section.id } })
+        }
+        val plan = normalizeDefaultPlayerLayout(request).configuration
+        fun resolve(height: Dp, size: ModernArtworkSize) =
+            resolveDefaultPlayerLayout(412.dp, height, insets,
+                appearance = appearance(artworkSize = size, controlSize = ModernControlSize.LARGE,
+                    waveformSize = ModernWaveformSize.TALL).let {
+                    it.copy(layout = it.layout.copy(metadataAlignment = ModernMetadataAlignment.CENTER))
+                },
+                layoutConfiguration = plan, verticalPillHeight = 26.dp)
+
+        val standard = resolve(848.dp, ModernArtworkSize.STANDARD)
+        val large = resolve(848.dp, ModernArtworkSize.LARGE)
+        assertDp(160.dp + 173.dp / 1.18f, standard.artworkSize)
+        assertDp(351.dp, large.artworkSize)
+        assertDp(0.dp, standard.utilityControlsGapReduction)
+        assertDp(10.dp, large.utilityControlsGapReduction)
+        val utilityControlsGap = playerSectionGapDp(DefaultPlayerSection.UTILITY_ACTIONS, DefaultPlayerSection.PLAYBACK_CONTROLS,
+            large.arrangement, large.density, utilityControlsGapReduction = large.utilityControlsGapReduction)
+        assertDp(8.dp, utilityControlsGap)
+        assertDp(341.dp + 18.dp, large.artworkSize + utilityControlsGap)
+        assertDp(32.dp, large.artworkDetailsGap)
+        assertDp(0.dp, large.utilityProgressGapReduction)
+        assertFalse(large.scrollVertical)
+        assertDp(848.dp - insets.top - insets.bottom - large.topContentPadding - ModernPlayerDefaults.ContentVerticalPadding,
+            large.artworkSize + large.minimumDetailsHeight)
+
+        val scrolling = resolve(560.dp, ModernArtworkSize.LARGE)
+        assertTrue(scrolling.scrollVertical)
+        assertDp(112.dp, scrolling.artworkSize)
+        assertDp(32.dp, scrolling.artworkDetailsGap)
+        assertDp(0.dp, scrolling.utilityControlsGapReduction)
+        val widthCapped = resolve(920.dp, ModernArtworkSize.LARGE)
+        assertDp(380.dp, widthCapped.artworkSize)
+        assertDp(0.dp, widthCapped.utilityControlsGapReduction)
+    }
+
+    @Test
+    fun verticalPillOnlyMetadataBudgetsThePillOnceAndKeepsUtilityHeightIndependent() {
+        val hidden = listOf("artwork", "title", "artist", "album", "elapsed_time", "total_time")
+        val layout = normalizeDefaultPlayerLayout(DefaultPlayerLayoutRequest(hiddenElementIds = hidden)).configuration
+        fun resolve(showPill: Boolean) = resolveDefaultPlayerLayout(260.dp, 500.dp, fontScale = 1.8f,
+            appearance = appearance(showQuality = showPill), layoutConfiguration = layout, verticalPillHeight = 30.dp)
+        val withPill = resolve(true)
+        val withoutPill = resolve(false)
+        assertDp(48.dp, requireNotNull(withPill.verticalUtilityHeight))
+        assertEquals(withPill.verticalUtilityHeight, withoutPill.verticalUtilityHeight)
+        assertDp(30.dp, withPill.minimumDetailsHeight - withoutPill.minimumDetailsHeight)
+        assertDp(48.dp, verticalUtilityActionHeight(96.dp))
+        assertDp(96.dp, verticalUtilityActionHeight(95.dp))
+    }
+
+    @Test
+    fun immersiveOverFadeOnlyOverlapsVisibleTextWithTheVerticalUtilityRow() {
+        val base = ModernPlayerAppearance.Default
+        val appearance = base.copy(artwork = base.artwork.copy(
+            presentation = ModernArtworkPresentation.IMMERSIVE,
+            fit = ModernArtworkFit.CROP,
+            immersiveTrackDetailsPlacement = ModernImmersiveTrackDetailsPlacement.OVER_FADE
+        ))
+        fun resolve(hidden: List<String>, showPill: Boolean = true) = resolveDefaultPlayerLayout(
+            412.dp, 900.dp, appearance = appearance.copy(layout = appearance.layout.copy(showAudioQualityBadge = showPill)),
+            layoutConfiguration = normalizeDefaultPlayerLayout(DefaultPlayerLayoutRequest(hiddenElementIds = hidden)).configuration,
+            verticalPillHeight = 26.dp)
+        assertTrue(resolve(emptyList()).immersiveTrackDetailsInset > 0.dp)
+        val albumOnly = listOf("title", "artist")
+        assertDp(13.dp, resolve(albumOnly).immersiveTrackDetailsInset)
+        assertDp(resolve(albumOnly, showPill = false).immersiveTrackDetailsInset, resolve(albumOnly).immersiveTrackDetailsInset)
+        val hiddenText = resolve(listOf("title", "artist", "album"))
+        assertDp(0.dp, hiddenText.immersiveTrackDetailsInset)
+        assertDp(48.dp, requireNotNull(hiddenText.verticalUtilityHeight))
+    }
+
+    @Test
+    fun safeWidthAndLargeTextCanStillClampStandardAndLargeToTheSameSize() {
+        fun sizes(width: Dp, height: Dp, insets: DefaultPlayerInsets, fontScale: Float) =
+            listOf(ModernArtworkSize.STANDARD, ModernArtworkSize.LARGE).map { artworkSize ->
+                resolveDefaultPlayerLayout(width, height, insets, fontScale, appearance(artworkSize = artworkSize))
+            }
+
+        val widthLimited = sizes(312.dp, 900.dp, DefaultPlayerInsets(left = 16.dp, right = 16.dp), 1f)
+        assertTrue(widthLimited.all { it.artworkSize == 248.dp })
+        val (standard, large) = sizes(412.dp, 740.dp, DefaultPlayerInsets(top = 12.dp, bottom = 8.dp), 2f)
+        assertDp(standard.artworkSize, large.artworkSize)
+        assertDp(standard.topContentPadding, large.topContentPadding)
+        assertDp(standard.artworkDetailsGap, large.artworkDetailsGap)
+        assertEquals(standard.scrollVertical, large.scrollVertical)
+    }
+
+    @Test
+    fun wideWaveformSizesItsArtworkInsideTheUpperRowWithoutTakingProgressSpace() {
+        val (standard, large) = listOf(ModernArtworkSize.STANDARD, ModernArtworkSize.LARGE).map { artworkSize ->
+            resolveDefaultPlayerLayout(1280.dp, 447.dp, appearance = appearance(artworkSize = artworkSize),
+                preferredLandscapeLayout = ModernLandscapeLayout.WIDE_WAVEFORM)
+        }
+        assertEquals(DefaultPlayerArrangement.WideWaveform, standard.arrangement)
+        assertEquals(standard.arrangement, large.arrangement)
+        assertTrue(large.artworkSize - standard.artworkSize >= 8.dp)
+        assertDp(standard.progressRegionHeight, large.progressRegionHeight)
+        assertTrue(large.artworkSize + large.regionGap + large.progressRegionHeight <= 423.dp)
     }
 
     @Test

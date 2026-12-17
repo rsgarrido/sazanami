@@ -82,14 +82,15 @@ internal fun DefaultPlayerPresentation(
         val insetPx = with(LocalDensity.current) { requireNotNull(layout).immersiveStatusBarInset.roundToPx() }
         if (insetPx > 0) remember(insetPx) { ImmersiveDetailsViewport(insetPx.toFloat()) } else null
     } else null
+    val gapReduction = layout?.utilityProgressGapReduction ?: 0.dp
     val flexibleGap: @Composable ColumnScope.() -> Unit = {
         when (appearance.layout.density) {
-            ModernLayoutDensity.COMPACT -> Spacer(modifier = Modifier.height(16.dp))
+            ModernLayoutDensity.COMPACT -> Spacer(modifier = Modifier.height(16.dp - gapReduction))
             ModernLayoutDensity.BALANCED -> Spacer(
-                modifier = Modifier.weight(1f, fill = false).heightIn(min = 18.dp, max = 72.dp)
+                modifier = Modifier.weight(1f, fill = false).heightIn(min = 18.dp - gapReduction, max = 72.dp - gapReduction)
             )
             ModernLayoutDensity.RELAXED -> Spacer(
-                modifier = Modifier.weight(1f).heightIn(min = 24.dp)
+                modifier = Modifier.weight(1f).heightIn(min = 24.dp - gapReduction)
             )
         }
     }
@@ -101,8 +102,9 @@ internal fun DefaultPlayerPresentation(
             .then(if (layout != null) {
                 if (immersive) Modifier.padding(layout.immersiveArtworkViewportPadding)
                 else Modifier.padding(layout.safePadding)
-                    .padding(horizontal = ModernPlayerDefaults.ContentHorizontalPadding,
-                        vertical = ModernPlayerDefaults.ContentVerticalPadding)
+                    .padding(start = ModernPlayerDefaults.ContentHorizontalPadding,
+                        top = layout.topContentPadding, end = ModernPlayerDefaults.ContentHorizontalPadding,
+                        bottom = ModernPlayerDefaults.ContentVerticalPadding)
             } else {
                 Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout))
                     .padding(horizontal = ModernPlayerDefaults.ContentHorizontalPadding,
@@ -228,7 +230,7 @@ internal fun DefaultPlayerPresentation(
                     if (runtimePlan == null) {
                         // Unchanged production path, including measurement placeholders and flexible gaps.
                         artwork()
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(layout?.artworkDetailsGap ?: DefaultVerticalArtworkDetailsGap))
                         metadata()
                         utilityActions()
                         afterUtilityActions()
@@ -241,7 +243,9 @@ internal fun DefaultPlayerPresentation(
                         DefaultPlayerSectionFlow(runtimePlan.sectionsIn(DefaultPlayerRegion.CONTENT), arrangement,
                             appearance, flexibleGap, artwork, metadata, utilityActions, progress, controls, afterUtilityActions,
                             immersive = immersive, immersiveDetailsViewport = immersiveDetailsViewport,
-                            trackDetailsInset = layout?.immersiveTrackDetailsInset ?: 0.dp)
+                            trackDetailsInset = layout?.immersiveTrackDetailsInset ?: 0.dp,
+                            artworkDetailsGap = layout?.artworkDetailsGap ?: DefaultVerticalArtworkDetailsGap,
+                            utilityControlsGapReduction = layout?.utilityControlsGapReduction ?: 0.dp)
                     }
                 }
             }
@@ -278,7 +282,9 @@ private fun ColumnScope.DefaultPlayerSectionFlow(
     controlsWidth: Dp? = null,
     immersive: Boolean = false,
     immersiveDetailsViewport: ImmersiveDetailsViewport? = null,
-    trackDetailsInset: Dp = 0.dp
+    trackDetailsInset: Dp = 0.dp,
+    artworkDetailsGap: Dp = DefaultVerticalArtworkDetailsGap,
+    utilityControlsGapReduction: Dp = 0.dp
 ) {
     sections.forEachIndexed { index, section ->
         if (trackDetailsInset > 0.dp && index < 2) {
@@ -292,7 +298,7 @@ private fun ColumnScope.DefaultPlayerSectionFlow(
                 VerticalPlayerGap.NONE -> Unit
                 VerticalPlayerGap.UTILITY_PROGRESS -> flexibleGap()
                 else -> Spacer(Modifier.height(playerSectionGapDp(sections[index - 1], section,
-                    arrangement, appearance.layout.density, immersive)))
+                    arrangement, appearance.layout.density, immersive, artworkDetailsGap, utilityControlsGapReduction)))
             }
             val content: @Composable () -> Unit = {
                 when (section) {
@@ -373,7 +379,9 @@ internal fun playerRegionGap(before: DefaultPlayerSection, after: DefaultPlayerS
 
 /** Minimum rendered adjacency, also used by the plan-aware sizing budget. */
 internal fun playerSectionGapDp(before: DefaultPlayerSection, after: DefaultPlayerSection,
-    arrangement: DefaultPlayerArrangement, density: ModernLayoutDensity, immersive: Boolean = false): Dp =
+    arrangement: DefaultPlayerArrangement, density: ModernLayoutDensity, immersive: Boolean = false,
+    artworkDetailsGap: Dp = DefaultVerticalArtworkDetailsGap,
+    utilityControlsGapReduction: Dp = 0.dp): Dp =
     if (immersive && before == DefaultPlayerSection.ARTWORK) {
         when (density) {
             ModernLayoutDensity.COMPACT -> 8.dp
@@ -382,10 +390,16 @@ internal fun playerSectionGapDp(before: DefaultPlayerSection, after: DefaultPlay
         }
     } else when (playerRegionGap(before, after, arrangement)) {
         VerticalPlayerGap.NONE -> 0.dp
-        VerticalPlayerGap.ARTWORK_METADATA -> 24.dp
+        VerticalPlayerGap.ARTWORK_METADATA -> artworkDetailsGap
         VerticalPlayerGap.PROGRESS_CONTROLS -> 18.dp
-        VerticalPlayerGap.UTILITY_PROGRESS, VerticalPlayerGap.STANDARD ->
-            if (density == ModernLayoutDensity.COMPACT) 16.dp else density.minimumFlexibleGapDp.dp
+        VerticalPlayerGap.UTILITY_PROGRESS, VerticalPlayerGap.STANDARD -> {
+            val gap = if (density == ModernLayoutDensity.COMPACT) 16.dp else density.minimumFlexibleGapDp.dp
+            if (arrangement == DefaultPlayerArrangement.Vertical &&
+                before == DefaultPlayerSection.UTILITY_ACTIONS && after == DefaultPlayerSection.PLAYBACK_CONTROLS
+            ) {
+                gap - utilityControlsGapReduction
+            } else gap
+        }
     }
 
 /** Semantic adjacency only; physical values reuse the legacy renderer's spacing above. */
@@ -408,11 +422,12 @@ internal fun ModernPlayerUtilityActions(
     tint: Color,
     modifier: Modifier = Modifier.fillMaxWidth(),
     moreEnabled: Boolean = true,
-    queueEnabled: Boolean = true
+    queueEnabled: Boolean = true,
+    moreAlpha: Float = if (moreEnabled) 1f else 0f
 ) {
     Row(modifier = modifier, horizontalArrangement = Arrangement.End) {
         if (onOpenMoreClick != null) {
-            ModernMoreButton(onClick = onOpenMoreClick, enabled = moreEnabled, tint = tint)
+            ModernMoreButton(onClick = onOpenMoreClick, enabled = moreEnabled, tint = tint, visualAlpha = moreAlpha)
         }
         ModernQueueHubButton(onClick = onOpenQueueClick, enabled = queueEnabled, tint = tint)
     }

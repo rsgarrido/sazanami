@@ -84,7 +84,6 @@ import io.github.rsgarrido.sazanami.performance.VisualizerPerformanceCounters
 import io.github.rsgarrido.sazanami.performance.tracePerformance
 import io.github.rsgarrido.sazanami.ui.player.theme.PlayerThemeTokens
 import io.github.rsgarrido.sazanami.ui.player.playerEndpointInput
-import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsGestureRegion
 import kotlin.math.abs
 
 @Composable
@@ -121,7 +120,6 @@ fun RetroRackExpandedPlayer(
     onMorphDragEnd: (Float) -> Unit = {},
     onMorphDragCancel: () -> Unit = {},
     lyricsGestureModifier: Modifier = Modifier,
-    lyricsGestureRegion: PlayerLyricsGestureRegion? = null,
     onViewArtwork: ((Song) -> Unit)? = null
 ) {
     val palette = remember(tokens) { RetroRackPalette.from(tokens) }
@@ -172,9 +170,6 @@ fun RetroRackExpandedPlayer(
             modifier = Modifier
                 .height(layoutProfile.mainDeckHeightDp.dp)
                 .graphicsLayer { alpha = deckReveal }
-                .onGloballyPositioned { coordinates ->
-                    lyricsGestureRegion?.updateTop(coordinates.boundsInRoot())
-                }
                 .then(lyricsGestureModifier),
             titleModifier = safeHeaderGesture,
             trailingAction = {
@@ -221,9 +216,6 @@ fun RetroRackExpandedPlayer(
                 .graphicsLayer {
                     alpha = spectrumReveal
                     scaleY = .92f + .08f * spectrumReveal
-                }
-                .onGloballyPositioned { coordinates ->
-                    lyricsGestureRegion?.updateBottom(coordinates.boundsInRoot())
                 }
                 .then(lyricsGestureModifier),
             titleModifier = safeHeaderGesture,

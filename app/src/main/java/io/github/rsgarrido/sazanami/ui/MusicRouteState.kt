@@ -23,8 +23,6 @@ import io.github.rsgarrido.sazanami.ui.library.restoreFolderBrowseSelection
 import io.github.rsgarrido.sazanami.ui.library.saveFolderBrowseSelection
 import io.github.rsgarrido.sazanami.ui.library.SearchCategory
 import io.github.rsgarrido.sazanami.ui.navigation.MainDestination
-import io.github.rsgarrido.sazanami.ui.navigation.PlaybackLaunchContext
-import io.github.rsgarrido.sazanami.ui.navigation.playbackLaunchContextSaver
 import io.github.rsgarrido.sazanami.ui.player.PlayerMorphState
 import io.github.rsgarrido.sazanami.ui.player.isCurrentNowPlayingTarget
 import io.github.rsgarrido.sazanami.ui.player.NowPlayingTrackInfoRequest
@@ -54,7 +52,6 @@ internal fun DetailEntryOrigin.sharedArtworkSourceScope(): LibrarySharedArtworkS
 class MusicNavigationState internal constructor(
     val mainDestination: MutableState<MainDestination>,
     val selectedLibraryTab: MutableState<LibraryTab>,
-    val playbackLaunchContext: MutableState<PlaybackLaunchContext>,
     val selectedArtistName: MutableState<String?>,
     val selectedAlbumKey: MutableState<String?>,
     val selectedGenreKey: MutableState<String?>,
@@ -172,9 +169,6 @@ class MusicNavigationState internal constructor(
 fun rememberMusicNavigationState(): MusicNavigationState {
     val mainDestination = rememberSaveable { mutableStateOf(MainDestination.HOME) }
     val selectedLibraryTab = rememberSaveable { mutableStateOf(LibraryTab.SONGS) }
-    val playbackLaunchContext = rememberSaveable(stateSaver = playbackLaunchContextSaver) {
-        mutableStateOf<PlaybackLaunchContext>(PlaybackLaunchContext.Home)
-    }
     val selectedArtistName = rememberSaveable { mutableStateOf<String?>(null) }
     val selectedAlbumKey = rememberSaveable { mutableStateOf<String?>(null) }
     val selectedGenreKey = rememberSaveable { mutableStateOf<String?>(null) }
@@ -219,7 +213,6 @@ fun rememberMusicNavigationState(): MusicNavigationState {
     return remember(
         mainDestination,
         selectedLibraryTab,
-        playbackLaunchContext,
         selectedArtistName,
         selectedAlbumKey,
         selectedGenreKey,
@@ -239,7 +232,6 @@ fun rememberMusicNavigationState(): MusicNavigationState {
         MusicNavigationState(
             mainDestination,
             selectedLibraryTab,
-            playbackLaunchContext,
             selectedArtistName,
             selectedAlbumKey,
             selectedGenreKey,
@@ -395,6 +387,15 @@ class MusicOverlayState internal constructor(
         transientState(MusicOverlayDestination.CREATE_PLAYLIST)
     val isSleepTimerDialogVisible =
         transientState(MusicOverlayDestination.SLEEP_TIMER)
+
+    internal fun playerOverlayBackAction(): (() -> Unit)? = when {
+        isTrackInformationVisible.value -> ::dismissTrackInformation
+        isArtworkViewerVisible.value -> ({ dismissArtworkViewer() })
+        isNowPlayingMoreVisible.value -> ::dismissNowPlayingMore
+        isExpandedUpNextSheetVisible.value -> ({ isExpandedUpNextSheetVisible.value = false })
+        isQueueHubVisible.value -> ({ isQueueHubVisible.value = false })
+        else -> null
+    }
 }
 
 internal class SettingsHelpNavigation(private val overlayState: MusicOverlayState) {

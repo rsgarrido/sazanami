@@ -17,13 +17,16 @@ class DefaultPlayerAdaptiveLayoutTest {
             controls = base.controls.copy(emphasis = ModernPlayPauseEmphasis.PROMINENT)
         )
         val insets = DefaultPlayerInsets(top = 24.dp)
-        for (size in ModernControlSize.entries) {
+        for (height in listOf(720.dp, 760.dp)) for (size in ModernControlSize.entries) {
             val customized = appearance.copy(controls = appearance.controls.copy(size = size))
-            val layout = resolveDefaultPlayerLayout(320.dp, 760.dp, insets, appearance = customized)
+            val layout = resolveDefaultPlayerLayout(320.dp, height, insets, appearance = customized)
             assertEquals(DefaultPlayerArrangement.Vertical, layout.arrangement)
             assertFalse(layout.scrollVertical)
-            // Each size spends the remaining height after the plan's budget, up to the 288 dp width.
-            assertDp(minOf(288.dp, 712.dp - layout.minimumDetailsHeight), layout.artworkSize)
+            // Use the same resolved padding as the foreground, including Large's top-padding allowance.
+            val padding = layout.foregroundPadding
+            val usableHeight = height - padding.calculateTopPadding() - padding.calculateBottomPadding()
+            assertDp(minOf(288.dp, usableHeight - layout.minimumDetailsHeight), layout.artworkSize)
+            if (height == 720.dp) assertTrue(layout.artworkSize < 288.dp)
         }
         val large = appearance.copy(controls = appearance.controls.copy(size = ModernControlSize.LARGE))
         assertEquals(288.dp, resolveDefaultPlayerLayout(320.dp, 760.dp, insets, appearance = large).artworkSize)

@@ -149,6 +149,14 @@ class DefaultPlayerPresetManagementTest {
         compose.onNodeWithText(text(R.string.settings_cancel)).performClick()
 
         row("defaultPlayerPreset-user-long").assertTextContains(longName)
+        val longRow = "defaultPlayerPreset-user-long"
+        val shortcut = listItem("$longRow-customize").assertIsDisplayed().fetchSemanticsNode()
+        val overflow = listItem("$longRow-actions").assertIsDisplayed().fetchSemanticsNode()
+        val rowBounds = row(longRow).fetchSemanticsNode().boundsInRoot
+        val minimumHitSize = with(shortcut.layoutInfo.density) { 48.dp.roundToPx().toFloat() }
+        assertTrue(shortcut.boundsInRoot.width >= minimumHitSize && shortcut.boundsInRoot.height >= minimumHitSize)
+        assertTrue(!shortcut.boundsInRoot.overlaps(rowBounds))
+        assertTrue(!shortcut.boundsInRoot.overlaps(overflow.boundsInRoot))
         row("defaultPlayerPreset-user-older-immersive").assertTextContains("immersive").performClick()
         awaitWritable { it.selectedIdentity == custom }
         row("defaultPlayerPreset-user-older-immersive").assertIsSelected()
@@ -157,7 +165,7 @@ class DefaultPlayerPresetManagementTest {
         val after = awaitWritable { it.selectedIdentity == builtIn }
         row("defaultPlayerPreset-builtIn-immersive").assertIsSelected()
         assertEquals(recovered.state.customPresets, after.catalog.state.customPresets)
-        menu("defaultPlayerPreset-user-older-immersive", R.string.default_player_presets_customize)
+        customize("defaultPlayerPreset-user-older-immersive")
         compose.runOnIdle { assertEquals(listOf(custom to after.replacementEpoch), customizationTargets) }
     }
 
@@ -169,9 +177,11 @@ class DefaultPlayerPresetManagementTest {
         }
         val before = awaitWritable()
         showManager()
+        row("defaultPlayerPreset-builtIn-minimal")
+        compose.onNodeWithTag("defaultPlayerPreset-builtIn-minimal-customize").assertDoesNotExist()
         menu("defaultPlayerPreset-builtIn-minimal", R.string.default_player_presets_customize_copy)
         compose.onNodeWithTag("defaultPlayerPresetName").assertDoesNotExist()
-        menu("defaultPlayerPreset-user-reading", R.string.default_player_presets_customize)
+        customize("defaultPlayerPreset-user-reading")
         compose.runOnIdle {
             assertEquals(
                 listOf(minimalId to before.replacementEpoch, custom to before.replacementEpoch),
@@ -195,7 +205,9 @@ class DefaultPlayerPresetManagementTest {
         assertEquals(created.identity, catalog.catalog.state.selectedIdentity)
 
         val createdTag = "defaultPlayerPreset-user-${created.identity.id}"
-        menu(createdTag, R.string.default_player_presets_rename)
+        openMenu(createdTag)
+        compose.onNodeWithText(text(R.string.default_player_presets_customize)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.default_player_presets_rename)).performClick()
         enterAndConfirm("READING")
         awaitWritable { it.customPresets.singleOrNull()?.name == "READING" }
         menu(createdTag, R.string.default_player_presets_duplicate)
@@ -239,6 +251,9 @@ class DefaultPlayerPresetManagementTest {
 
     @Test
     fun replacementClosesObsoleteDialogAndReadOnlyDoesNotExposeWritableSelection() {
+        runBlocking {
+            assertTrue(presets.duplicate(defaultId, "archived", "Archived") is DefaultPlayerPresetWriteResult.Success)
+        }
         val initialized = awaitWritable()
         showManager()
         listItem("defaultPlayerPresetCreate").performClick()
@@ -254,6 +269,8 @@ class DefaultPlayerPresetManagementTest {
         }
         compose.onNodeWithText(text(R.string.default_player_presets_read_only)).assertIsDisplayed()
         row("defaultPlayerPreset-builtIn-default").assertIsNotEnabled().assertIsNotSelected()
+        row("defaultPlayerPreset-user-archived").assertIsNotEnabled()
+        compose.onNodeWithTag("defaultPlayerPreset-user-archived-customize").assertDoesNotExist()
         listItem("defaultPlayerPresetCreate").assertIsNotEnabled()
         assertEquals(defaultId, awaitWritable().catalog.state.selectedIdentity)
     }
@@ -300,13 +317,22 @@ class DefaultPlayerPresetManagementTest {
         compose.onNodeWithText(text(res)).assertIsDisplayed()
     }
 
-    private fun menu(rowTag: String, choice: Int) {
+    private fun customize(rowTag: String) {
+        listItem("$rowTag-customize")
+            .assert(hasContentDescription(text(R.string.default_player_presets_customize))).performClick()
+    }
+
+    private fun openMenu(rowTag: String) {
         val actionTag = "$rowTag-actions"
         listItem(actionTag)
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodes(hasTestTag(actionTag) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag(actionTag).performClick()
+    }
+
+    private fun menu(rowTag: String, choice: Int) {
+        openMenu(rowTag)
         compose.onNodeWithText(text(choice)).performClick()
     }
 

@@ -26,6 +26,7 @@ import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.SmartPlaylistTemplate
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.player.PlaybackShuffleMode
+import io.github.rsgarrido.sazanami.ui.LocalPlayerPresentationOwnsBack
 import io.github.rsgarrido.sazanami.ui.library.LibraryDetailAnimatedContent
 import io.github.rsgarrido.sazanami.ui.library.LibraryViewOption
 
@@ -83,7 +84,7 @@ fun PlaylistsTabContent(
     val playlistCollectionStateHolder = rememberSaveableStateHolder()
     val returnToPlaylistRoot = { selectedFolderId = null }
 
-    BackHandler(enabled = selectedPlaylistId == null && selectedFolderId != null) {
+    BackHandler(enabled = !LocalPlayerPresentationOwnsBack.current && selectedPlaylistId == null && selectedFolderId != null) {
         returnToPlaylistRoot()
     }
     val artworkPicker = rememberLauncherForActivityResult(

@@ -39,8 +39,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.player.RepeatMode
-import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsGestureRegion
 import io.github.rsgarrido.sazanami.ui.player.theme.PlayerThemeTokens
 
 @Composable
@@ -86,8 +83,7 @@ fun PocketCassetteExpandedPlayer(
     onMorphDragBy: (Float) -> Unit = {},
     onMorphDragEnd: (Float) -> Unit = {},
     onMorphDragCancel: () -> Unit = {},
-    lyricsGestureModifier: Modifier = Modifier,
-    lyricsGestureRegion: PlayerLyricsGestureRegion? = null
+    lyricsGestureModifier: Modifier = Modifier
 ) {
     val palette = remember(tokens) { PocketCassettePalette.from(tokens) }
     val safeCollapseDragModifier = Modifier.pocketCassetteDownwardCollapseGesture(
@@ -122,8 +118,7 @@ fun PocketCassetteExpandedPlayer(
                     inputEnabled = inputEnabled,
                     headerReveal = headerReveal,
                     safeDragModifier = safeCollapseDragModifier,
-                    lyricsGestureModifier = lyricsGestureModifier,
-                    lyricsGestureRegion = lyricsGestureRegion
+                    lyricsGestureModifier = lyricsGestureModifier
                 )
 
                 PocketCassetteWindow(
@@ -164,8 +159,7 @@ fun PocketCassetteExpandedPlayer(
                     inputEnabled = inputEnabled,
                     morphBounds = morphBounds,
                     sharedOwner = sharedOwner,
-                    lyricsGestureModifier = lyricsGestureModifier,
-                    lyricsGestureRegion = lyricsGestureRegion
+                    lyricsGestureModifier = lyricsGestureModifier
                 )
 
                 PocketCassetteLowerSeam(
@@ -185,17 +179,13 @@ private fun PocketCassetteDeviceHeader(
     inputEnabled: Boolean,
     headerReveal: Float,
     safeDragModifier: Modifier,
-    lyricsGestureModifier: Modifier,
-    lyricsGestureRegion: PlayerLyricsGestureRegion?
+    lyricsGestureModifier: Modifier
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(if (compact) 48.dp else 54.dp)
             .graphicsLayer { alpha = headerReveal.coerceIn(0f, 1f) }
-            .onGloballyPositioned { coordinates ->
-                lyricsGestureRegion?.updateTop(coordinates.boundsInRoot())
-            }
             .then(lyricsGestureModifier),
         verticalAlignment = Alignment.CenterVertically
     ) {

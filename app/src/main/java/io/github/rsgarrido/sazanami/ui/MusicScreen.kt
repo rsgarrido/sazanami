@@ -76,7 +76,6 @@ import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.TagEditorResult
-import io.github.rsgarrido.sazanami.data.buildGenreCollections
 import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.player.audio.AudioOffloadPreference
 import io.github.rsgarrido.sazanami.player.audio.AudioOutputUiState
@@ -84,7 +83,6 @@ import io.github.rsgarrido.sazanami.player.replaygain.ReplayGainMode
 import io.github.rsgarrido.sazanami.player.PlaybackShuffleMode
 import io.github.rsgarrido.sazanami.ui.library.LibraryTab
 import io.github.rsgarrido.sazanami.ui.library.LibraryAlbumGroup
-import io.github.rsgarrido.sazanami.ui.library.buildLibraryAlbumGroups
 import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.ui.player.PlayerPresentation
 import io.github.rsgarrido.sazanami.ui.player.rememberNowPlayingMoreActionDispatcher
@@ -104,10 +102,6 @@ import io.github.rsgarrido.sazanami.ui.library.resolveFolderBrowseSelection
 import io.github.rsgarrido.sazanami.ui.library.isAlbumGroupAvailable
 import io.github.rsgarrido.sazanami.ui.library.metadataEditingSongs
 import io.github.rsgarrido.sazanami.ui.navigation.MainDestination
-import io.github.rsgarrido.sazanami.ui.navigation.PlaybackLaunchContext
-import io.github.rsgarrido.sazanami.ui.navigation.capturePlaybackLaunchContext
-import io.github.rsgarrido.sazanami.ui.navigation.playbackLaunchContextSaver
-import io.github.rsgarrido.sazanami.ui.navigation.withValidDetails
 import io.github.rsgarrido.sazanami.ui.playlist.rememberPlaylistSnackbarActions
 import io.github.rsgarrido.sazanami.ui.playlist.PlaylistPickerRequests
 import io.github.rsgarrido.sazanami.ui.player.theme.PlayerThemeTokenField
@@ -407,7 +401,6 @@ internal fun MusicScreen(
     val pocketHorizonNavigationState = rememberPocketHorizonNavigationState()
     var mainDestination by navigationState.mainDestination
     var selectedLibraryTab by navigationState.selectedLibraryTab
-    var playbackLaunchContext by navigationState.playbackLaunchContext
     var selectedArtistName by navigationState.selectedArtistName
     var selectedAlbumKey by navigationState.selectedAlbumKey
     var selectedGenreKey by navigationState.selectedGenreKey
@@ -483,7 +476,6 @@ internal fun MusicScreen(
     var isExpandedUpNextSheetVisible by overlayState.isExpandedUpNextSheetVisible
     var isQueueHubVisible by overlayState.isQueueHubVisible
     val isNowPlayingMoreVisible by overlayState.isNowPlayingMoreVisible
-    val isTrackInformationVisible by overlayState.isTrackInformationVisible
     var isCreatePlaylistDialogVisible by overlayState.isCreatePlaylistDialogVisible
     var playlistCreationFolderId by rememberSaveable { mutableStateOf<Long?>(null) }
     var isSleepTimerDialogVisible by overlayState.isSleepTimerDialogVisible
@@ -805,19 +797,6 @@ internal fun MusicScreen(
         }
     }
 
-    fun recordPlaybackLaunchContext() {
-        playbackLaunchContext = capturePlaybackLaunchContext(
-            mainDestination = mainDestination,
-            selectedLibraryTab = selectedLibraryTab,
-            selectedAlbumKey = selectedAlbumKey,
-            selectedArtistName = selectedArtistName,
-            selectedGenreKey = selectedGenreKey,
-            selectedPlaylistId = selectedPlaylistId,
-            searchQuery = searchQuery,
-            selectedFolderId = selectedFolderId
-        )
-    }
-
     fun clearPlaylistSelection(returnToOrigin: Boolean = false) {
         val hadSelection = selectedPlaylistId != null || selectedPlaylistStateId != null
         if (returnToOrigin) {
@@ -951,95 +930,10 @@ internal fun MusicScreen(
         )
     }
 
-    fun restorePlaybackLaunchContext() {
-        val validContext = playbackLaunchContext.withValidDetails(
-            albumKeys = buildLibraryAlbumGroups(songs).mapTo(mutableSetOf()) { album -> album.key },
-            artistNames = songs.mapTo(mutableSetOf()) { song ->
-                song.artist.ifBlank { "Unknown Artist" }
-            },
-            genreKeys = buildGenreCollections(songs).mapTo(mutableSetOf()) { genre ->
-                genre.key
-            },
-            playlistIds = playlists.mapTo(mutableSetOf()) { playlist -> playlist.playlistId },
-            folderBrowseIndex = folderBrowseIndex
-        )
-
-        lyricsTransitionState.snapToExpanded()
-        val restoredAlbumOrigin = navigationState.albumDetailOrigin.value
-        val restoredArtistOrigin = navigationState.artistDetailOrigin.value
-        val restoredPlaylistOrigin = navigationState.playlistDetailOrigin.value
-        navigationState.clearArtist()
-        navigationState.clearAlbum()
-        navigationState.clearFolder()
-        selectedGenreKey = null
-        clearPlaylistSelection()
-
-        when (validContext) {
-            PlaybackLaunchContext.Home -> {
-                mainDestination = MainDestination.HOME
-            }
-
-            is PlaybackLaunchContext.LibrarySection -> {
-                selectedLibraryTab = validContext.tab
-                searchQuery = ""
-                mainDestination = MainDestination.LIBRARY
-            }
-
-            is PlaybackLaunchContext.AlbumDetail -> {
-                navigationState.openAlbum(validContext.albumKey, restoredAlbumOrigin)
-                searchQuery = ""
-                mainDestination = MainDestination.LIBRARY
-            }
-
-            is PlaybackLaunchContext.ArtistDetail -> {
-                navigationState.openArtist(validContext.artistName, restoredArtistOrigin)
-                searchQuery = ""
-                mainDestination = MainDestination.LIBRARY
-            }
-
-            is PlaybackLaunchContext.GenreDetail -> {
-                selectedLibraryTab = LibraryTab.GENRES
-                selectedGenreKey = validContext.genreKey
-                searchQuery = ""
-                mainDestination = MainDestination.LIBRARY
-            }
-
-            is PlaybackLaunchContext.PlaylistDetail -> {
-                selectedLibraryTab = LibraryTab.PLAYLISTS
-                playlists.firstOrNull { playlist ->
-                    playlist.playlistId == validContext.playlistId
-                }?.let { playlist ->
-                    navigationState.openPlaylist(playlist.playlistId, restoredPlaylistOrigin)
-                    onPlaylistSelected(playlist)
-                }
-                searchQuery = ""
-                mainDestination = MainDestination.LIBRARY
-            }
-
-            is PlaybackLaunchContext.FolderDetail -> {
-                navigationState.openFolder(validContext.folderId)
-                searchQuery = ""
-                mainDestination = MainDestination.LIBRARY
-            }
-
-            is PlaybackLaunchContext.Search -> {
-                selectedLibraryTab = LibraryTab.SONGS
-                searchQuery = validContext.query
-                mainDestination = MainDestination.SEARCH
-            }
-        }
-    }
-
     BackHandler(
         enabled = songPendingTagEdit != null ||
                 batchMetadataEditorState != null ||
                 batchMetadataOperationState != null ||
-                isExpandedUpNextSheetVisible ||
-                isQueueHubVisible ||
-                isNowPlayingMoreVisible ||
-                isTrackInformationVisible ||
-                overlayState.isArtworkViewerVisible.value ||
-                playerMorphState.shouldConsumeBack ||
                 isFolderScreenVisible ||
                 isDiagnosticsScreenVisible ||
                 isEqualizerScreenVisible ||
@@ -1081,37 +975,8 @@ internal fun MusicScreen(
                 requestCloseTagEditor()
             }
 
-            isTrackInformationVisible -> {
-                overlayState.dismissTrackInformation()
-            }
-
-            overlayState.isArtworkViewerVisible.value -> {
-                overlayState.dismissArtworkViewer()
-            }
-
-            isNowPlayingMoreVisible -> {
-                overlayState.dismissNowPlayingMore()
-            }
-
-            isLyricsVisible -> {
-                lyricsTransitionState.returnToExpanded()
-            }
-
-            isExpandedUpNextSheetVisible -> {
-                isExpandedUpNextSheetVisible = false
-            }
-
-            isQueueHubVisible -> {
-                isQueueHubVisible = false
-            }
-
             librarySelectionUi.state.isActive -> {
                 librarySelectionUi.onClear()
-            }
-
-            playerMorphState.shouldConsumeBack -> {
-                playerMorphState.collapse()
-                restorePlaybackLaunchContext()
             }
 
             isFolderScreenVisible -> {
@@ -1336,7 +1201,6 @@ internal fun MusicScreen(
         addPlaylistToQueue = addPlaylistToQueue,
         onCloseSettings = ::closeSettings,
         clearPlaylistSelection = ::clearPlaylistSelection,
-        onRecordPlaybackLaunchContext = ::recordPlaybackLaunchContext,
         onExpandPlayer = playerMorphState::expand,
         onShowSleepTimer = onOpenSleepTimer,
         onShowAddToPlaylist = onShowAddToPlaylist,
@@ -1556,6 +1420,7 @@ internal fun MusicScreen(
                     liveDefault = liveDefault,
                     // Full-screen shell destinations already suppress the normal mini-player.
                     defaultWindowAllowed = shouldShowBottomMiniPlayer,
+                    dismissActivePlayerOverlay = overlayState.playerOverlayBackAction(),
                 )
                 val editorArrangement = if (isSettingsScreenVisible) {
                     liveDefault?.layout?.arrangement ?: resolveDefaultPlayerLayout(

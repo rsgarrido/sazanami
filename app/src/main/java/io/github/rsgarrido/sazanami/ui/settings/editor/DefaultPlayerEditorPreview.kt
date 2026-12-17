@@ -84,7 +84,7 @@ internal fun DefaultPlayerEditorPreview(
     Column(modifier) {
         EditorPreviewHeader(session, shell, expanded)
         if (expanded) {
-            val profile = remember(working, choice) { choice.resolve(working) }
+            val profile = choice.rememberProfile(working)
             val contentSize = if (canvasHeight == null) Modifier.weight(1f) else Modifier
             Column(contentSize.fillMaxWidth().testTag("default_player_editor_preview")) {
                 if (profile.layout.arrangement != choice.arrangement) {
@@ -284,7 +284,7 @@ private fun DefaultPlayerArrangement.label(): String = when (this) {
 }
 
 @Composable
-private fun rememberEditorSample(): DefaultPlayerPreviewData {
+internal fun rememberEditorSample(): DefaultPlayerPreviewData {
     val packageName = LocalContext.current.packageName
     val title = stringResource(R.string.default_player_editor_sample_track)
     val album = stringResource(R.string.default_player_editor_sample_album)

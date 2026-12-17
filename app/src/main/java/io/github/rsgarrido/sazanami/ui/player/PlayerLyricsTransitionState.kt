@@ -78,6 +78,11 @@ class PlayerLyricsTransitionState internal constructor(
         animateTo(closingDestination(progress, velocityY))
     }
 
+    fun cancelClosingDrag() {
+        isDragging = false
+        animateTo(PlayerSurfaceState.LYRICS)
+    }
+
     fun returnToExpanded() {
         isDragging = false
         animateTo(PlayerSurfaceState.EXPANDED)

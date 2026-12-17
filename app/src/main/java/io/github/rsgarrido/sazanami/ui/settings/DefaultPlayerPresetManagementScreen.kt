@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -189,7 +190,7 @@ internal fun DefaultPlayerPresetManagementScreen(
                         firstInGroup = index == 0,
                         lastInGroup = index == builtIns.lastIndex,
                         onSelect = { submit(DefaultPlayerPresetManagementAction.Select(preset.identity)) },
-                        onCustomize = { epoch?.let { onCustomize(preset.identity, it) } },
+                        onCustomize = epoch?.let { expectedEpoch -> { onCustomize(preset.identity, expectedEpoch) } },
                         onDuplicate = {
                             dialog = PresetDialog.Name(preset.identity, NameOperation.DUPLICATE,
                                 suggestedCopyName(context, presetName, catalog, builtInNames))
@@ -218,7 +219,7 @@ internal fun DefaultPlayerPresetManagementScreen(
                         firstInGroup = index == 0,
                         lastInGroup = index == customPresets.lastIndex,
                         onSelect = { submit(DefaultPlayerPresetManagementAction.Select(preset.identity)) },
-                        onCustomize = { epoch?.let { onCustomize(preset.identity, it) } },
+                        onCustomize = epoch?.let { expectedEpoch -> { onCustomize(preset.identity, expectedEpoch) } },
                         onDuplicate = {
                             dialog = PresetDialog.Name(preset.identity, NameOperation.DUPLICATE,
                                 suggestedCopyName(context, preset.name, catalog, builtInNames))
@@ -421,13 +422,14 @@ private fun PresetRow(
     firstInGroup: Boolean,
     lastInGroup: Boolean,
     onSelect: () -> Unit,
-    onCustomize: () -> Unit,
+    onCustomize: (() -> Unit)?,
     onDuplicate: () -> Unit,
     onRename: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null
 ) {
     val name = preset.displayName()
     val builtIn = preset is DefaultPlayerPreset.BuiltIn
+    val rowKey = presetRowKey(preset.identity)
     var menuOpen by remember(enabled) { mutableStateOf(false) }
     PresetGroupSurface(firstInGroup, lastInGroup) {
         Row(
@@ -439,7 +441,7 @@ private fun PresetRow(
         ) {
             Row(
                 Modifier.weight(1f)
-                    .testTag(presetRowKey(preset.identity))
+                    .testTag(rowKey)
                     .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
                     .heightIn(min = 56.dp)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -452,9 +454,18 @@ private fun PresetRow(
                     overflow = TextOverflow.Ellipsis, maxLines = 2
                 )
             }
+            if (!builtIn && onCustomize != null) {
+                IconButton(
+                    onClick = onCustomize,
+                    enabled = enabled,
+                    modifier = Modifier.size(48.dp).testTag("$rowKey-customize")
+                ) {
+                    Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.default_player_presets_customize))
+                }
+            }
             Box {
                 IconButton(enabled = enabled, onClick = { menuOpen = true }, modifier = Modifier.testTag(
-                    "${presetRowKey(preset.identity)}-actions"
+                    "$rowKey-actions"
                 )) {
                     Icon(
                         Icons.Default.MoreVert,
@@ -465,9 +476,11 @@ private fun PresetRow(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    PresetMenuItem(if (builtIn) R.string.default_player_presets_customize_copy else R.string.default_player_presets_customize) {
-                        menuOpen = false
-                        onCustomize()
+                    if (builtIn && onCustomize != null) {
+                        PresetMenuItem(R.string.default_player_presets_customize_copy) {
+                            menuOpen = false
+                            onCustomize()
+                        }
                     }
                     PresetMenuItem(R.string.default_player_presets_duplicate) {
                         menuOpen = false

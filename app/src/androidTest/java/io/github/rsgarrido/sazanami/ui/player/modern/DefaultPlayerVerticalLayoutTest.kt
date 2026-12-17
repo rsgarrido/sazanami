@@ -25,6 +25,7 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.player.audioquality.AudioQualityInfo
 import io.github.rsgarrido.sazanami.player.audioquality.AudioQualityRepository
+import io.github.rsgarrido.sazanami.player.audioquality.toDisplayText
 import io.github.rsgarrido.sazanami.player.customization.*
 import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerElement.*
 import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerSection
@@ -56,7 +57,7 @@ class DefaultPlayerVerticalLayoutTest {
     private lateinit var seekInput: ModernSeekbarInput
     private val seekEnvironment = DirectSeekGestureEnvironment({ DirectScrubAuthority(true, 1, 0, true) }) {}
 
-    private fun content() {
+    private fun content(useUtilityRow: Boolean = false, width: Int = 412) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(0.5f, fontScale.value),
                 LocalDirectSeekGestureEnvironment provides seekEnvironment) {
@@ -64,12 +65,15 @@ class DefaultPlayerVerticalLayoutTest {
                     val current = snapshot.value
                     val plan = DefaultPlayerRuntimePlan.from(current, DefaultPlayerArrangement.Vertical)
                     val style = ModernPlayerDefaults.style()
-                    val layout = resolveDefaultPlayerLayout(412.dp, height.value.dp,
-                        fontScale = fontScale.value, appearance = current.appearance).copy(artworkSize = 112.dp)
+                    val pillHeight = if (useUtilityRow) modernAudioQualityPillHeight() else null
+                    val layout = resolveDefaultPlayerLayout(width.dp, height.value.dp,
+                        fontScale = fontScale.value, appearance = current.appearance,
+                        layoutConfiguration = current.layout.takeIf { useUtilityRow },
+                        verticalPillHeight = pillHeight).copy(artworkSize = 112.dp)
                     carousel = rememberModernArtworkCarouselPresentation(displayedSong.value, null, null,
                         { calls += "previous" }, { calls += "next" })
                     scroll = rememberScrollState()
-                    Box(Modifier.requiredSize(412.dp, height.value.dp)
+                    Box(Modifier.requiredSize(width.dp, height.value.dp)
                         .consumeWindowInsets(WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout))) {
                         DefaultPlayerPresentation(current.appearance, layout, scrollState = scroll,
                             runtimePlan = plan.takeIf { planned.value },
@@ -88,12 +92,16 @@ class DefaultPlayerVerticalLayoutTest {
                                         onPersistentContentSizeChanged = { sizes += it },
                                         onOpenArtistClick = { calls += "artist" },
                                         onOpenAlbumClick = { calls += "album" },
-                                        onTrackInfoClick = { calls += "quality" })
+                                        onTrackInfoClick = { calls += "quality" },
+                                        verticalMetadata = useUtilityRow)
                                 }
                             },
                             utilityActions = {
                                 Slot(DefaultPlayerSection.UTILITY_ACTIONS) {
-                                    ModernPlayerUtilityActions({ calls += "more" }, { calls += "queue" }, style.contentColor)
+                                    val utility = layout.verticalUtilityHeight
+                                    if (utility != null) DefaultPlayerVerticalUtilityRow(
+                                        utility, style, { calls += "more" }, { calls += "queue" }
+                                    ) else ModernPlayerUtilityActions({ calls += "more" }, { calls += "queue" }, style.contentColor)
                                 }
                             },
                             progress = {
@@ -123,6 +131,112 @@ class DefaultPlayerVerticalLayoutTest {
         }
     }
 
+    @Test fun metadataPillFollowsTheLastVisibleLineAndKeepsBoundsStableAcrossQualityChanges() {
+        val available = AudioQualityInfo("FLAC", 16, 44_100, 830)
+        quality.value = available
+        content(useUtilityRow = true)
+        val queue = compose.onNodeWithContentDescription(compose.activity.getString(R.string.player_open_queues))
+        val more = compose.onNodeWithContentDescription(compose.activity.getString(R.string.player_more_actions))
+        val pill = compose.onNodeWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
+        val row = compose.onNodeWithTag(DefaultPlayerUtilityRowTag, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val queueBounds = queue.assertHasClickAction().fetchSemanticsNode().boundsInRoot
+        val moreBounds = more.assertHasClickAction().fetchSemanticsNode().boundsInRoot
+        for (target in listOf(queueBounds, moreBounds)) {
+            assertEquals(24f, target.width, .5f)
+            assertEquals(24f, target.height, .5f)
+        }
+        assertEquals(row.left, queueBounds.left, 1f)
+        assertEquals(row.right, moreBounds.right, 1f)
+        assertEquals(queueBounds.center.y, moreBounds.center.y, 1f)
+        assertTrue(queueBounds.right < moreBounds.left)
+        val lastLines = listOf(emptyList<DefaultPlayerElement>() to song().album,
+            listOf(ALBUM) to song().artist, listOf(ALBUM, ARTIST) to song().title)
+        for (alignment in ModernMetadataAlignment.entries) for ((hidden, lastLine) in lastLines) {
+            compose.runOnIdle {
+                val base = ModernPlayerAppearance.Default
+                snapshot.value = configuration(hidden, appearance = base.copy(
+                    layout = base.layout.copy(metadataAlignment = alignment)))
+                quality.value = available
+            }
+            val baseline = compose.runOnIdle { bounds.toMap() }
+            val metadata = baseline.getValue(DefaultPlayerSection.METADATA)
+            val textBounds = compose.onNodeWithText(lastLine, useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            for (result in listOf(available, AudioQualityInfo(null, null, null, null), null,
+                AudioQualityInfo("ALAC", 32, 384_000, 9_216))) {
+                compose.runOnIdle { quality.value = result }
+                if (result?.format == null) pill.assertDoesNotExist() else {
+                    val pillBounds = pill.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    assertEquals(textBounds.bottom + 2f, pillBounds.top, 1f)
+                    if (alignment == ModernMetadataAlignment.LEFT) {
+                        assertEquals(metadata.left, pillBounds.left, 1f)
+                    } else assertEquals(metadata.center.x, pillBounds.center.x, 1f)
+                    assertTrue(pillBounds.bottom <= baseline.getValue(DefaultPlayerSection.UTILITY_ACTIONS).top)
+                }
+                compose.runOnIdle {
+                    baseline.forEach { (section, rect) -> assertRectEquals(rect, bounds.getValue(section)) }
+                }
+            }
+        }
+        pill.performClick()
+        queue.performClick()
+        more.performClick()
+        compose.runOnIdle { assertEquals(listOf("quality", "queue", "more"), calls) }
+        val withPill = compose.runOnIdle { bounds.getValue(DefaultPlayerSection.METADATA).height }
+        compose.runOnIdle {
+            val current = snapshot.value
+            snapshot.value = current.copy(appearance = current.appearance.copy(
+                layout = current.appearance.layout.copy(showAudioQualityBadge = false)))
+        }
+        pill.assertDoesNotExist()
+        compose.runOnIdle { assertTrue(bounds.getValue(DefaultPlayerSection.METADATA).height < withPill) }
+    }
+
+    @Test fun pillOnlyMetadataKeepsItsReorderedSlotUntilDisabled() {
+        val hidden = listOf(ARTWORK, TITLE, ARTIST, ALBUM, ELAPSED_TIME, TOTAL_TIME)
+        val order = DefaultPlayerSection.entries.reversed()
+        snapshot.value = configuration(hidden, order)
+        fontScale.value = 1.8f
+        content(useUtilityRow = true, width = 260)
+        val row = compose.onNodeWithTag(DefaultPlayerUtilityRowTag)
+        val pill = compose.onNodeWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
+        val more = compose.onNodeWithContentDescription(compose.activity.getString(R.string.player_more_actions))
+        val queue = compose.onNodeWithContentDescription(compose.activity.getString(R.string.player_open_queues))
+        val initial = row.fetchSemanticsNode().boundsInRoot
+        val initialQueue = queue.fetchSemanticsNode().boundsInRoot
+        val initialMore = more.fetchSemanticsNode().boundsInRoot
+        val longQuality = AudioQualityInfo("FLAC", Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE)
+        pill.assertDoesNotExist()
+        compose.onNodeWithTag(DefaultPlayerSection.ARTWORK.id).assertDoesNotExist()
+        val reserved = compose.runOnIdle {
+            assertOrder(listOf(DefaultPlayerSection.PLAYBACK_CONTROLS, DefaultPlayerSection.PROGRESS,
+                DefaultPlayerSection.UTILITY_ACTIONS, DefaultPlayerSection.METADATA))
+            bounds.getValue(DefaultPlayerSection.METADATA)
+        }
+        compose.runOnIdle {
+            quality.value = longQuality
+        }
+        val pillBounds = pill.fetchSemanticsNode().boundsInRoot
+        assertEquals(reserved.left, pillBounds.left, 1f)
+        assertEquals(reserved.top, pillBounds.top, 1f)
+        assertTrue(initialQueue.bottom <= pillBounds.top)
+        compose.runOnIdle { assertRectEquals(reserved, bounds.getValue(DefaultPlayerSection.METADATA)) }
+        assertRectEquals(initialQueue, queue.fetchSemanticsNode().boundsInRoot)
+        assertRectEquals(initialMore, more.fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithText(requireNotNull(longQuality.toDisplayText()), useUnmergedTree = true).assertExists()
+        slider().assertExists()
+        compose.onNodeWithText(formatDuration(20_000)).assertDoesNotExist()
+        compose.onNodeWithText(formatDuration(180_000)).assertDoesNotExist()
+        compose.runOnIdle { snapshot.value = configuration(hidden, order, badge = false) }
+        pill.assertDoesNotExist()
+        compose.onNodeWithTag(DefaultPlayerSection.METADATA.id).assertDoesNotExist()
+        assertEquals(24f, row.fetchSemanticsNode().boundsInRoot.height, .5f)
+        assertEquals(initial.height, row.fetchSemanticsNode().boundsInRoot.height, .5f)
+        assertEquals(initialQueue.center.x, queue.fetchSemanticsNode().boundsInRoot.center.x, 1f)
+        assertEquals(initialMore.center.x, more.fetchSemanticsNode().boundsInRoot.center.x, 1f)
+    }
+
     @Composable private fun Slot(section: DefaultPlayerSection, content: @Composable () -> Unit) {
         val owner = remember { Any() }
         SideEffect { slotOwners[section] = owner }
@@ -132,6 +246,36 @@ class DefaultPlayerVerticalLayoutTest {
         Column(Modifier.testTag(section.id).onGloballyPositioned {
             bounds[section] = it.defaultPlayerDestinationBounds(unclipped = true)
         }) { content() }
+    }
+
+    @Test fun titleGapAppliesOnlyWhenVisibleTitleDirectlyFollowsArtwork() {
+        val standard = ModernPlayerAppearance.Default
+        height.value = 390
+        content(useUtilityRow = true)
+        val artwork = compose.onNodeWithTag(ArtworkViewerEntryTag, useUnmergedTree = true)
+        val title = compose.onNodeWithText(song().title, useUnmergedTree = true)
+        val artist = compose.onNodeWithText(song().artist, useUnmergedTree = true)
+        val play = compose.onNodeWithContentDescription(compose.activity.getString(R.string.player_play))
+        fun artworkBottom() = artwork.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.bottom
+        fun titleTop() = title.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        assertEquals(16f, titleTop() - artworkBottom(), 1f)
+        play.performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(scroll.maxValue > 0)
+            snapshot.value = configuration(order = listOf(DefaultPlayerSection.ARTWORK,
+                DefaultPlayerSection.UTILITY_ACTIONS, DefaultPlayerSection.METADATA,
+                DefaultPlayerSection.PROGRESS, DefaultPlayerSection.PLAYBACK_CONTROLS), appearance = standard)
+        }
+        artwork.performScrollTo().assertIsDisplayed()
+        val utility = compose.onNodeWithTag(DefaultPlayerUtilityRowTag, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(9f, utility.top - artworkBottom(), 1f)
+        assertEquals(9f, titleTop() - utility.bottom, 1f)
+
+        compose.runOnIdle { snapshot.value = configuration(hidden = listOf(TITLE), appearance = standard) }
+        title.assertDoesNotExist()
+        artwork.performScrollTo().assertIsDisplayed()
+        assertEquals(12f, artist.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top - artworkBottom(), 1f)
     }
 
     @Test fun explicitLegacyPlanMatchesUnplannedBoundsForEveryRecipeAndDensity() {

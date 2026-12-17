@@ -7,7 +7,6 @@ import io.github.rsgarrido.sazanami.ui.library.LibrarySortOption
 import io.github.rsgarrido.sazanami.ui.library.LibrarySortState
 import io.github.rsgarrido.sazanami.ui.library.LibraryTab
 import io.github.rsgarrido.sazanami.ui.navigation.MainDestination
-import io.github.rsgarrido.sazanami.ui.navigation.PlaybackLaunchContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -119,7 +118,6 @@ class DetailEntryOriginTest {
         return MusicNavigationState(
             mainDestination = mutableStateOf(destination),
             selectedLibraryTab = mutableStateOf(LibraryTab.SONGS),
-            playbackLaunchContext = mutableStateOf(PlaybackLaunchContext.Home),
             selectedArtistName = mutableStateOf(null),
             selectedAlbumKey = mutableStateOf(null),
             selectedGenreKey = mutableStateOf(null),

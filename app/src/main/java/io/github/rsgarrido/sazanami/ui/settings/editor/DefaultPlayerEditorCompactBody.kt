@@ -17,7 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -57,7 +56,7 @@ internal fun DefaultPlayerEditorCompactBody(
 ) {
     val choice = session.previewArrangement
     val expanded = session.isPreviewExpanded(DefaultPlayerEditorShell.Compact)
-    val profile = if (expanded) remember(working, choice) { choice.resolve(working) } else null
+    val profile = if (expanded) choice.rememberProfile(working) else null
 
     SubcomposeLayout(modifier) { constraints ->
         val width = constraints.maxWidth

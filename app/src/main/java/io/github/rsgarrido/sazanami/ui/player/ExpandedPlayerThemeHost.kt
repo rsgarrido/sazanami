@@ -144,7 +144,6 @@ internal fun ExpandedPlayerThemeHost(
     onCollapseClick: () -> Unit,
     playerMorphState: PlayerMorphState,
     lyricsTransitionState: PlayerLyricsTransitionState,
-    lyricsGestureRegion: PlayerLyricsGestureRegion,
     onOpenQueueHubClick: () -> Unit,
     onOpenMoreClick: () -> Unit,
     onToggleFavoriteClick: (Song) -> Unit,
@@ -248,7 +247,6 @@ internal fun ExpandedPlayerThemeHost(
                     onMorphDragBy = playerMorphState::dragBy,
                     onMorphDragEnd = playerMorphState::endDrag,
                     onMorphDragCancel = playerMorphState::cancelDrag,
-                    lyricsGestureRegion = lyricsGestureRegion,
                     onViewArtwork = onViewArtwork.takeIf { advanceActionsEnabled },
                     onOpenArtist = onOpenCurrentArtistClick.takeIf { advanceActionsEnabled },
                     onOpenAlbum = onOpenCurrentAlbumClick.takeIf { advanceActionsEnabled },
@@ -658,8 +656,7 @@ internal fun ExpandedPlayerThemeHost(
                             )
                         },
                         onMorphDragCancel = playerMorphState::cancelDrag,
-                        lyricsGestureModifier = lyricsDragModifier,
-                        lyricsGestureRegion = lyricsGestureRegion
+                        lyricsGestureModifier = lyricsDragModifier
                     ) }
             }
 
@@ -746,8 +743,7 @@ internal fun ExpandedPlayerThemeHost(
                             )
                         },
                         onMorphDragCancel = playerMorphState::cancelDrag,
-                        lyricsGestureModifier = lyricsDragModifier,
-                        lyricsGestureRegion = lyricsGestureRegion
+                        lyricsGestureModifier = lyricsDragModifier
                     )
                 }
             }
@@ -832,8 +828,7 @@ internal fun ExpandedPlayerThemeHost(
                             )
                         },
                         onMorphDragCancel = playerMorphState::cancelDrag,
-                        lyricsGestureModifier = lyricsDragModifier,
-                        lyricsGestureRegion = lyricsGestureRegion
+                        lyricsGestureModifier = lyricsDragModifier
                     )
                 }
             }
@@ -933,8 +928,7 @@ internal fun ExpandedPlayerThemeHost(
                             )
                         },
                         onMorphDragCancel = playerMorphState::cancelDrag,
-                        lyricsGestureModifier = lyricsDragModifier,
-                        lyricsGestureRegion = lyricsGestureRegion
+                        lyricsGestureModifier = lyricsDragModifier
                     )
                 }
             }

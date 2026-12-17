@@ -72,6 +72,7 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetVariant
 import io.github.rsgarrido.sazanami.ui.AppShellAccent
 import io.github.rsgarrido.sazanami.ui.AppShellTypography
+import io.github.rsgarrido.sazanami.ui.LocalPlayerPresentationOwnsBack
 import io.github.rsgarrido.sazanami.ui.home.LocalHomePinUi
 import io.github.rsgarrido.sazanami.ui.library.LibraryDetailAction
 import io.github.rsgarrido.sazanami.ui.library.LibraryDetailTopBar
@@ -149,7 +150,7 @@ fun PlaylistDetailScreen(
         displayedRows.mapNotNull(PlaylistSong::resolvedSong)
     }
 
-    BackHandler(enabled = isEditingOrder) {
+    BackHandler(enabled = isEditingOrder && !LocalPlayerPresentationOwnsBack.current) {
         isEditingOrder = false
     }
 

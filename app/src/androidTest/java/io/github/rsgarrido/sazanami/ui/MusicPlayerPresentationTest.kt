@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.ui
 
+import androidx.activity.compose.BackHandler
 import io.github.rsgarrido.sazanami.ui.player.pockethorizon.*
 import io.github.rsgarrido.sazanami.data.PocketHorizonAppearance
 import io.github.rsgarrido.sazanami.data.PocketHorizonConsoleFinish
@@ -11,6 +12,9 @@ import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.rsgarrido.sazanami.ui.state.LocalDirectSeekPreview
 import io.github.rsgarrido.sazanami.ui.lyrics.LyricsBackTag
+import io.github.rsgarrido.sazanami.ui.lyrics.LyricsHeaderDragTag
+import io.github.rsgarrido.sazanami.ui.lyrics.LyricsListTag
+import io.github.rsgarrido.sazanami.ui.lyrics.LyricsPlayPauseTag
 import io.github.rsgarrido.sazanami.ui.lyrics.LyricsScreenTag
 import io.github.rsgarrido.sazanami.ui.player.PlayerSurfaceState
 import androidx.activity.ComponentActivity
@@ -50,6 +54,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -141,12 +146,15 @@ import io.github.rsgarrido.sazanami.ui.library.LibrarySortDirection
 import io.github.rsgarrido.sazanami.ui.library.LibrarySortOption
 import io.github.rsgarrido.sazanami.ui.library.LibrarySortState
 import io.github.rsgarrido.sazanami.ui.library.sortedLibraryArtistGroups
+import io.github.rsgarrido.sazanami.lyrics.LyricsDocument
 import io.github.rsgarrido.sazanami.lyrics.LyricsPlaybackUiState
 import io.github.rsgarrido.sazanami.lyrics.LyricsUnavailableReason
+import io.github.rsgarrido.sazanami.lyrics.StaticLyricLine
 import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.player.audio.AudioOffloadPreference
 import io.github.rsgarrido.sazanami.player.replaygain.ReplayGainMode
 import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerLayoutRequest
+import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerSection
 import io.github.rsgarrido.sazanami.player.customization.normalizeDefaultPlayerLayout
 import io.github.rsgarrido.sazanami.ui.player.ArtworkViewerEntryTag
 import io.github.rsgarrido.sazanami.ui.player.PlayerEndpointBounds
@@ -199,7 +207,12 @@ import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerInsets
 import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerPreview
 import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerPreviewData
 import io.github.rsgarrido.sazanami.ui.settings.editor.DefaultPlayerEditorPreviewArrangement
-import io.github.rsgarrido.sazanami.ui.settings.editor.editorPreviewStatusBarHeight
+import io.github.rsgarrido.sazanami.ui.settings.editor.DefaultPlayerEditorDraft
+import io.github.rsgarrido.sazanami.ui.settings.editor.DefaultPlayerEditorSession
+import io.github.rsgarrido.sazanami.ui.settings.editor.EditorPreviewCanvas
+import io.github.rsgarrido.sazanami.ui.settings.editor.editorPreviewInsets
+import io.github.rsgarrido.sazanami.ui.settings.editor.rememberEditorSample
+import io.github.rsgarrido.sazanami.ui.settings.editor.rememberProfile
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkBorderColorMode
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkBorderThickness
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkCornerRounding
@@ -208,6 +221,10 @@ import io.github.rsgarrido.sazanami.ui.player.modern.ModernImmersiveArtworkCover
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernImmersiveArtworkFade
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernImmersiveTrackDetailsPlacement
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkTransitionStyle
+import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkSize
+import io.github.rsgarrido.sazanami.ui.player.modern.ModernMoreIconTag
+import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerMetadataPillTag
+import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerUtilityRowTag
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernCarouselSongs
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernGradientDirection
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernPlayerAppearance
@@ -222,6 +239,8 @@ import io.github.rsgarrido.sazanami.ui.player.modern.ModernSeekbarAppearance
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernTimingPlacement
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernTimingSize
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernLayoutDensity
+import io.github.rsgarrido.sazanami.ui.player.modern.ModernMetadataAlignment
+import io.github.rsgarrido.sazanami.ui.player.modern.MODERN_ARTWORK_SWIPE_DISTANCE_THRESHOLD_FRACTION
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernLandscapeLayout
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernSeekbarStyle
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernWaveformDensity
@@ -254,6 +273,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -2752,6 +2772,177 @@ class MusicPlayerPresentationTest {
     }
 
     @Test
+    fun backDismissesOneLayerAtATimeWithoutDispatchingPlayback() {
+        val fixture = Fixture(PlayerPresentation.Expanded).apply {
+            observeShellBack = true
+            provideLyricsForCurrentSong = true
+            lyricsVisible.value = true
+            queueVisible.value = true
+            queuedSongs.value = listOf(songs[0], songs[2])
+            progress.value = PlaybackProgressUiState(currentPosition = 43_000, duration = 180_000)
+            playing.value = true
+            shuffle.value = true
+            repeat.value = RepeatMode.ALL
+        }
+        val originalQueue = fixture.queuedSongs.value
+        val originalProgress = fixture.progress.value
+        composeRule.setContent { fixture.Content() }
+        fun back() = composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+
+        back()
+        composeRule.runOnIdle {
+            assertFalse(fixture.queueVisible.value)
+            assertTrue(fixture.lyricsVisible.value)
+            assertEquals(PlayerPresentation.Expanded, fixture.morph.settledPresentation)
+        }
+        back()
+        composeRule.runOnIdle {
+            assertFalse(fixture.lyricsVisible.value)
+            assertEquals(PlayerPresentation.Expanded, fixture.morph.settledPresentation)
+        }
+        composeRule.runOnIdle {
+            // A second press while collapse has been requested still belongs to the player.
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.runOnIdle {
+            assertTrue(fixture.morph.isCollapsedAndIdle)
+            assertEquals(0, fixture.shellBacks)
+            assertSame(fixture.songs[1], fixture.current.value)
+            assertSame(originalQueue, fixture.queuedSongs.value)
+            assertEquals(originalProgress, fixture.progress.value)
+            assertTrue(fixture.playing.value)
+            assertTrue(fixture.shuffle.value)
+            assertEquals(RepeatMode.ALL, fixture.repeat.value)
+            assertTrue(fixture.calls.isEmpty())
+            assertTrue(fixture.seeks.isEmpty())
+            assertTrue(fixture.songSelections.isEmpty())
+            assertTrue(fixture.openedAlbums.isEmpty())
+            assertTrue(fixture.openedArtists.isEmpty())
+        }
+        back()
+        composeRule.runOnIdle { assertEquals(1, fixture.shellBacks) }
+    }
+
+    @Test fun liveLyricsHeaderDragSurvivesTheInputGateAndLeavesListAndControlsIndependent() {
+        val portrait = DpSize(412.dp, 900.dp)
+        val tablet = DpSize(1200.dp, 720.dp)
+        val fixture = liveDefaultFixture().apply {
+            viewport.value = portrait
+            viewportDensity = .5f
+            shellLayout.value = MusicShellLayout()
+            provideLyricsForCurrentSong = true
+            observeShellBack = true
+        }
+        var touchSlop = 0f
+        composeRule.setContent {
+            val slop = LocalViewConfiguration.current.touchSlop
+            SideEffect { touchSlop = slop }
+            fixture.Content()
+        }
+
+        val root = composeRule.onRoot()
+        val screen = composeRule.onNodeWithTag(LyricsScreenTag)
+        val header = composeRule.onNodeWithTag(LyricsHeaderDragTag)
+        val list = composeRule.onNodeWithTag(LyricsListTag)
+        fun awaitLyrics() {
+            composeRule.waitUntil(5_000) {
+                fixture.lyrics.settledSurface == PlayerSurfaceState.LYRICS &&
+                    fixture.lyrics.progress == 1f && !fixture.lyrics.isDragging
+            }
+            screen.assertIsDisplayed()
+        }
+        fun awaitNowPlaying() {
+            composeRule.waitUntil(5_000) {
+                fixture.lyrics.settledSurface == PlayerSurfaceState.EXPANDED && fixture.lyrics.progress == 0f
+            }
+            screen.assertDoesNotExist()
+            awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+            composeRule.runOnIdle {
+                assertEquals(PlayerPresentation.Expanded, fixture.morph.settledPresentation)
+                assertEquals(0, fixture.shellBacks)
+            }
+        }
+
+        for (viewport in listOf(portrait, tablet)) {
+            composeRule.runOnIdle {
+                fixture.viewport.value = viewport
+                fixture.lyricsStateForSong = { song ->
+                    if (viewport == tablet) {
+                        LyricsPlaybackUiState.Unsynced(song,
+                            LyricsDocument.Unsynced(List(50) { index -> StaticLyricLine("Lyric line $index") }))
+                    } else {
+                        LyricsPlaybackUiState.Unavailable(song, LyricsUnavailableReason.NotFound)
+                    }
+                }
+            }
+            awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+            composeRule.runOnIdle { fixture.lyrics.openLyrics() }
+            awaitLyrics()
+
+            if (viewport == tablet) {
+                val listHeight = list.fetchSemanticsNode().boundsInRoot.height
+                fun scrollPosition() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+                assertEquals(0f, scrollPosition(), 0f)
+                list.performTouchInput {
+                    down(center)
+                    moveBy(Offset(0f, listHeight * .40f), delayMillis = 250)
+                    up()
+                }
+                awaitLyrics()
+                assertEquals(0f, scrollPosition(), 0f)
+                list.performTouchInput {
+                    down(center)
+                    moveBy(Offset(0f, -listHeight * .40f), delayMillis = 250)
+                    up()
+                }
+                assertTrue(scrollPosition() > 0f)
+                awaitLyrics()
+            }
+
+            fun dragPastDismissThreshold() {
+                val surfaceHeight = screen.fetchSemanticsNode().boundsInRoot.height
+                val start = header.fetchSemanticsNode().boundsInRoot.center - root.fetchSemanticsNode().positionInRoot
+                root.performTouchInput {
+                    down(start)
+                    moveBy(Offset(0f, touchSlop + surfaceHeight * .12f), delayMillis = 160)
+                }
+                composeRule.runOnIdle {
+                    assertTrue(fixture.lyrics.isDragging)
+                    assertFalse(fixture.lyrics.lyricsInteractive)
+                    assertTrue(fixture.lyrics.progress > PlayerLyricsTransitionState.CLOSE_THRESHOLD)
+                }
+                root.performTouchInput { moveBy(Offset(0f, surfaceHeight * .12f), delayMillis = 160) }
+                composeRule.runOnIdle {
+                    assertTrue(fixture.lyrics.isDragging)
+                    assertTrue(fixture.lyrics.progress <= PlayerLyricsTransitionState.CLOSE_THRESHOLD)
+                }
+            }
+
+            dragPastDismissThreshold()
+            root.performTouchInput { cancel() }
+            awaitLyrics()
+            dragPastDismissThreshold()
+            root.performTouchInput { up() }
+            awaitNowPlaying()
+            composeRule.runOnIdle {
+                assertTrue(fixture.calls.isEmpty())
+                assertTrue(fixture.seeks.isEmpty())
+                fixture.lyrics.openLyrics()
+            }
+            awaitLyrics()
+            composeRule.onNodeWithTag(LyricsPlayPauseTag).performTouchInput { click() }
+            composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+            awaitNowPlaying()
+            composeRule.runOnIdle {
+                assertEquals(listOf("play-pause"), fixture.calls)
+                assertTrue(fixture.seeks.isEmpty())
+                fixture.calls.clear()
+            }
+        }
+    }
+
+    @Test
     fun miniControlsQueueAndTimerReachTheSuppliedEntryCallbacks() {
         val fixture = mount()
         composeRule.runOnIdle {
@@ -2914,6 +3105,339 @@ class MusicPlayerPresentationTest {
         }
         composeRule.onNodeWithTag(ArtworkViewerEntryTag).performTouchInput { swipeRight(durationMillis = 350) }
         composeRule.runOnIdle { assertEquals(listOf("next", "previous"), fixture.calls) }
+    }
+
+    @Test
+    fun liveDefaultMoreStaysPlacedThroughReversalCancellationAndConsecutiveTrackTransitions() {
+        val fixture = liveDefaultFixture { song ->
+            val name = if (song.id == 3L) "utility-row.unknown" else "utility-row.flac"
+            song.copy(displayName = name, filePath = "/fixture/$name",
+                uri = Uri.parse("content://fixture/utility/${song.id}"), dateModifiedEpochSeconds = 8173L)
+        }.apply {
+            viewport.value = DpSize(412.dp, 900.dp)
+            // Keep portrait geometry on landscape tablets and leave room for a real partial drag.
+            viewportDensity = 0.5f
+            playerInsets.value = editorPreviewInsets
+            shellLayout.value = MusicShellLayout()
+        }
+        composeRule.setContent { fixture.Content() }
+        val initial = awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        assertEquals(initial.description, DefaultPlayerArrangement.Vertical, initial.arrangement)
+        val glyph = composeRule.onNodeWithTag(ModernMoreIconTag, useUnmergedTree = true)
+        val more = composeRule.onNodeWithContentDescription(text(R.string.player_more_actions))
+        val queue = composeRule.onNodeWithContentDescription(text(R.string.player_open_queues))
+        val queueBounds = queue.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val moreBounds = glyph.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(queueBounds.right < moreBounds.left)
+        val artwork = initial.expanded.artwork
+        val pill = composeRule.onNodeWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
+                .fetchSemanticsNodes().size == 1
+        }
+        val pillBounds = pill.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val root = composeRule.onRoot()
+        val artworkCenter = artwork.center - root.fetchSemanticsNode().positionInRoot
+        val carousel = composeRule.runOnIdle { requireNotNull(fixture.liveDefault?.carousel).state }
+        val swipeThreshold = composeRule.runOnIdle {
+            carousel.artworkWidthPx * MODERN_ARTWORK_SWIPE_DISTANCE_THRESHOLD_FRACTION
+        }
+        val originalSong = composeRule.runOnIdle { fixture.current.value }
+        fun assertVisibleWithoutClick() {
+            assertRectNear(moreBounds, glyph.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+            assertRectNear(queueBounds, queue.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+            more.assertDoesNotExist()
+        }
+        root.performTouchInput {
+            down(artworkCenter)
+            moveBy(Offset(swipeThreshold, 0f), delayMillis = 160)
+        }
+        val reverseBy = composeRule.runOnIdle {
+            assertTrue("The first drag must move the artwork", carousel.offsetX > 0f)
+            // Touch slop is consumed on the first leg. Reverse from the actual artwork offset so
+            // cancelling this partial drag exercises spring-back instead of requesting the next track.
+            -swipeThreshold / 2f - carousel.offsetX
+        }
+        assertVisibleWithoutClick()
+        pill.assertDoesNotExist()
+        root.performTouchInput { moveBy(Offset(reverseBy, 0f), delayMillis = 180) }
+        composeRule.runOnIdle {
+            val offset = carousel.offsetX
+            assertTrue("Reversed offset $offset must be negative and within the ${swipeThreshold}px swipe threshold",
+                offset < 0f && offset > -swipeThreshold)
+        }
+        assertVisibleWithoutClick()
+        pill.assertDoesNotExist()
+        root.performTouchInput { cancel() }
+        composeRule.waitUntil(5_000) { composeRule.runOnIdle { carousel.isIdle } }
+        composeRule.runOnIdle {
+            assertTrue("A cancelled partial drag must not dispatch track navigation", fixture.calls.isEmpty())
+            assertEquals(originalSong, fixture.current.value)
+        }
+        more.assertIsDisplayed().performClick()
+        queue.assertIsDisplayed().performClick()
+        assertRectNear(pillBounds, pill.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+        pill.assert(hasClickAction()).performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf("more", "queue"), fixture.calls)
+            assertEquals(listOf(fixture.current.value), fixture.trackInfo)
+            fixture.calls.clear()
+        }
+
+        composeRule.mainClock.autoAdvance = false
+        try {
+            // Confirm each qualifying swipe in the same UI turn so timeout cannot replace the
+            // transition while this test steps through the player animation frame by frame.
+            for ((index, sign) in listOf(2 to -1f, 1 to 1f)) {
+                composeRule.runOnIdle {
+                    carousel.startDrag()
+                    carousel.dragBy(sign * carousel.artworkWidthPx * .45f)
+                    carousel.settle(0f, requireNotNull(fixture.current.value).id)
+                    fixture.current.value = fixture.songs[index]
+                    fixture.previous.value = fixture.songs[index - 1]
+                    fixture.next.value = fixture.songs.getOrNull(index + 1)
+                }
+                composeRule.mainClock.advanceTimeBy(80)
+                assertVisibleWithoutClick()
+                pill.assertDoesNotExist()
+                composeRule.mainClock.advanceTimeBy(350)
+                assertRectNear(moreBounds, glyph.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+                more.assertIsDisplayed()
+                if (index == 2) pill.assertDoesNotExist()
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
+                .fetchSemanticsNodes().size == 1
+        }
+        pill.assert(hasClickAction())
+        more.performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf("next", "previous", "more"), fixture.calls)
+            fixture.morph.beginDrag(1_000f)
+            fixture.morph.dragBy(60f)
+        }
+        assertVisibleWithoutClick()
+        composeRule.runOnIdle { fixture.morph.cancelDrag() }
+        more.assertIsDisplayed()
+        assertRectNear(moreBounds, glyph.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
+    fun liveDefaultMoreFollowsVerticalMorphAndWaitsForSettledInput() {
+        val fixture = liveDefaultFixture().apply { provideLyricsForCurrentSong = true }
+        composeRule.setContent { fixture.Content() }
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        val glyph = composeRule.onNodeWithTag(ModernMoreIconTag, useUnmergedTree = true)
+        val more = composeRule.onNodeWithContentDescription(text(R.string.player_more_actions))
+        val expanded = glyph.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+        fun setDragProgress(progress: Float) {
+            composeRule.runOnIdle { fixture.morph.updateProgressFromDrag(progress) }
+            composeRule.runOnIdle { assertEquals(progress, fixture.morph.progress, .001f) }
+        }
+
+        fun assertVisualOnly() {
+            assertRectNear(expanded, glyph.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+            more.assertDoesNotExist()
+        }
+
+        composeRule.runOnIdle { fixture.morph.beginDragWithRange(1_000f) }
+        assertVisualOnly()
+        setDragProgress(.80f)
+        assertVisualOnly()
+        setDragProgress(.40f)
+        glyph.assertDoesNotExist()
+        setDragProgress(.80f)
+        assertVisualOnly()
+        composeRule.runOnIdle { fixture.morph.cancelDrag() }
+        more.assertIsDisplayed()
+        assertRectNear(expanded, glyph.fetchSemanticsNode().boundsInRoot)
+
+        composeRule.runOnIdle { fixture.morph.collapse() }
+        composeRule.runOnIdle { assertTrue(fixture.morph.isCollapsedAndIdle) }
+        glyph.assertDoesNotExist()
+        more.assertDoesNotExist()
+        composeRule.runOnIdle { fixture.morph.beginDragWithRange(1_000f) }
+        setDragProgress(.80f)
+        assertVisualOnly()
+        setDragProgress(1f)
+        assertVisualOnly()
+        composeRule.runOnIdle { fixture.morph.expand() }
+        more.assertIsDisplayed()
+
+        composeRule.runOnIdle { fixture.lyrics.openLyrics() }
+        composeRule.onNodeWithTag(LyricsScreenTag).assertIsDisplayed()
+        glyph.assertDoesNotExist()
+        more.assertDoesNotExist()
+        composeRule.runOnIdle { fixture.lyrics.returnToExpanded() }
+        more.assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(listOf("more"), fixture.calls) }
+    }
+
+    @Test fun liveDefaultExpandsTheLargeArtworkFrameAndKeepsItsTransportAnchorsAcrossTracks() {
+        val fixture = liveDefaultFixture { song ->
+            when (song.id) {
+                1L -> song.copy(title = "Long track title with several words ".repeat(5).trim())
+                3L -> song.copy(artist = "", album = "", albumArtUri = null,
+                    displayName = "sizing-fixture.unknown", uri = Uri.parse("content://fixture/title-gap/3"))
+                else -> song.copy(displayName = "sizing-fixture.flac", uri = Uri.parse("content://fixture/title-gap/2"))
+            }
+        }.apply {
+            viewport.value = DpSize(412.dp, 790.dp)
+            playerInsets.value = DefaultPlayerInsets(top = 24.dp, bottom = 24.dp)
+        }
+        composeRule.setContent { fixture.Content() }
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        val base = composeRule.runOnIdle { requireNotNull(fixture.liveDefault).applied }
+        val pill = composeRule.onNodeWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
+        val large = listOf(false, true).map { showPill ->
+            val (standard, large) = listOf(ModernArtworkSize.STANDARD, ModernArtworkSize.LARGE).map { size ->
+                val requested = base.copy(appearance = base.appearance.copy(
+                    artwork = base.appearance.artwork.copy(size = size),
+                    layout = base.appearance.layout.copy(showAudioQualityBadge = showPill)
+                ))
+                composeRule.runOnIdle { fixture.committedDefault.value = requested }
+                awaitLiveApplied(fixture, requested)
+                val expanded = awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+                if (showPill) {
+                    composeRule.waitUntil(5_000) {
+                        composeRule.onAllNodesWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
+                            .fetchSemanticsNodes().size == 1
+                    }
+                    pill.assertIsDisplayed()
+                } else pill.assertDoesNotExist()
+                val artwork = composeRule.onNodeWithTag(ArtworkViewerEntryTag).fetchSemanticsNode()
+                val title = renderedDefaultMetadataNode(requireNotNull(fixture.current.value).title).fetchSemanticsNode()
+                val renderedGap = title.boundsInRoot.top - artwork.boundsInRoot.bottom
+                val minimum = with(artwork.layoutInfo.density) { 32.dp.roundToPx().toFloat() }
+                assertTrue("$size with pill=$showPill: rendered title gap $renderedGap px", renderedGap >= minimum - 1f)
+                expanded
+            }
+            assertTrue(large.expanded.artwork.width > standard.expanded.artwork.width)
+            assertEquals(large.expanded.artwork.width, large.expanded.artwork.height, 1f)
+            assertInside(large.frame.boundsInRoot, large.expanded.artwork)
+            large
+        }.last()
+
+        fun transportBounds() = listOf(R.string.player_shuffle_off, R.string.player_repeat_off, R.string.player_play)
+            .map { composeRule.onNodeWithContentDescription(text(it)).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+        val controls = transportBounds()
+        val waveform = placedProgressBounds()
+        for (song in listOf(fixture.songs[0], fixture.songs[2])) {
+            composeRule.runOnIdle {
+                fixture.current.value = song
+                fixture.previous.value = null
+                fixture.next.value = null
+            }
+            renderedDefaultMetadataNode(song.title).assertExists()
+            val current = awaitExpandedSnapshot(fixture, requireLiveArtwork = song.albumArtUri != null)
+            assertRectNear(large.expanded.artwork, current.expanded.artwork)
+            assertRectNear(waveform, placedProgressBounds())
+            controls.zip(transportBounds()).forEach { (expected, actual) -> assertRectNear(expected, actual) }
+            if (song.id == 3L) pill.assertDoesNotExist()
+        }
+    }
+
+    @Test fun liveLargeReclaimsTheUtilityGapWhenTheWaveformFollowsTransport() {
+        val fixture = liveDefaultFixture { song ->
+            val available = song.id == 2L
+            song.copy(
+                title = if (available) song.title else "A longer title that fills both lines of the track metadata ".repeat(3),
+                displayName = if (available) "reclaim-height.flac" else "reclaim-height.unknown",
+                uri = Uri.parse("content://fixture/reclaim-height/${song.id}")
+            )
+        }.apply {
+            viewport.value = DpSize(412.dp, 848.dp)
+            playerInsets.value = editorPreviewInsets
+            previous.value = null
+            next.value = null
+        }
+        val order = listOf(DefaultPlayerSection.ARTWORK, DefaultPlayerSection.METADATA, DefaultPlayerSection.UTILITY_ACTIONS,
+            DefaultPlayerSection.PLAYBACK_CONTROLS, DefaultPlayerSection.PROGRESS)
+        val request = DefaultPlayerLayoutRequest().let { request ->
+            request.copy(sections = order.map { section -> request.sections.single { it.sectionId == section.id } })
+        }
+        val base = fixture.appearance.value
+        val standard = DefaultPlayerConfigurationSnapshot(base.copy(
+            artwork = base.artwork.copy(size = ModernArtworkSize.STANDARD),
+            controls = base.controls.copy(size = ModernControlSize.LARGE),
+            seekbar = base.seekbar.copy(style = ModernSeekbarStyle.WAVEFORM_PREVIEW, waveformSize = ModernWaveformSize.TALL),
+            layout = base.layout.copy(metadataAlignment = ModernMetadataAlignment.CENTER, showAudioQualityBadge = true)
+        ), normalizeDefaultPlayerLayout(request).configuration)
+        fixture.committedDefault.value = standard
+        composeRule.setContent { fixture.Content() }
+
+        val artwork = composeRule.onNodeWithTag(ArtworkViewerEntryTag)
+        val pill = composeRule.onNodeWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
+        val queue = composeRule.onNodeWithContentDescription(text(R.string.player_open_queues))
+        val more = composeRule.onNodeWithContentDescription(text(R.string.player_more_actions))
+        val play = composeRule.onNodeWithContentDescription(text(R.string.player_play))
+        fun waitForPill() {
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
+                    .fetchSemanticsNodes().size == 1
+            }
+        }
+        fun controls() = listOf(queue, more, play).map { it.assertIsDisplayed().fetchSemanticsNode().boundsInRoot } +
+            placedProgressBounds()
+        fun titleBounds() = renderedDefaultMetadataNode(requireNotNull(fixture.current.value).title)
+            .fetchSemanticsNode().boundsInRoot
+
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        waitForPill()
+        val density = artwork.fetchSemanticsNode().layoutInfo.density
+        fun pixels(dp: Dp) = with(density) { dp.roundToPx().toFloat() }
+        val artworkBefore = artwork.fetchSemanticsNode().boundsInRoot
+        val titleBefore = titleBounds()
+        val pillBefore = pill.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val (queueBefore, moreBefore, playBefore, progressBefore) = controls()
+        assertEquals(pixels(18.dp), playBefore.top - maxOf(queueBefore.bottom, moreBefore.bottom), 1f)
+        assertTrue(queueBefore.top - pillBefore.bottom > 0f)
+
+        val large = standard.copy(appearance = standard.appearance.copy(
+            artwork = standard.appearance.artwork.copy(size = ModernArtworkSize.LARGE)
+        ))
+        composeRule.runOnIdle { fixture.committedDefault.value = large }
+        awaitLiveApplied(fixture, large)
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        waitForPill()
+        val artworkAfter = artwork.fetchSemanticsNode().boundsInRoot
+        val titleAfter = titleBounds()
+        val pillAfter = pill.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val largeControls = controls()
+        val (queueAfter, moreAfter, playAfter, progressAfter) = largeControls
+        assertTrue(artworkAfter.height > artworkBefore.height + pixels(20.dp))
+        assertEquals(pixels(32.dp), titleBefore.top - artworkBefore.bottom, 1f)
+        assertEquals(pixels(32.dp), titleAfter.top - artworkAfter.bottom, 1f)
+        assertEquals(titleAfter.top - titleBefore.top, pillAfter.top - pillBefore.top, 1f)
+        assertEquals(queueBefore.top - pillBefore.bottom, queueAfter.top - pillAfter.bottom, 1f)
+        for (target in listOf(queueAfter, moreAfter)) {
+            assertEquals(pixels(48.dp), target.height, 1f)
+            assertTrue(target.top >= pillAfter.bottom)
+        }
+        assertEquals(pixels(8.dp), playAfter.top - maxOf(queueAfter.bottom, moreAfter.bottom), 1f)
+        assertEquals(progressBefore.top - playBefore.bottom, progressAfter.top - playAfter.bottom, 1f)
+        assertTrue(progressAfter.top >= playAfter.bottom)
+
+        composeRule.runOnIdle { fixture.current.value = fixture.songs.last() }
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        renderedDefaultMetadataNode(requireNotNull(fixture.current.value).title).assertIsDisplayed()
+        pill.assertDoesNotExist()
+        largeControls.zip(controls()).forEach { (expected, actual) -> assertRectNear(expected, actual) }
+
+        composeRule.runOnIdle { fixture.viewport.value = DpSize(412.dp, 560.dp) }
+        awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+        composeRule.runOnIdle {
+            val constrained = requireNotNull(fixture.liveDefault).layout
+            assertTrue(constrained.scrollVertical)
+            assertEquals(0.dp, constrained.utilityControlsGapReduction)
+        }
+        play.performScrollTo().assertIsDisplayed()
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress), useUnmergedTree = true)
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test fun liveDefaultKeepsDownstreamBoundsAcrossNeighborAndTitleChanges() {
@@ -5108,6 +5632,7 @@ class MusicPlayerPresentationTest {
             val inactive = catalog()
             val customRow = "defaultPlayerPreset-user-${created.identity.id}"
             openProductionEditor(customRow, R.string.default_player_presets_customize)
+            composeRule.onNodeWithText(created.name).assertIsDisplayed()
             assertEquals(inactive, catalog())
             composeRule.onNodeWithTag("default_player_editor_apply").assertIsNotEnabled()
             selectEditorCategory(DefaultPlayerEditorCategory.Visibility)
@@ -5449,10 +5974,11 @@ class MusicPlayerPresentationTest {
     }
 
     private fun openProductionEditor(rowTag: String, action: Int) {
-        val menuTag = "$rowTag-actions"
-        composeRule.onNodeWithTag("defaultPlayerPresetList").performScrollToNode(hasTestTag(menuTag))
-        composeRule.onNodeWithTag(menuTag).performClick()
-        composeRule.onNodeWithText(text(action)).performClick()
+        val usesShortcut = action == R.string.default_player_presets_customize
+        val tag = if (usesShortcut) "$rowTag-customize" else "$rowTag-actions"
+        composeRule.onNodeWithTag("defaultPlayerPresetList").performScrollToNode(hasTestTag(tag))
+        composeRule.onNodeWithTag(tag).performClick()
+        if (!usesShortcut) composeRule.onNodeWithText(text(action)).performClick()
     }
 
     private fun selectEditorCategory(category: DefaultPlayerEditorCategory) {
@@ -5578,6 +6104,140 @@ class MusicPlayerPresentationTest {
         }
     }
 
+    @Test fun actualEditorAndLivePortraitAgreeOnNormalizedArtworkAndLargeKeepsItsScaleOnAShorterPhone() {
+        val preset = requireNotNull(DefaultPlayerPresetState.empty().resolve(BuiltIn(DefaultPlayerBuiltInPreset.DEFAULT)))
+        val session = DefaultPlayerEditorSession(DefaultPlayerEditorDraft.open(preset, "Artwork fixture", 0L))
+        val profile = DefaultPlayerEditorPreviewArrangement.Vertical
+        val shorterViewport = DpSize(profile.viewport.width, 850.dp)
+        val fixture = liveDefaultFixture().apply {
+            shellLayout.value = MusicShellLayout()
+            playerInsets.value = editorPreviewInsets
+            previous.value = null
+            next.value = null
+        }
+        val showingPreview = mutableStateOf(true)
+        val useNewPreviewRow = mutableStateOf(true)
+        composeRule.setContent {
+            if (showingPreview.value) {
+                val sample = rememberEditorSample()
+                SideEffect {
+                    val song = sample.song.copy(displayName = "editor-sample.flac")
+                    fixture.current.value = song
+                    fixture.librarySongs.value = listOf(song)
+                }
+                val working = requireNotNull(session.draft).working
+                CompositionLocalProvider(LocalDensity provides Density(.5f)) {
+                    SazanamiTheme {
+                        val resolved = if (useNewPreviewRow.value) profile.rememberProfile(working) else profile.resolve(working)
+                        EditorPreviewCanvas(session, working, profile, resolved,
+                            Modifier.requiredSize(300.dp, 360.dp))
+                    }
+                }
+            } else fixture.Content()
+        }
+        // Both renderers reserve the same 16 dp horizontal content margin on each side.
+        val usableWidthFraction = (profile.viewport.width - 32.dp) / profile.viewport.width
+        fun normalizedWidth(artworkWidth: Float, viewportWidth: Float) =
+            artworkWidth / (viewportWidth * usableWidthFraction)
+
+        data class ArtworkGeometry(val width: Float, val gapDp: Float, val usablePixels: Float)
+
+        fun liveArtworkAt(viewport: DpSize): ArtworkGeometry {
+            composeRule.runOnIdle {
+                fixture.viewport.value = viewport
+                showingPreview.value = false
+            }
+            val live = awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+            assertEquals(DefaultPlayerArrangement.Vertical, live.arrangement)
+            val rendered = composeRule.onNodeWithTag(ArtworkViewerEntryTag)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertEquals(rendered.width, live.expanded.artwork.width, 1f)
+            assertEquals(rendered.height, rendered.width, 1f)
+            val title = renderedDefaultMetadataNode(requireNotNull(fixture.current.value).title)
+                .fetchSemanticsNode().boundsInRoot
+            val frame = live.frame.boundsInRoot
+            return ArtworkGeometry(normalizedWidth(rendered.width, frame.width),
+                (title.top - rendered.bottom) * viewport.width.value / frame.width, frame.width * usableWidthFraction)
+        }
+
+        fun previewArtwork(): ArtworkGeometry {
+            val frame = composeRule.onNodeWithTag("default_player_editor_preview_Vertical")
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val art = composeRule.onNodeWithTag("default_player_preview_artwork", useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val title = composeRule.onNodeWithText(requireNotNull(fixture.current.value).title, useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            return ArtworkGeometry(normalizedWidth(art.width, frame.width),
+                (title.top - art.bottom) * profile.viewport.width.value / frame.width, frame.width * usableWidthFraction)
+        }
+
+        fun previewProgressAndTransport(): Pair<Float, Float> {
+            val progress = composeRule.onNodeWithTag("default_player_preview_progress", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot.top
+            val transportLabel = if (composeRule.runOnIdle { session.isSamplePlaying }) {
+                R.string.player_pause
+            } else R.string.player_play
+            val transport = composeRule.onNodeWithContentDescription(text(transportLabel), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot.center.y
+            return progress to transport
+        }
+
+        val shorterWidths = ModernArtworkSize.entries.associateWith { size ->
+            composeRule.runOnIdle {
+                session.editAppearance { it.copy(artwork = it.artwork.copy(size = size)) }
+                fixture.committedDefault.value = requireNotNull(session.draft).working
+                showingPreview.value = true
+                useNewPreviewRow.value = false
+            }
+            val before = previewArtwork()
+            val (previousProgress, previousTransport) = previewProgressAndTransport()
+            composeRule.runOnIdle { useNewPreviewRow.value = true }
+            val after = previewArtwork()
+            val (updatedProgress, updatedTransport) = previewProgressAndTransport()
+            assertEquals("$size preview progress remains anchored", previousProgress, updatedProgress, 2f)
+            assertEquals("$size preview transport remains anchored", previousTransport, updatedTransport, 2f)
+            val previewRow = composeRule.onNodeWithTag(DefaultPlayerUtilityRowTag, useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val metadataPill = composeRule.onNodeWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
+            val previewPill = metadataPill
+                .fetchSemanticsNode().boundsInRoot
+            val album = requireNotNull(fixture.current.value).album
+            val previewAlbum = composeRule.onNodeWithText(album, useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(previewRow.left, previewPill.left, 1f)
+            assertTrue(previewPill.top >= previewAlbum.bottom - 1f && previewPill.bottom <= previewRow.top + 1f)
+            val live = liveArtworkAt(profile.viewport)
+            val liveRow = composeRule.onNodeWithTag(DefaultPlayerUtilityRowTag, useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
+                    .fetchSemanticsNodes().size == 1
+            }
+            val livePill = metadataPill.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val liveAlbum = renderedDefaultMetadataNode(album).fetchSemanticsNode().boundsInRoot
+            assertEquals(liveRow.left, livePill.left, 1f)
+            assertTrue(livePill.top >= liveAlbum.bottom - 1f && livePill.bottom <= liveRow.top + 1f)
+            // The two fitted pixel grids can each round the artwork and frame independently.
+            val tolerance = 2f / minOf(after.usablePixels, live.usablePixels)
+            assertEquals("$size preview artwork before and after the row", before.width, after.width, tolerance)
+            assertEquals("$size matching portrait viewport", after.width, live.width, tolerance)
+            assertTrue("$size preview gap before=${before.gapDp} after=${after.gapDp}", after.gapDp > before.gapDp + 5f)
+            assertTrue("$size live gap before=${before.gapDp} after=${live.gapDp}", live.gapDp > before.gapDp + 5f)
+            // The gap spans two rounded layout edges and the fitted preview uses its own pixel grid.
+            val gapTolerance = 3f * profile.viewport.width.value * usableWidthFraction /
+                minOf(after.usablePixels, live.usablePixels)
+            assertEquals("$size gap at matching viewport", after.gapDp, live.gapDp, gapTolerance)
+
+            val shorterWidth = liveArtworkAt(shorterViewport).width
+            if (size == ModernArtworkSize.LARGE) {
+                assertEquals("Large on the shorter phone", after.width, shorterWidth, .045f)
+            }
+            shorterWidth
+        }
+        assertTrue(shorterWidths.getValue(ModernArtworkSize.STANDARD) > shorterWidths.getValue(ModernArtworkSize.COMPACT))
+        assertTrue(shorterWidths.getValue(ModernArtworkSize.LARGE) - shorterWidths.getValue(ModernArtworkSize.STANDARD) > .11f)
+    }
+
     @Test fun previewAndLiveDefaultAgreeOnArtworkAndTransportAtMatchingViewports() =
         assertPreviewAndLiveGeometry(ModernArtworkPresentation.TRADITIONAL)
 
@@ -5608,15 +6268,17 @@ class MusicPlayerPresentationTest {
             )
         ))
         fixture.committedDefault.value = request
-        fixture.playerInsets.value = DefaultPlayerInsets(top = editorPreviewStatusBarHeight)
+        fixture.playerInsets.value = editorPreviewInsets
         val showingPreview = mutableStateOf(true)
         val profileChoice = mutableStateOf(DefaultPlayerEditorPreviewArrangement.Vertical)
+        var previewLayout: DefaultPlayerLayout? = null
         composeRule.setContent {
             if (showingPreview.value) {
                 val choice = profileChoice.value
-                val profile = choice.resolve(request)
                 CompositionLocalProvider(LocalDensity provides Density(.25f)) {
                     SazanamiTheme {
+                        val profile = choice.rememberProfile(request)
+                        SideEffect { previewLayout = profile.layout }
                         Box(Modifier.requiredSize(choice.viewport.width, choice.viewport.height)) {
                             DefaultPlayerPreview(
                                 data = DefaultPlayerPreviewData(
@@ -5663,7 +6325,12 @@ class MusicPlayerPresentationTest {
             assertEquals(choice.arrangement, live.arrangement)
             composeRule.runOnIdle {
                 assertEquals(choice.viewport, fixture.constrainedPlayerViewport)
-                assertEquals(choice.resolve(request).layout, fixture.liveDefault!!.layout)
+                assertEquals(previewLayout, fixture.liveDefault!!.layout)
+            }
+            if (choice == DefaultPlayerEditorPreviewArrangement.Vertical) {
+                composeRule.onNodeWithTag(DefaultPlayerUtilityRowTag, useUnmergedTree = true).assertExists()
+            } else {
+                composeRule.onNodeWithTag(DefaultPlayerUtilityRowTag, useUnmergedTree = true).assertDoesNotExist()
             }
             val renderedArtwork = composeRule.onNodeWithTag(ArtworkViewerEntryTag)
                 .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -5727,7 +6394,15 @@ class MusicPlayerPresentationTest {
                     appearance = appearance,
                     preferredLandscapeLayout = preference
                 )
-                assertEquals("$recipe in $arrangement at $viewport", legacyLayout, fixture.liveDefault!!.layout)
+                val liveLayout = fixture.liveDefault!!.layout
+                if (arrangement == DefaultPlayerArrangement.Vertical) {
+                    assertNotNull(liveLayout.verticalUtilityHeight)
+                    assertEquals(legacyLayout.artworkSize, liveLayout.artworkSize)
+                    assertEquals(legacyLayout.safePadding, liveLayout.safePadding)
+                    assertEquals(legacyLayout.topContentPadding, liveLayout.topContentPadding)
+                } else {
+                    assertEquals("$recipe in $arrangement at $viewport", legacyLayout, liveLayout)
+                }
                 assertTrue(fixture.calls.isEmpty())
             }
         }
@@ -6729,9 +7404,12 @@ class MusicPlayerPresentationTest {
         val metadataVisible = mutableStateOf(false)
         val overlaysVisible = mutableStateOf(true)
         val queueVisible = mutableStateOf(false)
+        var observeShellBack = false
+        var shellBacks = 0
         val timerActive = mutableStateOf(false)
         val lyricsVisible = mutableStateOf(false)
         var provideLyricsForCurrentSong = false
+        var lyricsStateForSong: ((Song) -> LyricsPlaybackUiState)? = null
         var lyricsOpeningRequests = 0
             private set
         val padding = mutableStateOf(37.dp)
@@ -6742,6 +7420,7 @@ class MusicPlayerPresentationTest {
         val adaptiveNavigation = mutableStateOf(false)
         val adaptiveDefaultLayout = mutableStateOf(false)
         val viewport = mutableStateOf<DpSize?>(null)
+        var viewportDensity = 0.25f
         val fontScale = mutableStateOf(1f)
         val appearance = mutableStateOf(ModernPlayerAppearance.Default)
         val landscapeLayout = mutableStateOf(ModernLandscapeLayout.BALANCED)
@@ -6790,7 +7469,7 @@ class MusicPlayerPresentationTest {
             val advancePalette = remember(advanceAppearance.value) { PocketAdvancePalette.from(advanceAppearance.value) }
             CompositionLocalProvider(LocalPocketAdvancePalette provides advancePalette, LocalDensity provides if (viewport.value != null) {
                 // Fit a deterministic tablet-sized logical window on phone test devices.
-                Density(0.25f, fontScale.value)
+                Density(viewportDensity, fontScale.value)
             } else inheritedDensity) {
                 ContentInViewport(presetStorage, settingsContent)
             }
@@ -6888,7 +7567,10 @@ class MusicPlayerPresentationTest {
                         playbackProgressUiState = progress,
                         lyricsPlaybackUiState = current.value?.takeIf {
                             provideLyricsForCurrentSong && lyricsVisible.value
-                        }?.let { LyricsPlaybackUiState.Unavailable(it, LyricsUnavailableReason.NotFound) }
+                        }?.let { song ->
+                            lyricsStateForSong?.invoke(song)
+                                ?: LyricsPlaybackUiState.Unavailable(song, LyricsUnavailableReason.NotFound)
+                        }
                             ?: LyricsPlaybackUiState.Hidden,
                         onSongClick = { selected, context -> songSelections += selected to context.toList() },
                         onPlayPauseClick = { calls += "play-pause" },
@@ -6926,6 +7608,7 @@ class MusicPlayerPresentationTest {
                         shouldComposePlayerOverlays = overlaysVisible.value,
                         targetBottomContentPadding = padding.value,
                         bodyPresentation = { value ->
+                            BackHandler(enabled = observeShellBack) { shellBacks++ }
                             observedShellAccent = AppShellAccent
                             receivedPadding = value
                             Box(Modifier.fillMaxSize().testTag("body-pane")) {
@@ -6974,6 +7657,7 @@ class MusicPlayerPresentationTest {
                         albumSortState = albumSortState.value,
                         playerPresentationEpoch = boundary.epoch,
                         playerPresentationInputEnabled = boundary.inputEnabled,
+                        dismissActivePlayerOverlay = if (queueVisible.value) ({ queueVisible.value = false }) else null,
                     )
                     val playerContent: @Composable BoxScope.(PlayerEndpointBounds) -> Unit = { measuredEndpoints ->
                         endpoints = measuredEndpoints

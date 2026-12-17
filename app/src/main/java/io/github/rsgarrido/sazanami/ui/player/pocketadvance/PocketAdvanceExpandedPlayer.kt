@@ -101,7 +101,6 @@ import io.github.rsgarrido.sazanami.ui.library.LibraryAlbumGroup
 import io.github.rsgarrido.sazanami.ui.library.sortedLibraryAlbumGroups
 import io.github.rsgarrido.sazanami.ui.library.sortedLibraryArtistGroups
 import io.github.rsgarrido.sazanami.player.RepeatMode
-import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsGestureRegion
 import io.github.rsgarrido.sazanami.ui.player.artworkViewerClick
 import io.github.rsgarrido.sazanami.ui.state.DirectSeekGestureControl
 import io.github.rsgarrido.sazanami.ui.state.directSeekPositionInput
@@ -143,7 +142,6 @@ fun PocketAdvanceExpandedPlayer(
     onMorphDragEnd: (Float) -> Unit = {},
     onMorphDragCancel: () -> Unit = {},
     lyricsGestureModifier: Modifier = Modifier,
-    lyricsGestureRegion: PlayerLyricsGestureRegion? = null,
     onViewArtwork: ((Song) -> Unit)? = null,
     onOpenArtist: ((Song) -> Unit)? = null,
     onOpenAlbum: ((Song) -> Unit)? = null,
@@ -322,7 +320,7 @@ fun PocketAdvanceExpandedPlayer(
                         currentSong, isPlaying, currentPosition, duration, onSeekChange, inputEnabled,
                         morphOwnsSharedVisuals, morphBounds, bezelAlpha, displayDetailsAlpha,
                         Modifier.weight(1f).fillMaxHeight(), collapseDrag, displayLyricsModifier,
-                        lyricsGestureRegion, onViewArtwork, onOpenArtist, onOpenAlbum, navigationState, browserVisible,
+                        onViewArtwork, onOpenArtist, onOpenAlbum, navigationState, browserVisible,
                         contextSongs, contextKeys, artists, artistKeys, activeArtistName, albums, albumKeys, activeAlbumTitle,
                         isLibraryReady, activateSong, activateArtist, activateAlbum
                     )
@@ -345,7 +343,7 @@ private fun PocketAdvanceDisplay(
     onSeekChange: (Int) -> Unit, inputEnabled: Boolean,
     morphOwnsSharedVisuals: Boolean, morphBounds: PocketAdvancePlayerMorphBounds?,
     bezelAlpha: Float, detailsAlpha: Float, modifier: Modifier,
-    collapseDrag: Modifier, lyricsGestureModifier: Modifier, lyricsGestureRegion: PlayerLyricsGestureRegion?,
+    collapseDrag: Modifier, lyricsGestureModifier: Modifier,
     onViewArtwork: ((Song) -> Unit)?, onOpenArtist: ((Song) -> Unit)?, onOpenAlbum: ((Song) -> Unit)?,
     navigation: PocketAdvanceNavigationState, browserVisible: Boolean,
     songs: List<Song>, songKeys: List<String>, artists: List<LibraryArtistGroup>, artistKeys: List<String>,
@@ -372,7 +370,6 @@ private fun PocketAdvanceDisplay(
                 .height(PocketAdvanceLayout.StatusHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
                 .graphicsLayer { alpha = detailsAlpha }
                 .testTag("pocketAdvanceLyricsGesture")
-                .onGloballyPositioned { lyricsGestureRegion?.updateTop(it.boundsInRoot()) }
                 .then(collapseDrag).then(lyricsGestureModifier),
             verticalAlignment = Alignment.CenterVertically
         ) {

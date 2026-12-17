@@ -418,7 +418,6 @@ class ExpandedQueueHubEntryPointTest {
                 isCurrentSongFavorite = isFavorite, onPlayPauseClick = {}, onPreviousClick = {},
                 onNextClick = {}, onSeekChange = {}, onShuffleClick = {}, onRepeatClick = {},
                 onCollapseClick = {}, playerMorphState = player, lyricsTransitionState = lyrics,
-                lyricsGestureRegion = remember { PlayerLyricsGestureRegion() },
                 onOpenQueueHubClick = onQueue, onOpenMoreClick = onMore,
                 onToggleFavoriteClick = onFavorite, songs = listOf(target), upcomingSongs = emptyList(),
                 activeQueueSongs = listOf(target), activeQueueName = "Queue", activeQueuePosition = 1,
