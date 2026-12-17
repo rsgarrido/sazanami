@@ -87,6 +87,7 @@ internal fun DefaultPlayerPreview(
                 ?: verticalDefaultArtworkSize(maxWidth, maxHeight, appearance)
             val palette = data.artworkPalette ?: ModernArtworkPalette.fallback(resolvedStyle.accentColor)
             val immersiveHeight = layout?.immersiveArtworkHeight
+            val verticalUtilityHeight = layout?.verticalUtilityHeight
             ModernPlayerBackground(data.song, resolvedStyle, appearance, palette,
                 if (immersiveHeight != null) 0.dp else statusBarInset)
             DefaultPlayerPresentation(
@@ -108,10 +109,18 @@ internal fun DefaultPlayerPreview(
                 },
                 metadata = {
                     ModernPlayerMetadataContent(data.song, data.audioQualityInfo, resolvedStyle, appearance.layout,
-                        runtimePlan = runtimePlan, metadataAppearance = appearance.metadata)
+                        runtimePlan = runtimePlan, metadataAppearance = appearance.metadata,
+                        verticalMetadata = verticalUtilityHeight != null)
                 },
                 utilityActions = {
-                    ModernPlayerUtilityActions(onOpenMoreClick = {}, onOpenQueueClick = {}, tint = resolvedStyle.contentColor)
+                    if (verticalUtilityHeight != null) {
+                        DefaultPlayerVerticalUtilityRow(
+                            verticalUtilityHeight, resolvedStyle, {}, {},
+                            moreEnabled = false, queueEnabled = false
+                        )
+                    } else {
+                        ModernPlayerUtilityActions(onOpenMoreClick = {}, onOpenQueueClick = {}, tint = resolvedStyle.contentColor)
+                    }
                 },
                 progress = {
                     ModernPlayerSeekBarContent(

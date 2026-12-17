@@ -66,7 +66,8 @@ internal fun ModernPlayerMetadataCarousel(
     unclippedDestinationBounds: Boolean = false,
     measurementIdentity: Any? = null,
     runtimePlan: DefaultPlayerRuntimePlan? = null,
-    metadataAppearance: ModernMetadataAppearance = ModernMetadataAppearance()
+    metadataAppearance: ModernMetadataAppearance = ModernMetadataAppearance(),
+    verticalQualityVisible: Boolean? = null
 ) {
     val metadataVisibility = runtimePlan?.metadataVisibility ?: DefaultMorphMetadataVisibility()
     var pageWidthPx by remember { mutableFloatStateOf(1f) }
@@ -156,9 +157,10 @@ internal fun ModernPlayerMetadataCarousel(
                             carouselState.offsetX == 0f
                         ) onOpenArtistClick else null,
                         expandedContentAlpha = expandedContentAlpha,
-                        loadExpandedMetadata = loadExpandedMetadata,
+                        loadExpandedMetadata = loadExpandedMetadata && (verticalQualityVisible == null || item.isCurrent),
                         runtimePlan = runtimePlan,
-                        metadataAppearance = metadataAppearance
+                        metadataAppearance = metadataAppearance,
+                        verticalQualityVisible = verticalQualityVisible?.let { it && item.isCurrent && expandedContentAlpha > 0f }
                     )
                 }
             }
@@ -180,30 +182,16 @@ private fun ModernPlayerMetadataPage(
     expandedContentAlpha: Float,
     loadExpandedMetadata: Boolean,
     runtimePlan: DefaultPlayerRuntimePlan?,
-    metadataAppearance: ModernMetadataAppearance
+    metadataAppearance: ModernMetadataAppearance,
+    verticalQualityVisible: Boolean?
 ) {
-    var audioQualityInfo by remember(song.id, song.filePath) {
-        mutableStateOf<AudioQualityInfo?>(null)
-    }
-
-    LaunchedEffect(
-        song.id,
-        song.filePath,
-        loadExpandedMetadata,
-        layoutAppearance.showAudioQualityBadge
-    ) {
-        audioQualityInfo = if (
-            loadExpandedMetadata && layoutAppearance.showAudioQualityBadge
-        ) {
-            audioQualityRepository.getAudioQualityInfo(song)
-        } else {
-            null
-        }
-    }
+    val audioQualityInfo = rememberModernPlayerAudioQuality(
+        song, audioQualityRepository, loadExpandedMetadata && layoutAppearance.showAudioQualityBadge
+    )
 
     ModernPlayerMetadataContent(
         song = song,
-        audioQualityInfo = audioQualityInfo,
+        audioQualityInfo = audioQualityInfo.takeUnless { verticalQualityVisible == false },
         style = style,
         layoutAppearance = layoutAppearance,
         onPersistentContentSizeChanged = onPersistentContentSizeChanged,
@@ -213,8 +201,26 @@ private fun ModernPlayerMetadataPage(
         onTrackInfoClick = onTrackInfoClick,
         expandedContentAlpha = expandedContentAlpha,
         runtimePlan = runtimePlan,
-        metadataAppearance = metadataAppearance
+        metadataAppearance = metadataAppearance,
+        verticalMetadata = verticalQualityVisible != null
     )
+}
+
+@Composable
+private fun rememberModernPlayerAudioQuality(
+    song: Song,
+    repository: AudioQualityRepository,
+    enabled: Boolean
+): AudioQualityInfo? {
+    if (!enabled) return null
+    return key(repository, song.id, song.uri, song.filePath, song.displayName,
+        song.dateModifiedEpochSeconds, song.fileSizeBytes) {
+        var info by remember { mutableStateOf<AudioQualityInfo?>(null) }
+        LaunchedEffect(Unit) {
+            info = repository.getAudioQualityInfo(song)
+        }
+        info
+    }
 }
 
 /**
@@ -234,7 +240,8 @@ internal fun ModernPlayerMetadataContent(
     onTrackInfoClick: (() -> Unit)? = null,
     expandedContentAlpha: Float = 1f,
     runtimePlan: DefaultPlayerRuntimePlan? = null,
-    metadataAppearance: ModernMetadataAppearance = ModernMetadataAppearance()
+    metadataAppearance: ModernMetadataAppearance = ModernMetadataAppearance(),
+    verticalMetadata: Boolean = false
 ) {
     val metadataVisibility = runtimePlan?.metadataVisibility ?: DefaultMorphMetadataVisibility()
     val showAlbum = runtimePlan?.isVisible(DefaultPlayerElement.ALBUM) ?: true
@@ -264,10 +271,12 @@ internal fun ModernPlayerMetadataContent(
         )
 
         if (layoutAppearance.showAudioQualityBadge) {
+            val pillTopGap = if (verticalMetadata) VerticalAudioQualityPillTopGap else AudioQualityPillMetadataTopGap
             ModernPlayerAudioQualityBadge(
                 audioQualityInfo = audioQualityInfo,
                 style = style,
                 onTrackInfoClick = onTrackInfoClick,
+                verticalMetadata = verticalMetadata,
                 modifier = Modifier
                     .align(
                         if (layoutAppearance.metadataAlignment == ModernMetadataAlignment.CENTER) {
@@ -276,7 +285,7 @@ internal fun ModernPlayerMetadataContent(
                             Alignment.Start
                         }
                     )
-                    .padding(top = if (hasText) 12.dp else 0.dp)
+                    .padding(top = if (hasText) pillTopGap else 0.dp)
                     .graphicsLayer { alpha = expandedContentAlpha }
             )
         }

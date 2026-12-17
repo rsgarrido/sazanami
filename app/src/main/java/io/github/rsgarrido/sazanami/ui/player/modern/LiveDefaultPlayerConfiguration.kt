@@ -90,10 +90,11 @@ internal fun rememberLiveDefaultPlayerConfiguration(
         stableAspect
     } else null
     val fontScale = LocalDensity.current.fontScale
-    val layout = remember(width, height, insets, fontScale, applied, preferredLandscapeLayout, fittedArtworkAspect) {
+    val pillHeight = modernAudioQualityPillHeight()
+    val layout = remember(width, height, insets, fontScale, applied, preferredLandscapeLayout, fittedArtworkAspect, pillHeight) {
         resolveDefaultPlayerLayout(width, height, insets, fontScale, applied.appearance,
             preferredLandscapeLayout = preferredLandscapeLayout, layoutConfiguration = applied.layout,
-            fittedArtworkAspect = fittedArtworkAspect)
+            fittedArtworkAspect = fittedArtworkAspect, verticalPillHeight = pillHeight)
     }
     return remember(applied, layout, carousel, palette) { LiveDefaultPlayerConfiguration(applied, layout, carousel, palette) }
 }

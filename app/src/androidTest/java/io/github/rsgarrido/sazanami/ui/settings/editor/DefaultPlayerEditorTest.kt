@@ -90,6 +90,8 @@ import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerPresetEditorCo
 import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerPresetError
 import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerPresetResult
 import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerPresetState
+import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerMetadataPillTag
+import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerUtilityRowTag
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernAppearancePreset
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkBorderColorMode
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernArtworkBorderThickness
@@ -1261,6 +1263,8 @@ class DefaultPlayerEditorTest {
         val artist = compose.onNodeWithText("Sazanami", useUnmergedTree = true)
         val album = compose.onNodeWithText(text(R.string.default_player_editor_sample_album), useUnmergedTree = true)
         val badge = compose.onNodeWithText("FLAC", substring = true, useUnmergedTree = true)
+        val utility = compose.onNodeWithTag(DefaultPlayerUtilityRowTag, useUnmergedTree = true)
+        val pill = compose.onNodeWithTag(DefaultPlayerMetadataPillTag, useUnmergedTree = true)
         val samplePosition = 96_000
         val elapsed = compose.onNodeWithText(formatDuration(samplePosition), useUnmergedTree = true)
         val total = compose.onNodeWithText(formatDuration(EDITOR_SAMPLE_DURATION_MS), useUnmergedTree = true)
@@ -1285,6 +1289,9 @@ class DefaultPlayerEditorTest {
         artist.assertDoesNotExist()
         album.assertExists()
         badge.assertExists()
+        val pillBounds = pill.fetchSemanticsNode().boundsInRoot
+        assertTrue(pillBounds.top >= album.fetchSemanticsNode().boundsInRoot.bottom - 1f)
+        assertTrue(pillBounds.bottom <= utility.fetchSemanticsNode().boundsInRoot.top + 1f)
         elapsed.assertExists()
         total.assertDoesNotExist()
 
@@ -1303,6 +1310,8 @@ class DefaultPlayerEditorTest {
         total.assertExists()
         visibility(DefaultPlayerElement.AUDIO_QUALITY).performScrollTo().assertIsOn().performClick().assertIsOff()
         badge.assertDoesNotExist()
+        pill.assertDoesNotExist()
+        utility.assertExists()
         visibility(DefaultPlayerElement.ARTIST).performScrollTo().performClick().assertIsOff()
         artist.assertDoesNotExist()
         visibility(DefaultPlayerElement.ARTIST).performClick().assertIsOn()
@@ -1314,6 +1323,7 @@ class DefaultPlayerEditorTest {
         }
 
         chooseArrangement(DefaultPlayerEditorPreviewArrangement.Balanced)
+        utility.assertDoesNotExist()
         assertTrue(progressBounds().right <= artworkBounds().left)
         visibility(DefaultPlayerElement.ARTWORK).performScrollTo().performClick().assertIsOff()
         artwork.assertDoesNotExist()
@@ -1329,9 +1339,11 @@ class DefaultPlayerEditorTest {
         assertTrue(artworkBounds().right <= progressBounds().left)
 
         chooseArrangement(DefaultPlayerEditorPreviewArrangement.WideWaveform)
+        utility.assertDoesNotExist()
         compose.onNodeWithTag("default_player_editor_preview_WideWaveform").assertIsDisplayed()
         assertTrue(artworkBounds().bottom <= progressBounds().top)
         chooseArrangement(DefaultPlayerEditorPreviewArrangement.Vertical)
+        utility.assertExists()
         assertTrue(artworkBounds().bottom <= progressBounds().top)
 
         compose.onNodeWithTag("default_player_editor_category_Layout").performClick().assertIsSelected()

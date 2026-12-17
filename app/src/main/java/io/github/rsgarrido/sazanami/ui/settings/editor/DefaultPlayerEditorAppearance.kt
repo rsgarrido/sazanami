@@ -19,7 +19,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -77,10 +76,10 @@ internal fun DefaultPlayerEditorAppearance(
                         val previewChoice = session.previewArrangement
                         val placementHint = if (appearance.artwork.immersiveTrackDetailsPlacement ==
                             ModernImmersiveTrackDetailsPlacement.OVER_FADE) {
-                            val profile = remember(previewChoice, working) { previewChoice.resolve(working) }
+                            val profile = previewChoice.rememberProfile(working)
                             when {
                                 profile.layout.arrangement != DefaultPlayerArrangement.Vertical -> null
-                                !profile.plan.hasArtwork || !profile.plan.hasMetadata ->
+                                !profile.plan.hasArtwork || !profile.plan.hasVisibleMetadataText ->
                                     R.string.default_player_editor_over_fade_visibility
                                 !profile.plan.trackDetailsFollowArtwork -> R.string.default_player_editor_over_fade_order
                                 profile.layout.immersiveTrackDetailsInset <= 0.dp ->

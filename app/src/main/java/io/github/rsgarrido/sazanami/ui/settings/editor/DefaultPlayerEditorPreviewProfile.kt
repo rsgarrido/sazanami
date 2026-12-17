@@ -1,5 +1,7 @@
 package io.github.rsgarrido.sazanami.ui.settings.editor
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -9,6 +11,7 @@ import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerInsets
 import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerLayout
 import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerRuntimePlan
 import io.github.rsgarrido.sazanami.ui.player.modern.ModernLandscapeLayout
+import io.github.rsgarrido.sazanami.ui.player.modern.modernAudioQualityPillHeight
 import io.github.rsgarrido.sazanami.ui.player.modern.resolveDefaultPlayerLayout
 
 internal val editorPreviewCanvasInset = 16.dp
@@ -46,7 +49,10 @@ internal enum class DefaultPlayerEditorPreviewArrangement(
         (paneWidth - editorPreviewCanvasInset * 2).coerceIn(0.dp, viewport.width) *
             (viewport.height / viewport.width)
 
-    fun resolve(working: DefaultPlayerConfigurationSnapshot): DefaultPlayerEditorPreviewProfile {
+    fun resolve(
+        working: DefaultPlayerConfigurationSnapshot,
+        verticalPillHeight: Dp? = null
+    ): DefaultPlayerEditorPreviewProfile {
         val layout = resolveDefaultPlayerLayout(
             width = viewport.width,
             height = viewport.height,
@@ -54,10 +60,19 @@ internal enum class DefaultPlayerEditorPreviewArrangement(
             appearance = working.appearance,
             preferredLandscapeLayout = preference,
             layoutConfiguration = working.layout,
-            fittedArtworkAspect = EDITOR_PREVIEW_ARTWORK_ASPECT
+            fittedArtworkAspect = EDITOR_PREVIEW_ARTWORK_ASPECT,
+            verticalPillHeight = verticalPillHeight
         )
         return DefaultPlayerEditorPreviewProfile(layout, DefaultPlayerRuntimePlan.from(working, layout.arrangement))
     }
+}
+
+@Composable
+internal fun DefaultPlayerEditorPreviewArrangement.rememberProfile(
+    working: DefaultPlayerConfigurationSnapshot
+): DefaultPlayerEditorPreviewProfile {
+    val pillHeight = modernAudioQualityPillHeight(fontScale = 1f)
+    return remember(this, working, pillHeight) { resolve(working, pillHeight) }
 }
 
 internal data class DefaultPlayerEditorPreviewProfile(

@@ -231,6 +231,17 @@ internal fun ModernExpandedPlayer(
                     )
                 )
             }
+            val verticalUtilityHeight = defaultPlayerLayout?.verticalUtilityHeight
+            val displayedTrackIsCurrent = displayedCarouselSongs.current.membershipKey() == currentSong.membershipKey()
+            val qualityMatchesVisibleTrack = displayedTrackIsCurrent && carouselState.isIdle
+            val trackInfoAction = onTrackInfoClick.takeIf {
+                canUseModernTrackAction(
+                    playerMorphState, lyricsTransitionState,
+                    carouselAllowsAction = if (verticalUtilityHeight != null) carouselState.isIdle else carouselState.offsetX == 0f,
+                    hasExpandedContent = expandedOwnsPersistentContent || defaultMorphVisualState?.metadataAlpha == 1f,
+                    isCurrentTrackDisplayed = displayedTrackIsCurrent
+                )
+            }
             val metadata: @Composable () -> Unit = {
                 ModernPlayerMetadataCarousel(
                     carouselSongs = displayedCarouselSongs,
@@ -249,15 +260,7 @@ internal fun ModernExpandedPlayer(
                     },
                     hidePersistentContent = morphOwnsPersistentContent,
                     onOpenAlbumClick = onOpenAlbumClick.takeUnless { plannedEndpointHidden },
-                    onTrackInfoClick = onTrackInfoClick.takeIf {
-                        canUseModernTrackAction(
-                            playerMorphState, lyricsTransitionState, carouselAllowsAction = carouselState.offsetX == 0f,
-                            hasExpandedContent = expandedOwnsPersistentContent ||
-                                    defaultMorphVisualState?.metadataAlpha == 1f,
-                            isCurrentTrackDisplayed = displayedCarouselSongs.current.membershipKey() ==
-                                    currentSong.membershipKey()
-                        )
-                    },
+                    onTrackInfoClick = trackInfoAction,
                     onOpenArtistClick = modernArtistClickCallback(
                         onClick = onOpenArtistClick,
                         playerMorphState = playerMorphState,
@@ -269,26 +272,28 @@ internal fun ModernExpandedPlayer(
                     ),
                     expandedContentAlpha =
                         defaultMorphVisualState?.metadataAlpha ?: 1f,
-                    loadExpandedMetadata =
-                        defaultMorphVisualState?.expensiveContentActive ?: true
+                    loadExpandedMetadata = defaultMorphVisualState?.expensiveContentActive ?: true,
+                    verticalQualityVisible = qualityMatchesVisibleTrack.takeIf { verticalUtilityHeight != null }
                 )
             }
             val actions: @Composable () -> Unit = {
-                ModernPlayerUtilityActions(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .suppressDefaultMorphSemantics(!expandedControlsInteractive),
-                    onOpenMoreClick = onOpenMoreClick,
-                    moreEnabled = canUseModernTrackAction(
-                        playerMorphState, lyricsTransitionState, carouselAllowsAction = carouselState.isIdle,
-                        hasExpandedContent = expandedVisible,
-                        isCurrentTrackDisplayed = displayedCarouselSongs.current.membershipKey() == currentSong.membershipKey()
-                    ),
-                    moreAlpha = modernMoreVisualAlpha(playerMorphState.progress, lyricsTransitionState, expandedVisible),
-                    onOpenQueueClick = onOpenUpNextClick,
-                    queueEnabled = expandedControlsInteractive,
-                    tint = style.contentColor
+                val modifier = Modifier.fillMaxWidth().suppressDefaultMorphSemantics(!expandedControlsInteractive)
+                val moreEnabled = canUseModernTrackAction(
+                    playerMorphState, lyricsTransitionState, carouselAllowsAction = carouselState.isIdle,
+                    hasExpandedContent = expandedVisible, isCurrentTrackDisplayed = displayedTrackIsCurrent
                 )
+                val moreAlpha = modernMoreVisualAlpha(playerMorphState.progress, lyricsTransitionState, expandedVisible)
+                if (verticalUtilityHeight != null) {
+                    DefaultPlayerVerticalUtilityRow(
+                        verticalUtilityHeight, style, onOpenMoreClick, onOpenUpNextClick,
+                        modifier, moreEnabled, moreAlpha, expandedControlsInteractive
+                    )
+                } else {
+                    ModernPlayerUtilityActions(
+                        onOpenMoreClick, onOpenUpNextClick, style.contentColor, modifier,
+                        moreEnabled = moreEnabled, queueEnabled = expandedControlsInteractive, moreAlpha = moreAlpha
+                    )
+                }
             }
             val seekbar: @Composable () -> Unit = {
                 ModernPlayerSeekBar(
@@ -391,12 +396,13 @@ internal fun ModernMoreButton(
     enabled: Boolean = true,
     tint: Color = Color.Unspecified,
     modifier: Modifier = Modifier,
-    visualAlpha: Float = if (enabled) 1f else 0f
+    visualAlpha: Float = if (enabled) 1f else 0f,
+    slotHeight: Dp = LegacyUtilityRowHeight
 ) {
     // Keep Queue Hub's existing 42 dp row geometry while giving More a 48 dp touch target.
     // Keep the same slot through both the horizontal carousel and the vertical presentation.
     Box(
-        modifier = modifier.size(width = 48.dp, height = 42.dp),
+        modifier = modifier.size(width = 48.dp, height = slotHeight),
         contentAlignment = Alignment.Center
     ) {
         if (visualAlpha > 0f) {
@@ -424,12 +430,13 @@ internal fun ModernQueueHubButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     tint: Color = Color.Unspecified,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    size: Dp = LegacyUtilityRowHeight
 ) {
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.size(42.dp)
+        modifier = modifier.size(size)
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
