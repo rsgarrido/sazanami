@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.doReturn
 import org.mockito.Mockito.mock
+import kotlin.math.roundToInt
 
 class ModernArtworkReadinessTest {
     @Test
@@ -20,7 +21,7 @@ class ModernArtworkReadinessTest {
                 preferredLandscapeLayout = ModernLandscapeLayout.WIDE_WAVEFORM)
             assertEquals(DefaultPlayerArrangement.WideWaveform, layout.arrangement)
             val policy = modernArtworkPreloadPolicy(2560, 1000, 2f, appearance, layout)
-            assertEquals((layout.artworkSize.value * 2f).toInt(), policy.targetSizePx)
+            assertEquals((layout.artworkSize.value * 2f).roundToInt(), policy.targetSizePx)
             assertTrue(policy.exactSize)
             assertTrue(policy.targetSizePx!! <= MAX_MODERN_ARTWORK_PRELOAD_TARGET_PX)
         }

@@ -3,6 +3,7 @@ package io.github.rsgarrido.sazanami.ui.player.modern
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
+import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerElement
 import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerLayoutRequest
 import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerSection
 import io.github.rsgarrido.sazanami.player.customization.DefaultPlayerSectionRequest
@@ -118,7 +119,14 @@ class DefaultPlayerImmersiveArtworkTest {
         assertEquals(0.dp, layout(appearance,
             DefaultPlayerLayoutRequest(hiddenElementIds = listOf("artwork"))).immersiveTrackDetailsInset)
         val hiddenText = DefaultPlayerLayoutRequest(hiddenElementIds = listOf("title", "artist", "album"))
-        assertTrue(layout(appearance, hiddenText).immersiveTrackDetailsInset > 0.dp)
+        val pillOnlyAppearance = appearance.copy(layout = appearance.layout.copy(showAudioQualityBadge = true))
+        val pillOnlyPlan = DefaultPlayerRuntimePlan.from(
+            DefaultPlayerConfigurationSnapshot(pillOnlyAppearance, normalizeDefaultPlayerLayout(hiddenText).configuration),
+            DefaultPlayerArrangement.Vertical
+        )
+        assertEquals(listOf(DefaultPlayerElement.AUDIO_QUALITY),
+            pillOnlyPlan.visibleElements(DefaultPlayerSection.METADATA))
+        assertEquals(0.dp, layout(pillOnlyAppearance, hiddenText).immersiveTrackDetailsInset)
         assertEquals(0.dp, layout(appearance.copy(layout = appearance.layout.copy(showAudioQualityBadge = false)),
             hiddenText).immersiveTrackDetailsInset)
         val contain = appearance.copy(artwork = appearance.artwork.copy(fit = ModernArtworkFit.SHOW_FULL))
