@@ -12,6 +12,9 @@ import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.rsgarrido.sazanami.ui.state.LocalDirectSeekPreview
 import io.github.rsgarrido.sazanami.ui.lyrics.LyricsBackTag
+import io.github.rsgarrido.sazanami.ui.lyrics.LyricsHeaderDragTag
+import io.github.rsgarrido.sazanami.ui.lyrics.LyricsListTag
+import io.github.rsgarrido.sazanami.ui.lyrics.LyricsPlayPauseTag
 import io.github.rsgarrido.sazanami.ui.lyrics.LyricsScreenTag
 import io.github.rsgarrido.sazanami.ui.player.PlayerSurfaceState
 import androidx.activity.ComponentActivity
@@ -51,6 +54,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -142,8 +146,10 @@ import io.github.rsgarrido.sazanami.ui.library.LibrarySortDirection
 import io.github.rsgarrido.sazanami.ui.library.LibrarySortOption
 import io.github.rsgarrido.sazanami.ui.library.LibrarySortState
 import io.github.rsgarrido.sazanami.ui.library.sortedLibraryArtistGroups
+import io.github.rsgarrido.sazanami.lyrics.LyricsDocument
 import io.github.rsgarrido.sazanami.lyrics.LyricsPlaybackUiState
 import io.github.rsgarrido.sazanami.lyrics.LyricsUnavailableReason
+import io.github.rsgarrido.sazanami.lyrics.StaticLyricLine
 import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.player.audio.AudioOffloadPreference
 import io.github.rsgarrido.sazanami.player.replaygain.ReplayGainMode
@@ -2816,6 +2822,124 @@ class MusicPlayerPresentationTest {
         }
         back()
         composeRule.runOnIdle { assertEquals(1, fixture.shellBacks) }
+    }
+
+    @Test fun liveLyricsHeaderDragSurvivesTheInputGateAndLeavesListAndControlsIndependent() {
+        val portrait = DpSize(412.dp, 900.dp)
+        val tablet = DpSize(1200.dp, 720.dp)
+        val fixture = liveDefaultFixture().apply {
+            viewport.value = portrait
+            viewportDensity = .5f
+            shellLayout.value = MusicShellLayout()
+            provideLyricsForCurrentSong = true
+            observeShellBack = true
+        }
+        var touchSlop = 0f
+        composeRule.setContent {
+            val slop = LocalViewConfiguration.current.touchSlop
+            SideEffect { touchSlop = slop }
+            fixture.Content()
+        }
+
+        val root = composeRule.onRoot()
+        val screen = composeRule.onNodeWithTag(LyricsScreenTag)
+        val header = composeRule.onNodeWithTag(LyricsHeaderDragTag)
+        val list = composeRule.onNodeWithTag(LyricsListTag)
+        fun awaitLyrics() {
+            composeRule.waitUntil(5_000) {
+                fixture.lyrics.settledSurface == PlayerSurfaceState.LYRICS &&
+                    fixture.lyrics.progress == 1f && !fixture.lyrics.isDragging
+            }
+            screen.assertIsDisplayed()
+        }
+        fun awaitNowPlaying() {
+            composeRule.waitUntil(5_000) {
+                fixture.lyrics.settledSurface == PlayerSurfaceState.EXPANDED && fixture.lyrics.progress == 0f
+            }
+            screen.assertDoesNotExist()
+            awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+            composeRule.runOnIdle {
+                assertEquals(PlayerPresentation.Expanded, fixture.morph.settledPresentation)
+                assertEquals(0, fixture.shellBacks)
+            }
+        }
+
+        for (viewport in listOf(portrait, tablet)) {
+            composeRule.runOnIdle {
+                fixture.viewport.value = viewport
+                fixture.lyricsStateForSong = { song ->
+                    if (viewport == tablet) {
+                        LyricsPlaybackUiState.Unsynced(song,
+                            LyricsDocument.Unsynced(List(50) { index -> StaticLyricLine("Lyric line $index") }))
+                    } else {
+                        LyricsPlaybackUiState.Unavailable(song, LyricsUnavailableReason.NotFound)
+                    }
+                }
+            }
+            awaitExpandedSnapshot(fixture, requireLiveArtwork = true)
+            composeRule.runOnIdle { fixture.lyrics.openLyrics() }
+            awaitLyrics()
+
+            if (viewport == tablet) {
+                val listHeight = list.fetchSemanticsNode().boundsInRoot.height
+                fun scrollPosition() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+                assertEquals(0f, scrollPosition(), 0f)
+                list.performTouchInput {
+                    down(center)
+                    moveBy(Offset(0f, listHeight * .40f), delayMillis = 250)
+                    up()
+                }
+                awaitLyrics()
+                assertEquals(0f, scrollPosition(), 0f)
+                list.performTouchInput {
+                    down(center)
+                    moveBy(Offset(0f, -listHeight * .40f), delayMillis = 250)
+                    up()
+                }
+                assertTrue(scrollPosition() > 0f)
+                awaitLyrics()
+            }
+
+            fun dragPastDismissThreshold() {
+                val surfaceHeight = screen.fetchSemanticsNode().boundsInRoot.height
+                val start = header.fetchSemanticsNode().boundsInRoot.center - root.fetchSemanticsNode().positionInRoot
+                root.performTouchInput {
+                    down(start)
+                    moveBy(Offset(0f, touchSlop + surfaceHeight * .12f), delayMillis = 160)
+                }
+                composeRule.runOnIdle {
+                    assertTrue(fixture.lyrics.isDragging)
+                    assertFalse(fixture.lyrics.lyricsInteractive)
+                    assertTrue(fixture.lyrics.progress > PlayerLyricsTransitionState.CLOSE_THRESHOLD)
+                }
+                root.performTouchInput { moveBy(Offset(0f, surfaceHeight * .12f), delayMillis = 160) }
+                composeRule.runOnIdle {
+                    assertTrue(fixture.lyrics.isDragging)
+                    assertTrue(fixture.lyrics.progress <= PlayerLyricsTransitionState.CLOSE_THRESHOLD)
+                }
+            }
+
+            dragPastDismissThreshold()
+            root.performTouchInput { cancel() }
+            awaitLyrics()
+            dragPastDismissThreshold()
+            root.performTouchInput { up() }
+            awaitNowPlaying()
+            composeRule.runOnIdle {
+                assertTrue(fixture.calls.isEmpty())
+                assertTrue(fixture.seeks.isEmpty())
+                fixture.lyrics.openLyrics()
+            }
+            awaitLyrics()
+            composeRule.onNodeWithTag(LyricsPlayPauseTag).performTouchInput { click() }
+            composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+            awaitNowPlaying()
+            composeRule.runOnIdle {
+                assertEquals(listOf("play-pause"), fixture.calls)
+                assertTrue(fixture.seeks.isEmpty())
+                fixture.calls.clear()
+            }
+        }
     }
 
     @Test
@@ -5508,6 +5632,7 @@ class MusicPlayerPresentationTest {
             val inactive = catalog()
             val customRow = "defaultPlayerPreset-user-${created.identity.id}"
             openProductionEditor(customRow, R.string.default_player_presets_customize)
+            composeRule.onNodeWithText(created.name).assertIsDisplayed()
             assertEquals(inactive, catalog())
             composeRule.onNodeWithTag("default_player_editor_apply").assertIsNotEnabled()
             selectEditorCategory(DefaultPlayerEditorCategory.Visibility)
@@ -5849,10 +5974,11 @@ class MusicPlayerPresentationTest {
     }
 
     private fun openProductionEditor(rowTag: String, action: Int) {
-        val menuTag = "$rowTag-actions"
-        composeRule.onNodeWithTag("defaultPlayerPresetList").performScrollToNode(hasTestTag(menuTag))
-        composeRule.onNodeWithTag(menuTag).performClick()
-        composeRule.onNodeWithText(text(action)).performClick()
+        val usesShortcut = action == R.string.default_player_presets_customize
+        val tag = if (usesShortcut) "$rowTag-customize" else "$rowTag-actions"
+        composeRule.onNodeWithTag("defaultPlayerPresetList").performScrollToNode(hasTestTag(tag))
+        composeRule.onNodeWithTag(tag).performClick()
+        if (!usesShortcut) composeRule.onNodeWithText(text(action)).performClick()
     }
 
     private fun selectEditorCategory(category: DefaultPlayerEditorCategory) {
@@ -7283,6 +7409,7 @@ class MusicPlayerPresentationTest {
         val timerActive = mutableStateOf(false)
         val lyricsVisible = mutableStateOf(false)
         var provideLyricsForCurrentSong = false
+        var lyricsStateForSong: ((Song) -> LyricsPlaybackUiState)? = null
         var lyricsOpeningRequests = 0
             private set
         val padding = mutableStateOf(37.dp)
@@ -7440,7 +7567,10 @@ class MusicPlayerPresentationTest {
                         playbackProgressUiState = progress,
                         lyricsPlaybackUiState = current.value?.takeIf {
                             provideLyricsForCurrentSong && lyricsVisible.value
-                        }?.let { LyricsPlaybackUiState.Unavailable(it, LyricsUnavailableReason.NotFound) }
+                        }?.let { song ->
+                            lyricsStateForSong?.invoke(song)
+                                ?: LyricsPlaybackUiState.Unavailable(song, LyricsUnavailableReason.NotFound)
+                        }
                             ?: LyricsPlaybackUiState.Hidden,
                         onSongClick = { selected, context -> songSelections += selected to context.toList() },
                         onPlayPauseClick = { calls += "play-pause" },

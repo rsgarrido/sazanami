@@ -71,7 +71,6 @@ import androidx.compose.ui.res.stringResource
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.player.RepeatMode
-import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsGestureRegion
 import io.github.rsgarrido.sazanami.ui.player.playerEndpointInput
 import kotlinx.coroutines.delay
 
@@ -100,8 +99,7 @@ internal fun PocketCassetteControls(
     inputEnabled: Boolean = true,
     morphBounds: PocketCassetteMorphBounds? = null,
     sharedOwner: PocketCassetteSharedOwner = PocketCassetteSharedOwner.EXPANDED,
-    lyricsGestureModifier: Modifier = Modifier,
-    lyricsGestureRegion: PlayerLyricsGestureRegion? = null
+    lyricsGestureModifier: Modifier = Modifier
 ) {
     var rewindTarget by remember(currentSong?.id) { mutableIntStateOf(currentPosition) }
     var forwardTarget by remember(currentSong?.id) { mutableIntStateOf(currentPosition) }
@@ -132,9 +130,6 @@ internal fun PocketCassetteControls(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .onGloballyPositioned { coordinates ->
-                    lyricsGestureRegion?.updateBottom(coordinates.boundsInRoot())
-                }
                 .then(lyricsGestureModifier),
             horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp)
         ) {

@@ -27,7 +27,6 @@ import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.ui.player.ExpandedPlayerThemeHost
 import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsTransitionState
-import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsGestureRegion
 import io.github.rsgarrido.sazanami.ui.player.PlayerMorphState
 import io.github.rsgarrido.sazanami.ui.player.PlayerPresentation
 import io.github.rsgarrido.sazanami.ui.player.isDedicatedLandscape
@@ -150,9 +149,6 @@ internal fun MusicScreenOverlays(
     DisposableEffect(setSystemBarSurface) {
         onDispose { setSystemBarSurface(SystemBarSurface.SHELL) }
     }
-    val lyricsGestureRegion = remember(playerPresentation.identity) {
-        PlayerLyricsGestureRegion()
-    }
     val shouldWarmCurrentWaveform = shouldLoadExpandedPlayerWaveform(
         presentation = playerPresentation.identity,
         modernSeekbarStyle = (liveDefault?.applied?.appearance ?: selectedModernPlayerAppearance).seekbar.style
@@ -261,7 +257,6 @@ internal fun MusicScreenOverlays(
                     onCollapseClick = onCollapseExpandedPlayer,
                     playerMorphState = playerMorphState,
                     lyricsTransitionState = lyricsTransitionState,
-                    lyricsGestureRegion = lyricsGestureRegion,
                     onOpenQueueHubClick = onShowQueueHub,
                     onOpenMoreClick = onShowExpandedMore,
                     onToggleFavoriteClick = onToggleFavoriteClick,
@@ -307,7 +302,6 @@ internal fun MusicScreenOverlays(
                 state = lyricsPlaybackUiState,
                 isPlaying = isPlaying,
                 transitionState = lyricsTransitionState,
-                closeGestureRegion = lyricsGestureRegion,
                 interactive = lyricsTransitionState.lyricsInteractive,
                 onBack = lyricsTransitionState::returnToExpanded,
                 onPlayPause = onPlayPauseClick,

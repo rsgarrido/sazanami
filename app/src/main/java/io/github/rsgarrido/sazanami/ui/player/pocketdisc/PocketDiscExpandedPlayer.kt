@@ -62,7 +62,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -74,7 +73,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.rsgarrido.sazanami.ui.player.RetainedArtworkImage
 import io.github.rsgarrido.sazanami.ui.player.artworkViewerClick
-import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsGestureRegion
 import io.github.rsgarrido.sazanami.ui.player.playerEndpointInput
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.knownDiscNumber
@@ -126,7 +124,6 @@ fun PocketDiscExpandedPlayer(
     onMorphDragEnd: (Float) -> Unit = {},
     onMorphDragCancel: () -> Unit = {},
     lyricsGestureModifier: Modifier = Modifier,
-    lyricsGestureRegion: PlayerLyricsGestureRegion? = null,
     onViewArtwork: ((Song) -> Unit)? = null
 ) {
     val palette = remember(tokens) { PocketDiscPalette.from(tokens) }
@@ -172,9 +169,6 @@ fun PocketDiscExpandedPlayer(
                     enabled = inputEnabled,
                     compact = compact,
                     modifier = Modifier
-                        .onGloballyPositioned { coordinates ->
-                            lyricsGestureRegion?.updateTop(coordinates.boundsInRoot())
-                        }
                         .then(lyricsGestureModifier)
                         .then(safeCollapseDragModifier)
                         .graphicsLayer { alpha = headerReveal.coerceIn(0f, 1f) }
@@ -270,9 +264,6 @@ fun PocketDiscExpandedPlayer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer { alpha = controlsReveal.coerceIn(0f, 1f) }
-                        .onGloballyPositioned { coordinates ->
-                            lyricsGestureRegion?.updateBottom(coordinates.boundsInRoot())
-                        }
                         .then(lyricsGestureModifier)
                         .then(safeCollapseDragModifier)
                 )

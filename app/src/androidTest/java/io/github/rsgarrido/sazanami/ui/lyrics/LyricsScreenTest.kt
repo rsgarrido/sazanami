@@ -323,8 +323,9 @@ class LyricsScreenTest {
     }
 
     @Test
-    fun headerDownwardDragSettlesAtExpanded() {
+    fun headerBlocksNewDragsWhileInputIsDisabledThenSettlesAtExpanded() {
         lateinit var transitionState: PlayerLyricsTransitionState
+        val inputBlocked = mutableStateOf(true)
         composeRule.setContent {
             MaterialTheme {
                 transitionState = rememberPlayerLyricsTransitionState(true) {}
@@ -332,7 +333,7 @@ class LyricsScreenTest {
                     state = LyricsPlaybackUiState.Loading(song()),
                     isPlaying = false,
                     transitionState = transitionState,
-                    interactive = true,
+                    interactive = !inputBlocked.value && transitionState.lyricsInteractive,
                     onBack = {},
                     onPlayPause = {},
                     onSeek = {},
@@ -344,13 +345,21 @@ class LyricsScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag(LyricsHeaderTag).performTouchInput {
+        val distance = composeRule.onNodeWithTag(LyricsScreenTag).fetchSemanticsNode().boundsInRoot.height * .40f
+        fun swipeHeader() = composeRule.onNodeWithTag(LyricsHeaderDragTag).performTouchInput {
             swipe(
                 start = center,
-                end = center + Offset(0f, 1_000f),
+                end = center + Offset(0f, distance),
                 durationMillis = 700
             )
         }
+        swipeHeader()
+        composeRule.runOnIdle {
+            assertEquals(PlayerSurfaceState.LYRICS, transitionState.settledSurface)
+            assertEquals(1f, transitionState.progress, 0f)
+            inputBlocked.value = false
+        }
+        swipeHeader()
         composeRule.mainClock.advanceTimeBy(500)
         composeRule.runOnIdle {
             assertEquals(PlayerSurfaceState.EXPANDED, transitionState.settledSurface)

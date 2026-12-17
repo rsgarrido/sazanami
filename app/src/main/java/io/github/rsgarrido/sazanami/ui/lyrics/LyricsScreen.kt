@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
@@ -62,7 +61,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
@@ -75,8 +73,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
@@ -102,6 +98,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import coil.compose.AsyncImage
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.Song
@@ -121,7 +118,6 @@ import io.github.rsgarrido.sazanami.lyrics.generateLyricsNameCandidates
 import io.github.rsgarrido.sazanami.lyrics.calculateLyricAnchorScrollDelta
 import io.github.rsgarrido.sazanami.lyrics.toLyricsIdentity
 import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsTransitionState
-import io.github.rsgarrido.sazanami.ui.player.PlayerLyricsGestureRegion
 import io.github.rsgarrido.sazanami.ui.readableContentWidth
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
@@ -133,13 +129,13 @@ const val LyricsReturnTag = "lyrics_return_to_current"
 const val LyricsBackTag = "lyrics_back"
 const val LyricsPlayPauseTag = "lyrics_play_pause"
 const val LyricsHeaderTag = "lyrics_header"
+internal const val LyricsHeaderDragTag = "lyrics_header_drag"
 
 @Composable
 fun LyricsScreen(
     state: LyricsPlaybackUiState,
     isPlaying: Boolean,
     transitionState: PlayerLyricsTransitionState,
-    closeGestureRegion: PlayerLyricsGestureRegion? = null,
     interactive: Boolean,
     onBack: () -> Unit,
     onPlayPause: () -> Unit,
@@ -153,28 +149,11 @@ fun LyricsScreen(
 ) {
     val song = state.songOrNull() ?: return
     var surfaceHeightPx by remember { mutableIntStateOf(1) }
-    var surfaceTopPx by remember { mutableFloatStateOf(0f) }
-    val usesLayoutCloseRegion = closeGestureRegion?.isReady == true
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { surfaceHeightPx = it.height.coerceAtLeast(1) }
-            .onGloballyPositioned { coordinates ->
-                surfaceTopPx = coordinates.boundsInRoot().top
-            }
-            .then(
-                if (interactive && usesLayoutCloseRegion) {
-                    Modifier.lyricsRegionCloseGesture(
-                        transitionState = transitionState,
-                        gestureRegion = checkNotNull(closeGestureRegion),
-                        surfaceTopPx = surfaceTopPx,
-                        surfaceHeightPx = surfaceHeightPx
-                    )
-                } else {
-                    Modifier
-                }
-            )
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -198,7 +177,6 @@ fun LyricsScreen(
                 transitionState = transitionState,
                 surfaceHeightPx = surfaceHeightPx,
                 interactive = interactive,
-                regionCloseEnabled = usesLayoutCloseRegion,
                 onBack = onBack,
                 onPlayPause = onPlayPause,
                 onEditLyrics = LocalLyricsEditor.current?.let { editor -> { editor.open(song, when (state) {
@@ -247,62 +225,53 @@ fun LyricsScreen(
     }
 }
 
-private fun Modifier.lyricsRegionCloseGesture(
+@Composable
+private fun Modifier.lyricsHeaderCloseGesture(
     transitionState: PlayerLyricsTransitionState,
-    gestureRegion: PlayerLyricsGestureRegion,
-    surfaceTopPx: Float,
+    interactive: Boolean,
     surfaceHeightPx: Int
-): Modifier = pointerInput(
-    transitionState,
-    gestureRegion,
-    surfaceTopPx,
-    surfaceHeightPx
-) {
-    awaitEachGesture {
-        val down = awaitFirstDown(
-            requireUnconsumed = false,
-            pass = PointerEventPass.Initial
-        )
-        val downInRoot = down.position.y + surfaceTopPx
-        if (!gestureRegion.contains(downInRoot)) return@awaitEachGesture
-
-        var ownsGesture = false
-        var lastPosition = down.position
-        var totalDelta = Offset.Zero
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            val delta = change.position - lastPosition
-            lastPosition = change.position
-            totalDelta += delta
-
-            if (!ownsGesture &&
-                abs(totalDelta.x) > viewConfiguration.touchSlop &&
-                abs(totalDelta.x) > abs(totalDelta.y)
-            ) {
-                break
+): Modifier {
+    val canStart by rememberUpdatedState(interactive)
+    val height by rememberUpdatedState(surfaceHeightPx)
+    // The transition disables new input partway through a drag. Keep the pointer node
+    // attached so the gesture that crossed that gate still receives release or cancellation.
+    return pointerInput(transitionState) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            if (!canStart || transitionState.isDragging) return@awaitEachGesture
+            val dragHeight = height.toFloat()
+            val slop = viewConfiguration.touchSlop
+            var totalDelta = Offset.Zero
+            var ownsGesture = false
+            var released = false
+            try {
+                while (true) {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    if (change.isConsumed) break
+                    if (!change.pressed) {
+                        released = true
+                        break
+                    }
+                    val delta = change.positionChange()
+                    if (ownsGesture) {
+                        if (!transitionState.isDragging) break
+                        transitionState.dragClosingBy(delta.y, dragHeight)
+                    } else {
+                        if (!canStart || transitionState.isDragging) break
+                        totalDelta += delta
+                        if (maxOf(abs(totalDelta.x), abs(totalDelta.y)) <= slop) continue
+                        if (totalDelta.y <= abs(totalDelta.x)) break
+                        ownsGesture = true
+                        transitionState.beginClosingDrag()
+                        transitionState.dragClosingBy(totalDelta.y - slop, dragHeight)
+                    }
+                    change.consume()
+                }
+            } finally {
+                if (ownsGesture && transitionState.isDragging) {
+                    if (released) transitionState.settleClosing(0f) else transitionState.cancelClosingDrag()
+                }
             }
-
-            if (!ownsGesture &&
-                totalDelta.y > viewConfiguration.touchSlop &&
-                totalDelta.y > abs(totalDelta.x)
-            ) {
-                ownsGesture = true
-                change.consume()
-                transitionState.beginClosingDrag()
-                transitionState.dragClosingBy(
-                    totalDelta.y,
-                    surfaceHeightPx.toFloat()
-                )
-            } else if (ownsGesture && delta.y != 0f) {
-                change.consume()
-                transitionState.dragClosingBy(delta.y, surfaceHeightPx.toFloat())
-            }
-
-            if (!change.pressed) break
-        }
-        if (ownsGesture) {
-            transitionState.settleClosing(0f)
         }
     }
 }
@@ -340,7 +309,6 @@ private fun LyricsHeader(
     transitionState: PlayerLyricsTransitionState,
     surfaceHeightPx: Int,
     interactive: Boolean,
-    regionCloseEnabled: Boolean,
     onBack: () -> Unit,
     onPlayPause: () -> Unit,
     onEditLyrics: (() -> Unit)?,
@@ -353,26 +321,6 @@ private fun LyricsHeader(
     Row(
         modifier = modifier
             .testTag(LyricsHeaderTag)
-            .then(
-                if (!interactive || regionCloseEnabled) {
-                    Modifier
-                } else {
-                    Modifier.pointerInput(transitionState, surfaceHeightPx) {
-                        detectVerticalDragGestures(
-                            onDragStart = { transitionState.beginClosingDrag() },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                transitionState.dragClosingBy(
-                                    dragAmount,
-                                    surfaceHeightPx.toFloat()
-                                )
-                            },
-                            onDragEnd = { transitionState.settleClosing(0f) },
-                            onDragCancel = { transitionState.settleClosing(0f) }
-                        )
-                    }
-                }
-            )
             .background(
                 Brush.verticalGradient(
                     listOf((colors?.background ?: Color.Black).copy(alpha = colors?.headerScrimAlpha ?: 0.58f), Color.Transparent)
@@ -393,37 +341,40 @@ private fun LyricsHeader(
             )
         }
 
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = (colors?.foreground ?: Color.White).copy(alpha = 0.1f),
-            modifier = Modifier.size(46.dp)
+        Row(
+            modifier = Modifier.weight(1f)
+                .testTag(LyricsHeaderDragTag)
+                .lyricsHeaderCloseGesture(transitionState, interactive, surfaceHeightPx),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            AsyncImage(
-                model = song.albumArtUri,
-                contentDescription = stringResource(R.string.lyrics_album_artwork),
-                contentScale = ContentScale.Crop
-            )
-        }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = (colors?.foreground ?: Color.White).copy(alpha = 0.1f),
+                modifier = Modifier.size(46.dp)
+            ) {
+                AsyncImage(
+                    model = song.albumArtUri,
+                    contentDescription = stringResource(R.string.lyrics_album_artwork),
+                    contentScale = ContentScale.Crop
+                )
+            }
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp)
-        ) {
-            Text(
-                text = song.title.ifBlank { song.displayName },
-                color = (colors?.foreground ?: Color.White),
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = song.artist.ifBlank { stringResource(R.string.lyrics_unknown_artist) },
-                color = (colors?.foreground ?: Color.White).copy(alpha = colors?.secondaryTextAlpha ?: 0.7f),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(
+                    text = song.title.ifBlank { song.displayName },
+                    color = (colors?.foreground ?: Color.White),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = song.artist.ifBlank { stringResource(R.string.lyrics_unknown_artist) },
+                    color = (colors?.foreground ?: Color.White).copy(alpha = colors?.secondaryTextAlpha ?: 0.7f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         IconButton(
