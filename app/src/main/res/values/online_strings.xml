@@ -42,4 +42,12 @@
     <string name="online_disclosure_disable">You can turn online features off at any time.</string>
     <string name="online_disclosure_accept">Turn on</string>
     <string name="online_disclosure_decline">Not now</string>
+    <string name="backup_restore_online_not_saved">Online features were turned off, but this couldn\'t be saved. They may turn back on the next time Sazanami starts. Turn them off again in Online features settings.</string>
+    <string name="diagnostics_online_any_network">Any network</string>
+    <string name="diagnostics_online_features">Search features turned on</string>
+    <string name="diagnostics_online_feature_count">%1$d of %2$d</string>
+    <string name="diagnostics_online_no_features">None available yet</string>
+    <string name="diagnostics_online_operations">Online requests queued / active</string>
+    <string name="diagnostics_online_temporary_data">Temporary online data held</string>
+    <string name="diagnostics_online_privacy_note">Diagnostics never show search terms, details sent to online services, web addresses or identifiers.</string>
 </resources>

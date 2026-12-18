@@ -3,6 +3,7 @@ package io.github.rsgarrido.sazanami.ui.settings
 import android.content.res.Resources
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.backup.BackupExportResult
+import io.github.rsgarrido.sazanami.data.backup.BackupRestoreCompletion
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreResult
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreSummary
 
@@ -45,6 +46,22 @@ internal fun Resources.backupExportSuccessMessage(result: BackupExportResult): S
 internal fun Resources.backupRestoreSuccessMessage(result: BackupRestoreResult): String {
     val phrases = backupCountPhrases(result.presentationCounts())
     return getString(R.string.backup_restore_success, phrases[0], phrases[1], phrases[2], phrases[3]) + "\n" + getString(R.string.lyrics_backup_count, result.lyricsOverrideCount)
+}
+
+/**
+ * The restore outcome, followed by a warning when online features were turned off but that could
+ * not be saved. The warning never changes whether the restore itself is reported as successful.
+ */
+internal fun Resources.backupRestoreCompletionMessage(completion: BackupRestoreCompletion): String {
+    val restoreMessage = completion.result.fold(
+        onSuccess = { backupRestoreSuccessMessage(it) },
+        onFailure = { getString(R.string.backup_restore_failure) }
+    )
+    return if (completion.onlineAccessResetNotSaved) {
+        restoreMessage + "\n" + getString(R.string.backup_restore_online_not_saved)
+    } else {
+        restoreMessage
+    }
 }
 
 internal fun Resources.backupRestoreSummaryText(summary: BackupRestoreSummary): String {

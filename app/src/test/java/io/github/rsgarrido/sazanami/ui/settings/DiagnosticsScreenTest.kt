@@ -11,6 +11,48 @@ import org.junit.Test
 
 class DiagnosticsScreenTest {
     @Test
+    fun copiedSummaryIncludesOnlineStatusOnlyWhenProvided() {
+        val base = DiagnosticsSnapshot(
+            appVersionName = "1.0",
+            appVersionCode = 1,
+            librarySongCount = 0,
+            selectedFolderCount = 0,
+            playerTheme = "Retro Rack",
+            replayGainMode = "Track",
+            isPlaybackConnected = false,
+            currentSongTitle = null,
+            currentSongArtist = null,
+            isPlaying = false,
+            currentPositionMs = 0,
+            durationMs = 0,
+            queueCount = 0,
+            upcomingCount = 0,
+            previousCount = 0,
+            forwardCount = 0,
+            waveformFileCount = 0,
+            waveformTotalBytes = 0
+        )
+        assertFalse(formatDiagnosticsSummary(base).contains("Online"))
+
+        val summary = formatDiagnosticsSummary(
+            base.copy(
+                online = OnlineDiagnosticsState(
+                    status = OnlineDiagnosticsStatus.OFF,
+                    unmeteredOnly = false,
+                    enabledFeatureCount = 0,
+                    availableFeatureCount = 0,
+                    pendingOperations = 0,
+                    activeOperations = 0,
+                    hasTemporaryData = false
+                )
+            )
+        )
+        assertTrue(summary.contains("Online access: off"))
+        assertTrue(summary.contains("Online network: any"))
+        assertTrue(summary.contains("Online temporary data: none"))
+    }
+
+    @Test
     fun copiedSummaryContainsUsefulStateWithoutFilePaths() {
         val summary = formatDiagnosticsSummary(
             DiagnosticsSnapshot(

@@ -24,7 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.backup.AppBackup
-import io.github.rsgarrido.sazanami.data.backup.BackupRestoreResult
+import io.github.rsgarrido.sazanami.data.backup.BackupRestoreCompletion
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreSummary
 import kotlinx.coroutines.launch
 
@@ -37,7 +37,7 @@ fun rememberBackupRestoreActions(
     snackbarHostState: SnackbarHostState,
     onRead: (Uri, (Result<AppBackup>) -> Unit) -> Unit,
     onSummarize: (AppBackup) -> BackupRestoreSummary,
-    onRestore: (AppBackup, (Result<BackupRestoreResult>) -> Unit) -> Unit
+    onRestore: (AppBackup, (BackupRestoreCompletion) -> Unit) -> Unit
 ): BackupRestoreActions {
     val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
@@ -48,11 +48,11 @@ fun rememberBackupRestoreActions(
         mutableStateOf(false)
     }
 
-    fun showMessage(message: String) {
+    fun showMessage(message: String, duration: SnackbarDuration = SnackbarDuration.Short) {
         coroutineScope.launch {
             snackbarHostState.showSnackbar(
                 message = message,
-                duration = SnackbarDuration.Short,
+                duration = duration,
                 withDismissAction = true
             )
         }
@@ -118,18 +118,17 @@ fun rememberBackupRestoreActions(
                     onClick = {
                         isRestoring = true
 
-                        onRestore(selectedRestore.backup) { result ->
+                        onRestore(selectedRestore.backup) { completion ->
                             isRestoring = false
                             pendingRestore = null
 
-                            result.fold(
-                                onSuccess = { restoreResult ->
-                                    showMessage(
-                                        resources.backupRestoreSuccessMessage(restoreResult)
-                                    )
-                                },
-                                onFailure = {
-                                    showMessage(resources.getString(R.string.backup_restore_failure))
+                            showMessage(
+                                resources.backupRestoreCompletionMessage(completion),
+                                // A warning that needs action stays visible longer.
+                                if (completion.onlineAccessResetNotSaved) {
+                                    SnackbarDuration.Long
+                                } else {
+                                    SnackbarDuration.Short
                                 }
                             )
                         }

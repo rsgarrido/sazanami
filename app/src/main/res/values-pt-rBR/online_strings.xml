@@ -42,4 +42,12 @@
     <string name="online_disclosure_disable">Você pode desativar os recursos on-line a qualquer momento.</string>
     <string name="online_disclosure_accept">Ativar</string>
     <string name="online_disclosure_decline">Agora não</string>
+    <string name="backup_restore_online_not_saved">Os recursos on-line foram desativados, mas não foi possível salvar a alteração. Eles podem voltar a ser ativados na próxima vez que o Sazanami for iniciado. Desative-os de novo nas configurações de recursos on-line.</string>
+    <string name="diagnostics_online_any_network">Qualquer rede</string>
+    <string name="diagnostics_online_features">Recursos de busca ativados</string>
+    <string name="diagnostics_online_feature_count">%1$d de %2$d</string>
+    <string name="diagnostics_online_no_features">Nenhum disponível ainda</string>
+    <string name="diagnostics_online_operations">Solicitações on-line na fila / ativas</string>
+    <string name="diagnostics_online_temporary_data">Dados on-line temporários guardados</string>
+    <string name="diagnostics_online_privacy_note">O diagnóstico nunca mostra termos de busca, dados enviados a serviços on-line, endereços da web nem identificadores.</string>
 </resources>

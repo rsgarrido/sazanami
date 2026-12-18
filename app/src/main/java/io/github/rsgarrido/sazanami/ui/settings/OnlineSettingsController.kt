@@ -78,7 +78,10 @@ internal data class OnlineSettingsUiState(
     val disclosureVersion: Int = 0,
     /** Consent was given for an earlier disclosure and must be renewed. */
     val disclosureRenewalRequired: Boolean = false,
-    /** Off for now, but stored consent still says on and would apply again after a restart. */
+    /**
+     * Off for now, but stored consent still says on and, with no durable revocation mark either,
+     * would apply again after a restart.
+     */
     val revocationNotSaved: Boolean = false,
     val masterChange: OnlineMasterChange? = null,
     val unmeteredOnly: Boolean = false,
@@ -292,7 +295,7 @@ internal class OnlineSettingsController(
                 record.acknowledgedDisclosureVersion > 0 && !access.isDisclosureAcknowledged &&
                 !access.masterRevocationPending,
             revocationNotSaved = requests.masterChange == null && access.masterRevocationPending &&
-                record.masterEnabled && access.isDisclosureAcknowledged,
+                !access.masterRevocationRecorded && record.masterEnabled && access.isDisclosureAcknowledged,
             masterChange = requests.masterChange,
             unmeteredOnly = record.unmeteredOnly,
             savingUnmetered = requests.savingUnmetered,

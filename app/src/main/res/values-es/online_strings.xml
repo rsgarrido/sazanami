@@ -42,4 +42,12 @@
     <string name="online_disclosure_disable">Puedes desactivar las funciones en línea en cualquier momento.</string>
     <string name="online_disclosure_accept">Activar</string>
     <string name="online_disclosure_decline">Ahora no</string>
+    <string name="backup_restore_online_not_saved">Las funciones en línea se desactivaron, pero no se pudo guardar el cambio. Podrían volver a activarse la próxima vez que se inicie Sazanami. Desactívalas de nuevo en los ajustes de funciones en línea.</string>
+    <string name="diagnostics_online_any_network">Cualquier red</string>
+    <string name="diagnostics_online_features">Funciones de búsqueda activadas</string>
+    <string name="diagnostics_online_feature_count">%1$d de %2$d</string>
+    <string name="diagnostics_online_no_features">Todavía no hay ninguna disponible</string>
+    <string name="diagnostics_online_operations">Solicitudes en línea en cola / activas</string>
+    <string name="diagnostics_online_temporary_data">Datos temporales en línea guardados</string>
+    <string name="diagnostics_online_privacy_note">Los diagnósticos nunca muestran términos de búsqueda, datos enviados a servicios en línea, direcciones web ni identificadores.</string>
 </resources>

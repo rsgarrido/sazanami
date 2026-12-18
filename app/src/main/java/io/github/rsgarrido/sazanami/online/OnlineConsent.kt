@@ -34,6 +34,11 @@ data class OnlineConsentState(
 data class OnlineAccessState(
     val consent: OnlineConsentState = OnlineConsentState(),
     val masterRevocationPending: Boolean = false,
+    /**
+     * The pending master revocation is also recorded in [OnlineRevocationJournal], so it stays
+     * effective after a restart even if stored consent still says enabled.
+     */
+    val masterRevocationRecorded: Boolean = false,
     val featureRevocationsPending: Set<OnlineFeature> = emptySet(),
     val currentDisclosureVersion: Int = OnlineDisclosure.CURRENT_VERSION
 ) {
@@ -58,6 +63,10 @@ data class OnlineAccessState(
 sealed interface OnlineConsentUpdateResult {
     data class Applied(val record: OnlineConsentRecord) : OnlineConsentUpdateResult
 
-    /** Nothing was persisted. Any revocation requested by the call remains effective in memory. */
+    /**
+     * Stored consent was not changed. Any revocation requested by the call remains effective in
+     * memory and, if [OnlineAccessState.masterRevocationRecorded] or a feature mark could be
+     * written, after a restart too. Never a successful save.
+     */
     data class Failed(val cause: Throwable) : OnlineConsentUpdateResult
 }

@@ -2,11 +2,13 @@ package io.github.rsgarrido.sazanami.ui.settings
 
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.online.FakeOnlineConsentPersistence
+import io.github.rsgarrido.sazanami.online.FakeOnlineRevocationJournal
 import io.github.rsgarrido.sazanami.online.OnlineAccessPolicy
 import io.github.rsgarrido.sazanami.online.OnlineConsentLoadStatus
 import io.github.rsgarrido.sazanami.online.OnlineConsentRecord
 import io.github.rsgarrido.sazanami.online.OnlineDisclosure
 import io.github.rsgarrido.sazanami.online.OnlineFeature
+import io.github.rsgarrido.sazanami.online.OnlineRevocationJournal
 import io.github.rsgarrido.sazanami.online.OnlineTemporaryData
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -78,12 +80,13 @@ class OnlineSettingsControllerTest {
         temporaryData: FakeTemporaryData = FakeTemporaryData(),
         features: List<OnlineFeatureSetting> = OnlineFeatureSettingsCatalog.available,
         awaitLoad: Boolean = true,
+        journal: OnlineRevocationJournal = OnlineRevocationJournal.Unavailable,
         block: suspend CoroutineScope.(Env) -> Unit
     ) = runBlocking {
         val job = SupervisorJob()
         try {
             val scope = CoroutineScope(job + Dispatchers.Default)
-            val policy = OnlineAccessPolicy(persistence, scope, disclosureVersion)
+            val policy = OnlineAccessPolicy(persistence, scope, disclosureVersion, journal)
             val controller = OnlineSettingsController(policy, temporaryData, features, scope)
             val env = Env(persistence, policy, controller, temporaryData)
             if (awaitLoad) eventually { env.state.loadStatus != OnlineConsentLoadStatus.LOADING }
@@ -230,6 +233,25 @@ class OnlineSettingsControllerTest {
         eventually { !env.state.revocationNotSaved && env.state.masterChange == null }
         assertFalse(env.persistence.stored.masterEnabled)
         assertFalse(env.state.onlineEnabled)
+    }
+
+    @Test fun durablyRecordedRevocationIsNotReportedAsAtRiskButIsNotTreatedAsSaved() {
+        val journal = FakeOnlineRevocationJournal()
+        controllerTest(FakeOnlineConsentPersistence(consented()), journal = journal) { env ->
+            env.persistence.nextWriteFailure = IOException("disk full")
+            env.controller.disable()
+            eventually { env.state.masterChange == null }
+            assertFalse(env.state.onlineEnabled)
+            assertTrue("The revocation mark survives a restart", journal.master)
+            assertTrue(env.policy.access.value.masterRevocationRecorded)
+            assertFalse("Access cannot return after a restart, so no warning", env.state.revocationNotSaved)
+            assertTrue("Stored consent was not changed", env.persistence.stored.masterEnabled)
+
+            env.controller.disable()
+            eventually { env.state.masterChange == null && !env.persistence.stored.masterEnabled }
+            assertFalse("A saved revocation needs no mark", journal.master)
+            assertFalse(env.state.revocationNotSaved)
+        }
     }
 
     @Test fun aPendingEnableCannotRestoreAccessAfterDisabling() = controllerTest { env ->

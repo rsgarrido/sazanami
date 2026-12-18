@@ -26,3 +26,7 @@ internal class OperationManagerTemporaryData(
         return withContext(Dispatchers.IO) { current.clearTemporaryData() }
     }
 }
+
+/** Queued and running operations. Never creates the operation manager: none means nothing ran. */
+internal fun peekOnlineOperationActivity(): OnlineOperationActivity =
+    OnlineOperationManager.peekInstance()?.activity?.value ?: OnlineOperationActivity(pending = 0, active = 0)

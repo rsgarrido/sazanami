@@ -24,6 +24,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -33,8 +34,17 @@ class OnlineConsentPersistenceTest {
     private val current = OnlineDisclosure.CURRENT_VERSION
 
     @After fun deleteTestStores() {
-        createdFiles.forEach { context.preferencesDataStoreFile(it).delete() }
+        createdFiles.forEach {
+            context.preferencesDataStoreFile(it).delete()
+            revocationDirectory(it).deleteRecursively()
+        }
     }
+
+    /** Each test store gets its own journal, never the application's. */
+    private fun revocationName(fileName: String) = fileName.removeSuffix(".preferences_pb") + "_revocations"
+
+    private fun revocationDirectory(fileName: String): File =
+        FileOnlineRevocationJournal.directory(context, revocationName(fileName))
 
     private fun uniqueFile(prefix: String) =
         "${prefix}_${System.nanoTime()}.preferences_pb".also(createdFiles::add)
@@ -42,7 +52,9 @@ class OnlineConsentPersistenceTest {
     private suspend fun <T> withPolicy(fileName: String, block: suspend (OnlineAccessPolicy) -> T): T {
         val job: Job = SupervisorJob()
         try {
-            val policy = OnlineAccessPolicy.create(context, CoroutineScope(job + Dispatchers.IO), fileName)
+            val policy = OnlineAccessPolicy.create(
+                context, CoroutineScope(job + Dispatchers.IO), fileName, revocationName(fileName)
+            )
             assertEquals(OnlineConsentLoadStatus.LOADED,
                 withTimeout(5_000) { policy.awaitLoadAttempt() }.consent.loadStatus)
             return block(policy)
@@ -158,6 +170,39 @@ class OnlineConsentPersistenceTest {
         }
         withPolicy(onlineFile) { policy ->
             assertNotNull(policy.authorize(OnlineFeature.ALBUM_ARTWORK))
+        }
+    }
+
+    @Test fun revocationMarksAreKeptOutOfBackupsAndDeviceTransfer() {
+        val production = FileOnlineRevocationJournal.directory(context)
+        assertEquals(context.noBackupFilesDir.canonicalFile, production.canonicalFile.parentFile)
+        assertEquals(FileOnlineRevocationJournal.DIRECTORY_NAME, production.name)
+    }
+
+    @Test fun revocationInterruptedBeforeItsConsentWriteStaysRevokedAfterRestart() = runBlocking {
+        val fileName = uniqueFile("online_interrupted")
+        withPolicy(fileName) { policy ->
+            assertApplied(policy.enableOnlineFeatures(current))
+            assertApplied(policy.setFeatureEnabled(OnlineFeature.LYRICS, true))
+        }
+        // As if a process died after marking a revocation but before saving it.
+        FileOnlineRevocationJournal(revocationDirectory(fileName)).recordMaster()
+
+        withPolicy(fileName) { policy ->
+            assertTrue(policy.access.value.consent.record.masterEnabled)
+            assertTrue(policy.access.value.masterRevocationRecorded)
+            assertNull(policy.authorize(OnlineFeature.LYRICS))
+            assertApplied(policy.enableOnlineFeatures(current))
+            assertNotNull(policy.authorize(OnlineFeature.LYRICS))
+        }
+        assertEquals(OnlineRevocationMarks(), FileOnlineRevocationJournal(revocationDirectory(fileName)).read())
+        withPolicy(fileName) { policy ->
+            assertNotNull("Explicitly renewed consent persists", policy.authorize(OnlineFeature.LYRICS))
+            assertApplied(policy.disableOnlineFeatures())
+            assertEquals(OnlineRevocationMarks(), FileOnlineRevocationJournal(revocationDirectory(fileName)).read())
+        }
+        withPolicy(fileName) { policy ->
+            assertNull(policy.authorize(OnlineFeature.LYRICS))
         }
     }
 }

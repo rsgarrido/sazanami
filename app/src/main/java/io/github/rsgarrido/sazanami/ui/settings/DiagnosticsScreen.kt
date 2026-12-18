@@ -83,7 +83,8 @@ internal data class DiagnosticsSnapshot(
     val unresolvedFavoriteCount: Int = 0,
     val unresolvedPlaylistRowCount: Int = 0,
     val unresolvedListeningHistoryCount: Int = 0,
-    val audioOutputUiState: AudioOutputUiState = AudioOutputUiState()
+    val audioOutputUiState: AudioOutputUiState = AudioOutputUiState(),
+    val online: OnlineDiagnosticsState? = null
 )
 
 internal fun formatDiagnosticsSummary(snapshot: DiagnosticsSnapshot): String = buildString {
@@ -279,6 +280,7 @@ internal fun formatDiagnosticsSummary(snapshot: DiagnosticsSnapshot): String = b
         "EQ timing note: DSP application timing excludes PCM already buffered by " +
             "Media3, AudioTrack, or the output route."
     )
+    snapshot.online?.let { online -> formatOnlineDiagnostics(online).forEach(::appendLine) }
     appendLine("Waveform cache: ${snapshot.waveformFileCount} files, ${snapshot.waveformTotalBytes} bytes")
     appendLine("Waveform format: ${WaveformCache.CACHE_FORMAT_VERSION}")
     append("Waveform buckets: ${WaveformRepository.DEFAULT_ANALYZED_BAR_COUNT}")
@@ -346,6 +348,7 @@ internal fun DiagnosticsScreen(
     val version = remember(context) { context.installedAppVersion() }
     val copiedMessage = stringResource(R.string.diagnostics_copied)
     val cacheClearedMessage = stringResource(R.string.diagnostics_cache_cleared)
+    val online = rememberOnlineDiagnosticsState(refreshKey = refreshRequest)
 
     val snapshot = DiagnosticsSnapshot(
         appVersionName = version.first,
@@ -369,7 +372,8 @@ internal fun DiagnosticsScreen(
         unresolvedFavoriteCount = unresolvedFavoriteCount,
         unresolvedPlaylistRowCount = unresolvedPlaylistRowCount,
         unresolvedListeningHistoryCount = unresolvedListeningHistoryCount,
-        audioOutputUiState = audioOutputUiState
+        audioOutputUiState = audioOutputUiState,
+        online = online
     )
 
     LaunchedEffect(repository, refreshRequest) {
@@ -698,6 +702,45 @@ internal fun DiagnosticsScreen(
         DiagnosticValue(stringResource(R.string.diagnostics_queue), queueCount.toString())
         DiagnosticValue(stringResource(R.string.diagnostics_upcoming), upcomingCount.toString())
         DiagnosticValue(stringResource(R.string.diagnostics_history), "$previousCount / $forwardCount")
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        Text(
+            text = stringResource(R.string.online_settings_title),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        DiagnosticValue(stringResource(R.string.online_settings_access_section), onlineDiagnosticsStatusText(online.status))
+        DiagnosticValue(
+            stringResource(R.string.online_settings_network_section),
+            stringResource(
+                if (online.unmeteredOnly) R.string.online_settings_unmetered_only else R.string.diagnostics_online_any_network
+            )
+        )
+        DiagnosticValue(
+            stringResource(R.string.diagnostics_online_features),
+            if (online.availableFeatureCount == 0) {
+                stringResource(R.string.diagnostics_online_no_features)
+            } else {
+                stringResource(
+                    R.string.diagnostics_online_feature_count,
+                    online.enabledFeatureCount,
+                    online.availableFeatureCount
+                )
+            }
+        )
+        DiagnosticValue(
+            stringResource(R.string.diagnostics_online_operations),
+            "${online.pendingOperations} / ${online.activeOperations}"
+        )
+        DiagnosticValue(
+            stringResource(R.string.diagnostics_online_temporary_data),
+            stringResource(if (online.hasTemporaryData) R.string.diag_yes else R.string.diag_no)
+        )
+        Text(
+            text = stringResource(R.string.diagnostics_online_privacy_note),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
         Text(

@@ -780,6 +780,16 @@ data class BackupRestoreResult(
     val lyricsOverrideCount: Int = 0
 )
 
+/**
+ * The outcome of one in-app restore request. [onlineAccessResetNotSaved] is reported separately
+ * from [result]: it never turns a successful restore into a failure, or a failed one into success.
+ */
+data class BackupRestoreCompletion(
+    val result: Result<BackupRestoreResult>,
+    /** Online features were turned off, but that could not be saved and may not survive a restart. */
+    val onlineAccessResetNotSaved: Boolean = false
+)
+
 internal fun AppBackup.toBackupExportResult(): BackupExportResult {
     return BackupExportResult(
         favoriteCount = favorites.size,

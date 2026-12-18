@@ -382,6 +382,41 @@ class OnlineOperationManagerTest {
         assertTrue("Clearing is not a revocation", env.policy.isAuthorized(OnlineFeature.LYRICS))
     }
 
+    @Test fun backupRestoreResetCancelsOperationsAndClearsOnlyTemporaryData() = managerTest(
+        maxConcurrentOperations = 1,
+        respond = { FakeOnlineHttpExchange(headers = mapOf("Content-Type" to "image/jpeg"), body = byteArrayOf(1)) }
+    ) { env ->
+        val provider = testProvider(features = setOf(OnlineFeature.LYRICS, OnlineFeature.ALBUM_ARTWORK))
+        val keptOutside = File(folder.root, "library_asset.jpg").apply { writeBytes(byteArrayOf(9)) }
+        env.manager.start(OnlineFeature.LYRICS) {
+            search(provider, mapOf("q" to "tide"), String::class.java) { "candidates" }
+        }.await()
+        val request = OnlineHttpRequest(
+            OnlineFeature.ALBUM_ARTWORK, "https://api.example.org/cover.jpg", provider.endpointPolicy, setOf("image/jpeg"), 1024L
+        )
+        val staged = ((env.manager.start(OnlineFeature.ALBUM_ARTWORK) { stage(provider, request) }.await()
+            as OnlineOperationResult.Completed).value as OnlineHttpResult.Success).body
+        val started = CompletableDeferred<Unit>()
+        val active = env.manager.start(OnlineFeature.LYRICS) { started.complete(Unit); awaitCancellation() }
+        var queuedRan = false
+        val queued = env.manager.start(OnlineFeature.METADATA) { queuedRan = true }
+        started.await()
+        assertTrue(env.manager.hasTemporaryData)
+
+        val reset = OnlineRestoreReset(policy = { env.policy }, temporaryData = OperationManagerTemporaryData { env.manager })
+        assertEquals(OnlineRestoreResetOutcome.RESET, reset.reset())
+
+        assertNotAuthorized(active.await())
+        assertNotAuthorized(queued.await())
+        assertFalse(queuedRan)
+        assertFalse(staged.isAvailable)
+        assertEquals(0, env.manager.searchCache.size)
+        assertFalse(env.manager.hasTemporaryData)
+        assertTrue("Content outside staging is never touched", keptOutside.isFile)
+        assertTrue(env.policy.access.value.authorizedFeatures.isEmpty())
+        assertNotAuthorized(env.manager.start(OnlineFeature.LYRICS) { "after" }.await())
+    }
+
     @Test fun temporaryDataAdapterNeverCreatesAManager() = runBlocking {
         var lookups = 0
         val data = OperationManagerTemporaryData { lookups++; null }
