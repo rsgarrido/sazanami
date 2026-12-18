@@ -11,14 +11,17 @@ import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineRevocationJournal
 import io.github.rsgarrido.sazanami.online.OnlineTemporaryData
 import java.io.IOException
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -41,10 +44,12 @@ class OnlineSettingsControllerTest {
         @Volatile var clears = 0
         @Volatile var failNextClear = false
         @Volatile var throwNextClear = false
+        @Volatile var clearGate: CompletableDeferred<Unit>? = null
 
         override fun hasData(): Boolean = held
 
         override suspend fun clear(): Boolean {
+            clearGate?.await()
             clears++
             if (throwNextClear) {
                 throwNextClear = false
@@ -84,21 +89,52 @@ class OnlineSettingsControllerTest {
         block: suspend CoroutineScope.(Env) -> Unit
     ) = runBlocking {
         val job = SupervisorJob()
+        // Like the main thread in the app, one thread runs the controller, so its state follows
+        // policy and request changes in the order they were made. On a thread pool, a request's
+        // completion could be combined with access state from before the policy applied its write.
+        val controllerDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         try {
             val scope = CoroutineScope(job + Dispatchers.Default)
             val policy = OnlineAccessPolicy(persistence, scope, disclosureVersion, journal)
-            val controller = OnlineSettingsController(policy, temporaryData, features, scope)
+            val controller = OnlineSettingsController(
+                policy,
+                temporaryData,
+                features,
+                CoroutineScope(job + controllerDispatcher)
+            )
             val env = Env(persistence, policy, controller, temporaryData)
             if (awaitLoad) eventually { env.state.loadStatus != OnlineConsentLoadStatus.LOADING }
             withTimeout(10_000) { block(env) }
         } finally {
-            job.cancelAndJoin()
+            try {
+                job.cancelAndJoin()
+            } finally {
+                controllerDispatcher.close()
+            }
         }
     }
 
     private suspend fun eventually(condition: () -> Boolean) {
         withTimeout(5_000) { while (!condition()) delay(5) }
     }
+
+    /**
+     * Waits for a controller state matching [predicate] and returns that snapshot, so assertions
+     * read the state the wait accepted. The state is derived asynchronously: a predicate must only
+     * match once the awaited operation has finished, which is why requests are first seen in
+     * progress (their writes held by a gate) before their completion is awaited.
+     */
+    private suspend fun Env.awaitState(
+        description: String,
+        predicate: (OnlineSettingsUiState) -> Boolean
+    ): OnlineSettingsUiState = withTimeoutOrNull(5_000) {
+        var current = state
+        while (!predicate(current)) {
+            delay(5)
+            current = state
+        }
+        current
+    } ?: throw AssertionError("Timed out waiting for $description; last state: $state")
 
     @Test fun onlineFeaturesAreOffByDefault() = controllerTest { env ->
         val state = env.state
@@ -207,32 +243,61 @@ class OnlineSettingsControllerTest {
 
         env.controller.disable()
         assertFalse("Revocation is synchronous", env.policy.access.value.isMasterAuthorized)
-        eventually { !env.state.onlineEnabled && env.state.masterChange == OnlineMasterChange.DISABLING }
-        assertFalse(env.state.canChangeMaster)
+        val saving = env.awaitState("the revocation to be saving") {
+            !it.onlineEnabled && it.masterChange == OnlineMasterChange.DISABLING
+        }
+        assertFalse(saving.canChangeMaster)
         assertFalse("No new enable while the revocation is saving", env.controller.enable(current))
 
         gate.complete(Unit)
-        eventually { env.state.masterChange == null }
-        assertFalse(env.state.onlineEnabled)
-        assertFalse(env.state.revocationNotSaved)
+        // Only this request can finish after it was seen saving. Until the access state from
+        // after the write is combined with it, the state would still show an unsaved revocation.
+        env.awaitState("the saved revocation without a warning") {
+            it.masterChange == null && !it.onlineEnabled && !it.revocationNotSaved
+        }
         assertFalse(env.persistence.stored.masterEnabled)
+        assertFalse(env.policy.access.value.consent.record.masterEnabled)
+        assertFalse(env.policy.access.value.isMasterAuthorized)
     }
 
     @Test fun unsavedRevocationIsReportedAndCanBeRetried() = controllerTest(FakeOnlineConsentPersistence(consented())) { env ->
+        val gate = CompletableDeferred<Unit>()
+        env.persistence.writeGate = gate
         env.persistence.nextWriteFailure = IOException("disk full")
         env.controller.disable()
-        eventually { env.state.revocationNotSaved }
-        assertFalse("Access stays revoked in memory", env.state.onlineEnabled)
+        assertFalse("Revocation is synchronous", env.policy.access.value.isMasterAuthorized)
+        val saving = env.awaitState("the revocation to be saving") {
+            !it.onlineEnabled && it.masterChange == OnlineMasterChange.DISABLING
+        }
+        assertFalse("No warning while the revocation is saving", saving.revocationNotSaved)
+        gate.complete(Unit)
+        val unsaved = env.awaitState("the unsaved revocation warning") {
+            it.masterChange == null && it.revocationNotSaved
+        }
+        assertFalse("Access stays revoked in memory", unsaved.onlineEnabled)
+        assertNull("The write was attempted", env.persistence.nextWriteFailure)
         assertFalse(env.policy.access.value.isMasterAuthorized)
         assertTrue("The stored consent is unchanged", env.persistence.stored.masterEnabled)
 
+        // Temporary data makes the return to the screen observable.
+        env.temporaryData.held = true
         env.controller.onScreenShown()
-        assertTrue("The warning survives leaving the screen", env.state.revocationNotSaved)
+        val shownAgain = env.awaitState("the screen to be shown again") { it.hasTemporaryData }
+        assertTrue("The warning survives leaving the screen", shownAgain.revocationNotSaved)
 
+        val retryGate = CompletableDeferred<Unit>()
+        env.persistence.writeGate = retryGate
         env.controller.disable()
-        eventually { !env.state.revocationNotSaved && env.state.masterChange == null }
+        env.awaitState("the retry to be saving") {
+            it.masterChange == OnlineMasterChange.DISABLING && !it.revocationNotSaved
+        }
+        retryGate.complete(Unit)
+        val saved = env.awaitState("the saved retry without a warning") {
+            it.masterChange == null && !it.revocationNotSaved
+        }
+        assertFalse(saved.onlineEnabled)
         assertFalse(env.persistence.stored.masterEnabled)
-        assertFalse(env.state.onlineEnabled)
+        assertFalse(env.policy.access.value.consent.record.masterEnabled)
     }
 
     @Test fun durablyRecordedRevocationIsNotReportedAsAtRiskButIsNotTreatedAsSaved() {
@@ -244,23 +309,33 @@ class OnlineSettingsControllerTest {
             env.persistence.writeGate = firstWrite
             env.persistence.nextWriteFailure = IOException("disk full")
             env.controller.disable()
-            eventually { env.state.masterChange == OnlineMasterChange.DISABLING }
+            assertFalse("Revocation is synchronous", env.policy.access.value.isMasterAuthorized)
+            env.awaitState("the revocation to be saving") {
+                !it.onlineEnabled && it.masterChange == OnlineMasterChange.DISABLING
+            }
             firstWrite.complete(Unit)
-            eventually { env.state.masterChange == null }
-            assertFalse(env.state.onlineEnabled)
+            // A finished request with access state from before the mark was recorded would show
+            // the warning; access cannot return after a restart, so the settled state shows none.
+            val failed = env.awaitState("the recorded revocation without a warning") {
+                it.masterChange == null && !it.revocationNotSaved
+            }
+            assertFalse(failed.onlineEnabled)
+            assertNull("The write was attempted", env.persistence.nextWriteFailure)
             assertTrue("The revocation mark survives a restart", journal.master)
             assertTrue(env.policy.access.value.masterRevocationRecorded)
-            assertFalse("Access cannot return after a restart, so no warning", env.state.revocationNotSaved)
             assertTrue("Stored consent was not changed", env.persistence.stored.masterEnabled)
 
             val retryWrite = CompletableDeferred<Unit>()
             env.persistence.writeGate = retryWrite
             env.controller.disable()
-            eventually { env.state.masterChange == OnlineMasterChange.DISABLING }
+            env.awaitState("the retry to be saving") { it.masterChange == OnlineMasterChange.DISABLING }
             retryWrite.complete(Unit)
-            eventually { env.state.masterChange == null && !env.persistence.stored.masterEnabled }
+            val saved = env.awaitState("the saved retry") { it.masterChange == null }
+            // The request finished only after the policy saved consent and removed the mark.
+            assertFalse(saved.revocationNotSaved)
+            assertFalse(env.persistence.stored.masterEnabled)
             assertFalse("A saved revocation needs no mark", journal.master)
-            assertFalse(env.state.revocationNotSaved)
+            assertFalse(env.policy.access.value.masterRevocationRecorded)
         }
     }
 
@@ -268,15 +343,18 @@ class OnlineSettingsControllerTest {
         val gate = CompletableDeferred<Unit>()
         env.persistence.writeGate = gate
         assertTrue(env.controller.enable(current))
-        eventually { env.state.masterChange == OnlineMasterChange.ENABLING }
+        env.awaitState("the enable to be saving") { it.masterChange == OnlineMasterChange.ENABLING }
 
         env.controller.disable()
+        assertFalse("Revocation is synchronous", env.policy.access.value.isMasterAuthorized)
         gate.complete(Unit)
-        eventually { env.state.masterChange == null && env.persistence.writeCount == 2 }
-        assertFalse(env.state.onlineEnabled)
+        // The superseded enable cannot finish the master change; only the revocation can.
+        val settled = env.awaitState("the revocation to finish") { it.masterChange == null }
+        assertEquals(2, env.persistence.writeCount)
+        assertFalse(settled.onlineEnabled)
+        assertNull(settled.failure)
         assertFalse(env.policy.access.value.isMasterAuthorized)
         assertFalse(env.persistence.stored.masterEnabled)
-        assertNull(env.state.failure)
     }
 
     @Test fun unmeteredOnlyIsSavedOnlyWhileOnlineFeaturesAreOn() = controllerTest { env ->
@@ -287,13 +365,25 @@ class OnlineSettingsControllerTest {
 
         env.controller.enable(current)
         eventually { env.state.onlineEnabled }
-        env.controller.setUnmeteredOnly(true)
-        eventually { env.state.unmeteredOnly && !env.state.savingUnmetered }
-        assertTrue(env.persistence.stored.unmeteredOnly)
-        assertTrue("Network preference does not change authorization", env.state.onlineEnabled)
 
+        // A second change is ignored while one is saving, so each must be seen to finish: held
+        // writes make the saving state observable first.
+        val restrict = CompletableDeferred<Unit>()
+        env.persistence.writeGate = restrict
+        env.controller.setUnmeteredOnly(true)
+        env.awaitState("the network preference to be saving") { it.savingUnmetered }
+        restrict.complete(Unit)
+        // Settled only once the finished request is combined with the access state after the write.
+        val restricted = env.awaitState("the saved network preference") { !it.savingUnmetered && it.unmeteredOnly }
+        assertTrue(env.persistence.stored.unmeteredOnly)
+        assertTrue("Network preference does not change authorization", restricted.onlineEnabled)
+
+        val allow = CompletableDeferred<Unit>()
+        env.persistence.writeGate = allow
         env.controller.setUnmeteredOnly(false)
-        eventually { !env.state.unmeteredOnly && !env.state.savingUnmetered }
+        env.awaitState("the network preference to be saving again") { it.savingUnmetered }
+        allow.complete(Unit)
+        env.awaitState("the saved network preference") { !it.savingUnmetered && !it.unmeteredOnly }
         assertFalse(env.persistence.stored.unmeteredOnly)
     }
 
@@ -316,21 +406,29 @@ class OnlineSettingsControllerTest {
         assertEquals(listOf(lyrics), env.state.features.map { it.setting })
         assertFalse(env.state.features.single().enabled)
 
+        // Each write is held until its request is seen saving, so "not saving" afterwards means
+        // that request finished rather than describing the state from before it.
+        val grant = CompletableDeferred<Unit>()
+        env.persistence.writeGate = grant
         env.controller.setFeatureEnabled(OnlineFeature.ARTIST_PICTURES, true)
         env.controller.setFeatureEnabled(OnlineFeature.LYRICS, true)
-        eventually { env.state.features.single().let { it.enabled && !it.saving } }
+        env.awaitState("the category to be saving") { state -> state.features.single().let { !it.enabled && it.saving } }
+        grant.complete(Unit)
+        env.awaitState("the saved category") { state -> state.features.single().let { it.enabled && !it.saving } }
+        assertTrue(OnlineFeature.LYRICS in env.persistence.stored.enabledFeatures)
         assertFalse("Unlisted categories are never enabled", env.policy.isAuthorized(OnlineFeature.ARTIST_PICTURES))
+        assertFalse(OnlineFeature.ARTIST_PICTURES in env.persistence.stored.enabledFeatures)
 
-        // The controller state is derived asynchronously, so hold the write until the request is
-        // visible; otherwise the earlier "not saving" state could satisfy the wait below.
-        val gate = CompletableDeferred<Unit>()
-        env.persistence.writeGate = gate
+        val revoke = CompletableDeferred<Unit>()
+        env.persistence.writeGate = revoke
         env.controller.setFeatureEnabled(OnlineFeature.LYRICS, false)
         assertFalse("Revocation is synchronous", env.policy.isAuthorized(OnlineFeature.LYRICS))
-        eventually { env.state.features.single().let { !it.enabled && it.saving } }
-        gate.complete(Unit)
-        eventually { !env.state.features.single().saving }
+        env.awaitState("the revocation to be saving") { state -> state.features.single().let { !it.enabled && it.saving } }
+        revoke.complete(Unit)
+        val revoked = env.awaitState("the saved revocation") { !it.features.single().saving }
+        assertFalse(revoked.features.single().enabled)
         assertFalse(OnlineFeature.LYRICS in env.persistence.stored.enabledFeatures)
+        assertFalse(env.policy.isAuthorized(OnlineFeature.LYRICS))
     }
 
     @Test fun temporaryDataIsHiddenWhenThereIsNone() = controllerTest { env ->
@@ -364,9 +462,16 @@ class OnlineSettingsControllerTest {
 
         env.temporaryData.held = true
         env.temporaryData.throwNextClear = true
+        // Held until the new request is visible: the earlier FAILED result must not satisfy the
+        // checks below before this attempt has finished.
+        val gate = CompletableDeferred<Unit>()
+        env.temporaryData.clearGate = gate
         env.controller.clearTemporaryData()
-        eventually { env.temporaryData.clears == 2 && !env.state.clearingTemporaryData }
-        assertEquals(OnlineTemporaryDataResult.FAILED, env.state.temporaryDataResult)
+        env.awaitState("the cleanup to be running") { it.clearingTemporaryData && it.temporaryDataResult == null }
+        gate.complete(Unit)
+        val failed = env.awaitState("the cleanup to finish") { !it.clearingTemporaryData }
+        assertEquals(2, env.temporaryData.clears)
+        assertEquals(OnlineTemporaryDataResult.FAILED, failed.temporaryDataResult)
 
         env.controller.clearTemporaryData()
         eventually { env.state.temporaryDataResult == OnlineTemporaryDataResult.CLEARED }
