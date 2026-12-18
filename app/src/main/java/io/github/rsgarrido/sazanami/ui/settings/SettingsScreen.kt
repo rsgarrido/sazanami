@@ -163,6 +163,11 @@ fun SettingsScreen(
             onDiagnostics = { isUsbAudioVisible = false; onDiagnosticsClick() }, modifier = modifier)
         return
     }
+    var isOnlineFeaturesVisible by rememberSaveable { mutableStateOf(false) }
+    if (isOnlineFeaturesVisible) {
+        OnlineFeaturesSettingsScreen(onBack = { isOnlineFeaturesVisible = false }, modifier = modifier)
+        return
+    }
     var isPlayerThemeDialogVisible by remember { mutableStateOf(false) }
     var isFontDialogVisible by remember { mutableStateOf(false) }
     var isAppAppearanceDialogVisible by remember { mutableStateOf(false) }
@@ -631,6 +636,10 @@ fun SettingsScreen(
                 navigationContentDescription = stringResource(R.string.settings_open_imported_matching)
             )
         }
+
+        SettingsSectionSpacer()
+
+        OnlineFeaturesSettingsSection(onOpen = { isOnlineFeaturesVisible = true })
 
         SettingsSectionSpacer()
 

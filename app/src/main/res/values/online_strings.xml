@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="online_settings_section">Online</string>
+    <string name="online_settings_section_description">Optional. Sazanami works fully offline.</string>
+    <string name="online_settings_title">Online features</string>
+    <string name="online_settings_open">Open online features</string>
+    <string name="online_settings_entry_off">Off</string>
+    <string name="online_settings_entry_on">On</string>
+    <string name="online_settings_entry_review">Off. Review the updated privacy information to turn on.</string>
+    <string name="online_settings_entry_not_saved">Off, but this change wasn\'t saved</string>
+    <string name="online_settings_access_section">Online access</string>
+    <string name="online_settings_master">Use online features</string>
+    <string name="online_settings_master_off">Off. Nothing is sent online.</string>
+    <string name="online_settings_master_on">On. Online searches happen only when you start them.</string>
+    <string name="online_settings_loading">Loading…</string>
+    <string name="online_settings_turning_on">Turning on…</string>
+    <string name="online_settings_turning_off">Turning off…</string>
+    <string name="online_settings_load_failed">Couldn\'t load your online settings. Online features stay off.</string>
+    <string name="online_settings_disclosure_changed">The privacy information has changed. Review it to turn online features back on.</string>
+    <string name="online_settings_enable_failed">Couldn\'t turn on online features. Try again.</string>
+    <string name="online_settings_disable_not_saved">Online features are off for now, but this change couldn\'t be saved. They may turn back on the next time Sazanami starts.</string>
+    <string name="online_settings_retry_save">Try saving again</string>
+    <string name="online_settings_no_features">No online search features are available yet. They\'ll appear here when they\'re added.</string>
+    <string name="online_settings_features_section">Search features</string>
+    <string name="online_settings_network_section">Network</string>
+    <string name="online_settings_unmetered_only">Unmetered networks only</string>
+    <string name="online_settings_unmetered_only_summary">Online searches and downloads use only connections that Android identifies as unmetered.</string>
+    <string name="online_settings_save_failed">Couldn\'t save this setting. Try again.</string>
+    <string name="online_settings_temporary_section">Temporary data</string>
+    <string name="online_settings_temporary_title">Search results and downloads</string>
+    <string name="online_settings_temporary_summary">Recent results and downloads you haven\'t saved. Saved lyrics, artwork and other content are kept.</string>
+    <string name="online_settings_temporary_clear">Clear</string>
+    <string name="online_settings_temporary_clearing">Clearing…</string>
+    <string name="online_settings_temporary_cleared">Temporary online data cleared.</string>
+    <string name="online_settings_temporary_failed">Some temporary online data couldn\'t be removed. Try again.</string>
+    <string name="online_disclosure_title">Turn on online features?</string>
+    <string name="online_disclosure_intro">Online features are optional. Everything else in Sazanami keeps working offline.</string>
+    <string name="online_disclosure_user_initiated">Online searches happen only when you start them.</string>
+    <string name="online_disclosure_shared">To search, details such as the song, album or artist name may be sent to third-party services. Like any website, they also receive ordinary connection information, such as your IP address.</string>
+    <string name="online_disclosure_not_uploaded">Your music files, file paths, listening history and device identifiers are not uploaded.</string>
+    <string name="online_disclosure_offline">Anything you choose to save stays available offline.</string>
+    <string name="online_disclosure_disable">You can turn online features off at any time.</string>
+    <string name="online_disclosure_accept">Turn on</string>
+    <string name="online_disclosure_decline">Not now</string>
+</resources>

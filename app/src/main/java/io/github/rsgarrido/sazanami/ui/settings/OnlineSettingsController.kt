@@ -1,0 +1,325 @@
+package io.github.rsgarrido.sazanami.ui.settings
+
+import android.content.Context
+import androidx.annotation.StringRes
+import io.github.rsgarrido.sazanami.R
+import io.github.rsgarrido.sazanami.online.OnlineAccessPolicy
+import io.github.rsgarrido.sazanami.online.OnlineAccessState
+import io.github.rsgarrido.sazanami.online.OnlineConsentLoadStatus
+import io.github.rsgarrido.sazanami.online.OnlineConsentUpdateResult
+import io.github.rsgarrido.sazanami.online.OnlineFeature
+import io.github.rsgarrido.sazanami.online.OnlineTemporaryData
+import io.github.rsgarrido.sazanami.online.OperationManagerTemporaryData
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * One user-facing online feature category with a working provider. Categories appear in settings
+ * only once listed in [OnlineFeatureSettingsCatalog.available].
+ */
+internal data class OnlineFeatureSetting(
+    val feature: OnlineFeature,
+    @StringRes val titleRes: Int,
+    @StringRes val summaryRes: Int
+)
+
+internal object OnlineFeatureSettingsCatalog {
+    /**
+     * Add a category only together with its provider implementation and provider disclosure.
+     * Until then nothing is listed, so settings never offer a switch that does nothing.
+     */
+    val available: List<OnlineFeatureSetting> = emptyList()
+}
+
+/** The text of each privacy disclosure version, shown before online features can be enabled. */
+internal object OnlineDisclosureContent {
+    /** Null for a version this build cannot show, which therefore can never be acknowledged. */
+    fun pointsFor(version: Int): List<Int>? = when (version) {
+        1 -> listOf(
+            R.string.online_disclosure_user_initiated,
+            R.string.online_disclosure_shared,
+            R.string.online_disclosure_not_uploaded,
+            R.string.online_disclosure_offline,
+            R.string.online_disclosure_disable
+        )
+        else -> null
+    }
+}
+
+internal enum class OnlineMasterChange { ENABLING, DISABLING }
+
+internal enum class OnlineSettingsFailure { ENABLE_FAILED, NETWORK_NOT_SAVED, FEATURE_NOT_SAVED }
+
+internal enum class OnlineTemporaryDataResult { CLEARED, FAILED }
+
+internal data class OnlineFeatureSettingState(
+    val setting: OnlineFeatureSetting,
+    val enabled: Boolean,
+    val saving: Boolean
+)
+
+/**
+ * What the online settings show. Every consent value comes from [OnlineAccessPolicy.access];
+ * only in-flight requests and their outcomes are tracked here.
+ */
+internal data class OnlineSettingsUiState(
+    val loadStatus: OnlineConsentLoadStatus = OnlineConsentLoadStatus.LOADING,
+    /** The effective authorization, including in-memory revocations not yet persisted. */
+    val onlineEnabled: Boolean = false,
+    val disclosureVersion: Int = 0,
+    /** Consent was given for an earlier disclosure and must be renewed. */
+    val disclosureRenewalRequired: Boolean = false,
+    /** Off for now, but stored consent still says on and would apply again after a restart. */
+    val revocationNotSaved: Boolean = false,
+    val masterChange: OnlineMasterChange? = null,
+    val unmeteredOnly: Boolean = false,
+    val savingUnmetered: Boolean = false,
+    val features: List<OnlineFeatureSettingState> = emptyList(),
+    val failure: OnlineSettingsFailure? = null,
+    val hasTemporaryData: Boolean = false,
+    val clearingTemporaryData: Boolean = false,
+    val temporaryDataResult: OnlineTemporaryDataResult? = null
+) {
+    val canChangeMaster: Boolean
+        get() = loadStatus != OnlineConsentLoadStatus.LOADING && masterChange == null
+
+    val showTemporaryData: Boolean
+        get() = hasTemporaryData || clearingTemporaryData || temporaryDataResult != null
+}
+
+/**
+ * Connects the online settings to [OnlineAccessPolicy]. Application-scoped, so writes started from
+ * the screen finish, and their outcome stays visible, after the screen is left.
+ *
+ * Disabling never waits: the policy revokes synchronously before persisting. A stale request can
+ * never re-enable access: enabling needs an explicit call with the disclosure version the user
+ * saw, and the policy ignores an enable that completes after a later revocation.
+ */
+internal class OnlineSettingsController(
+    private val policy: OnlineAccessPolicy,
+    private val temporaryData: OnlineTemporaryData,
+    private val availableFeatures: List<OnlineFeatureSetting> = OnlineFeatureSettingsCatalog.available,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+) {
+    private data class Requests(
+        val masterChange: OnlineMasterChange? = null,
+        val masterRequest: Long = 0L,
+        val savingUnmetered: Boolean = false,
+        val savingFeatures: Set<OnlineFeature> = emptySet(),
+        val failure: OnlineSettingsFailure? = null,
+        val hasTemporaryData: Boolean = false,
+        val clearingTemporaryData: Boolean = false,
+        val temporaryDataResult: OnlineTemporaryDataResult? = null
+    )
+
+    private val lock = Any()
+    private val requests = MutableStateFlow(Requests())
+
+    val state: StateFlow<OnlineSettingsUiState> =
+        combine(policy.access, requests) { access, pending -> present(access, pending) }
+            .stateIn(scope, SharingStarted.Eagerly, present(policy.access.value, requests.value))
+
+    /** Clears outcomes of earlier visits and checks for temporary data without creating any. */
+    fun onScreenShown() {
+        val available = temporaryData.hasData()
+        mutate {
+            it.copy(
+                failure = null,
+                hasTemporaryData = available,
+                temporaryDataResult = if (it.clearingTemporaryData) it.temporaryDataResult else null
+            )
+        }
+    }
+
+    /**
+     * Grants consent for [acknowledgedDisclosureVersion], the version the user just accepted.
+     * Ignored if that is no longer the current disclosure, while loading, or while another
+     * change is in progress. Returns whether a request was started.
+     */
+    fun enable(acknowledgedDisclosureVersion: Int): Boolean {
+        val access = policy.access.value
+        if (acknowledgedDisclosureVersion != access.currentDisclosureVersion ||
+            OnlineDisclosureContent.pointsFor(acknowledgedDisclosureVersion) == null ||
+            access.consent.loadStatus == OnlineConsentLoadStatus.LOADING ||
+            access.isMasterAuthorized
+        ) return false
+        val request = synchronized(lock) {
+            val current = requests.value
+            if (current.masterChange != null) return false
+            (current.masterRequest + 1L).also { id ->
+                requests.value = current.copy(
+                    masterChange = OnlineMasterChange.ENABLING,
+                    masterRequest = id,
+                    failure = null
+                )
+            }
+        }
+        scope.launch {
+            val result = runUpdate { policy.enableOnlineFeatures(acknowledgedDisclosureVersion) }
+            finishMaster(request, if (result is OnlineConsentUpdateResult.Failed) OnlineSettingsFailure.ENABLE_FAILED else null)
+        }
+        return true
+    }
+
+    /**
+     * Revokes access immediately, before returning, even while another change is in progress.
+     * Also the retry when an earlier revocation could not be saved.
+     */
+    fun disable() {
+        val request = synchronized(lock) {
+            val current = requests.value
+            if (current.masterChange == OnlineMasterChange.DISABLING) return
+            (current.masterRequest + 1L).also { id ->
+                requests.value = current.copy(
+                    masterChange = OnlineMasterChange.DISABLING,
+                    masterRequest = id,
+                    failure = null
+                )
+            }
+        }
+        // Undispatched: the policy's synchronous revocation runs before this call returns.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            runUpdate { policy.disableOnlineFeatures() }
+            // A failure needs no local flag: the policy state shows the unsaved revocation.
+            finishMaster(request, failure = null)
+        }
+    }
+
+    fun setUnmeteredOnly(enabled: Boolean) {
+        if (!policy.access.value.isMasterAuthorized) return
+        synchronized(lock) {
+            val current = requests.value
+            if (current.savingUnmetered) return
+            requests.value = current.copy(savingUnmetered = true, failure = null)
+        }
+        scope.launch {
+            val result = runUpdate { policy.setUnmeteredOnly(enabled) }
+            mutate {
+                it.copy(
+                    savingUnmetered = false,
+                    failure = if (result is OnlineConsentUpdateResult.Failed) OnlineSettingsFailure.NETWORK_NOT_SAVED else it.failure
+                )
+            }
+        }
+    }
+
+    fun setFeatureEnabled(feature: OnlineFeature, enabled: Boolean) {
+        if (availableFeatures.none { it.feature == feature }) return
+        if (enabled && !policy.access.value.isMasterAuthorized) return
+        synchronized(lock) {
+            val current = requests.value
+            if (enabled && feature in current.savingFeatures) return
+            requests.value = current.copy(savingFeatures = current.savingFeatures + feature, failure = null)
+        }
+        val start = if (enabled) CoroutineStart.DEFAULT else CoroutineStart.UNDISPATCHED
+        scope.launch(start = start) {
+            val result = runUpdate { policy.setFeatureEnabled(feature, enabled) }
+            mutate {
+                it.copy(
+                    savingFeatures = it.savingFeatures - feature,
+                    failure = if (result is OnlineConsentUpdateResult.Failed) OnlineSettingsFailure.FEATURE_NOT_SAVED else it.failure
+                )
+            }
+        }
+    }
+
+    /** Clears cached search results and unsaved downloads only; never saved assets. */
+    fun clearTemporaryData() {
+        synchronized(lock) {
+            val current = requests.value
+            if (current.clearingTemporaryData) return
+            requests.value = current.copy(clearingTemporaryData = true, temporaryDataResult = null)
+        }
+        scope.launch {
+            val cleared = try {
+                temporaryData.clear()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            val remaining = runCatching { temporaryData.hasData() }.getOrDefault(true)
+            mutate {
+                it.copy(
+                    clearingTemporaryData = false,
+                    hasTemporaryData = remaining,
+                    temporaryDataResult = if (cleared && !remaining) {
+                        OnlineTemporaryDataResult.CLEARED
+                    } else {
+                        OnlineTemporaryDataResult.FAILED
+                    }
+                )
+            }
+        }
+    }
+
+    private fun finishMaster(request: Long, failure: OnlineSettingsFailure?) = mutate {
+        // A newer request owns the in-progress state and the outcome.
+        if (it.masterRequest != request) it else it.copy(masterChange = null, failure = failure ?: it.failure)
+    }
+
+    private inline fun mutate(transform: (Requests) -> Requests) = synchronized(lock) {
+        requests.value = transform(requests.value)
+    }
+
+    /** The policy reports write failures as results; anything else is treated the same way. */
+    private suspend fun runUpdate(update: suspend () -> OnlineConsentUpdateResult): OnlineConsentUpdateResult =
+        try {
+            update()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            OnlineConsentUpdateResult.Failed(failure)
+        }
+
+    private fun present(access: OnlineAccessState, requests: Requests): OnlineSettingsUiState {
+        val record = access.consent.record
+        val enabled = access.isMasterAuthorized
+        return OnlineSettingsUiState(
+            loadStatus = access.consent.loadStatus,
+            onlineEnabled = enabled,
+            disclosureVersion = access.currentDisclosureVersion,
+            disclosureRenewalRequired = access.consent.isLoaded && record.masterEnabled &&
+                record.acknowledgedDisclosureVersion > 0 && !access.isDisclosureAcknowledged &&
+                !access.masterRevocationPending,
+            revocationNotSaved = requests.masterChange == null && access.masterRevocationPending &&
+                record.masterEnabled && access.isDisclosureAcknowledged,
+            masterChange = requests.masterChange,
+            unmeteredOnly = record.unmeteredOnly,
+            savingUnmetered = requests.savingUnmetered,
+            features = availableFeatures.map { setting ->
+                OnlineFeatureSettingState(
+                    setting = setting,
+                    enabled = access.isAuthorized(setting.feature),
+                    saving = setting.feature in requests.savingFeatures
+                )
+            },
+            failure = requests.failure,
+            hasTemporaryData = requests.hasTemporaryData,
+            clearingTemporaryData = requests.clearingTemporaryData,
+            temporaryDataResult = requests.temporaryDataResult
+        )
+    }
+
+    companion object {
+        @Volatile
+        private var instance: OnlineSettingsController? = null
+
+        fun shared(context: Context): OnlineSettingsController =
+            instance ?: synchronized(this) {
+                instance ?: OnlineSettingsController(
+                    policy = OnlineAccessPolicy.getInstance(context.applicationContext),
+                    temporaryData = OperationManagerTemporaryData()
+                ).also { instance = it }
+            }
+    }
+}

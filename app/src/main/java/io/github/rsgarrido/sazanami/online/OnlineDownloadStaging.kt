@@ -122,11 +122,20 @@ class OnlineDownloadStaging internal constructor(
     /** Deletes abandoned (expired) and no-longer-authorized files, and unknown leftovers. */
     fun cleanup() = synchronized(lock) { cleanupLocked() }
 
-    /** Deletes every staged file, e.g. when online access is disabled. */
-    fun clearAll() {
+    /**
+     * Deletes every staged file, e.g. when online access is disabled. Returns false if a completed
+     * staged file could not be deleted. Partial files of in-flight downloads are left to their
+     * owners, which delete them when they finish.
+     */
+    fun clearAll(): Boolean {
         val all = synchronized(lock) { files.values.toList() }
         all.forEach(::release)
         deleteUnregisteredFiles()
+        return synchronized(lock) {
+            root.listFiles().orEmpty().none { file ->
+                file.isFile && NAME_PATTERN.matchEntire(file.name)?.groupValues?.get(2) == COMPLETE_SUFFIX
+            }
+        }
     }
 
     /** Deletes the staged files of [feature]. */

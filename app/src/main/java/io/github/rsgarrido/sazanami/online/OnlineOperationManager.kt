@@ -193,6 +193,23 @@ class OnlineOperationManager internal constructor(
     internal fun staging(): OnlineDownloadStaging =
         staging ?: synchronized(stagingLock) { staging ?: stagingFactory().also { staging = it } }
 
+    /**
+     * True while disposable search results or staged downloads are held. Never creates the
+     * staging directory: if nothing has been staged in this process, there is nothing to report.
+     */
+    val hasTemporaryData: Boolean
+        get() = searchCache.size > 0 || (staging?.stagedCount ?: 0) > 0
+
+    /**
+     * Clears disposable search results and staged downloads only. Content the user has accepted
+     * lives in persistent stores this manager never touches. Returns false if a staged file could
+     * not be deleted.
+     */
+    fun clearTemporaryData(): Boolean {
+        searchCache.clear()
+        return staging?.clearAll() ?: true
+    }
+
     private fun publishActivityLocked() {
         val active = operations.count { it.state.value == OnlineOperationState.ACTIVE }
         _activity.value = OnlineOperationActivity(pending = operations.size - active, active = active)
@@ -208,6 +225,9 @@ class OnlineOperationManager internal constructor(
             instance ?: synchronized(this) {
                 instance ?: create(context.applicationContext).also { instance = it }
             }
+
+        /** The manager if something already created it; never creates one. */
+        internal fun peekInstance(): OnlineOperationManager? = instance
 
         private fun create(context: Context): OnlineOperationManager {
             val policy = OnlineAccessPolicy.getInstance(context)

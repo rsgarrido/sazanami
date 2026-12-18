@@ -339,6 +339,57 @@ class OnlineOperationManagerTest {
         assertTrue(env.connector.requests.isEmpty())
     }
 
+    // --- Temporary data ------------------------------------------------------------------------
+
+    @Test fun temporaryDataIsReportedWithoutCreatingStaging() = managerTest { env ->
+        assertFalse(env.manager.hasTemporaryData)
+        assertTrue("Nothing to clear is a success", env.manager.clearTemporaryData())
+        assertFalse("Checking or clearing never creates the staging directory", env.stagingRoot.exists())
+    }
+
+    @Test fun clearingTemporaryDataRemovesCachedResultsAndStagedFilesOnly() = managerTest(
+        respond = { FakeOnlineHttpExchange(headers = mapOf("Content-Type" to "image/jpeg"), body = byteArrayOf(1, 2, 3)) }
+    ) { env ->
+        val searchProvider = testProvider()
+        env.manager.start(OnlineFeature.LYRICS) {
+            search(searchProvider, mapOf("q" to "tide"), String::class.java) { "result" }
+        }.await()
+        assertTrue(env.manager.hasTemporaryData)
+
+        val artworkProvider = testProvider(id = "provider_art", features = setOf(OnlineFeature.ALBUM_ARTWORK))
+        val request = OnlineHttpRequest(
+            OnlineFeature.ALBUM_ARTWORK, "https://api.example.org/cover.jpg", artworkProvider.endpointPolicy,
+            setOf("image/jpeg"), 1024L
+        )
+        val result = env.manager.start(OnlineFeature.ALBUM_ARTWORK) { stage(artworkProvider, request) }.await()
+        val staged = ((result as OnlineOperationResult.Completed).value as OnlineHttpResult.Success).body
+        val saved = File(folder.newFolder("files"), "visual_assets/cover.jpg").apply {
+            parentFile!!.mkdirs()
+            writeText("saved")
+        }
+        val unrelatedCache = File(folder.root, "artwork_cache/cover.jpg").apply {
+            parentFile!!.mkdirs()
+            writeText("cache")
+        }
+
+        assertTrue(env.manager.clearTemporaryData())
+        assertFalse(env.manager.hasTemporaryData)
+        assertEquals(0, env.manager.searchCache.size)
+        assertFalse(staged.isAvailable)
+        assertTrue(env.stagingRoot.listFiles().orEmpty().isEmpty())
+        assertEquals("saved", saved.readText())
+        assertEquals("cache", unrelatedCache.readText())
+        assertTrue("Clearing is not a revocation", env.policy.isAuthorized(OnlineFeature.LYRICS))
+    }
+
+    @Test fun temporaryDataAdapterNeverCreatesAManager() = runBlocking {
+        var lookups = 0
+        val data = OperationManagerTemporaryData { lookups++; null }
+        assertFalse(data.hasData())
+        assertTrue(data.clear())
+        assertEquals(2, lookups)
+    }
+
     private suspend fun awaitCancellation(): Nothing = kotlinx.coroutines.awaitCancellation()
 
     private companion object {

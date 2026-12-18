@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="online_settings_section">On-line</string>
+    <string name="online_settings_section_description">Opcional. O Sazanami funciona totalmente off-line.</string>
+    <string name="online_settings_title">Recursos on-line</string>
+    <string name="online_settings_open">Abrir recursos on-line</string>
+    <string name="online_settings_entry_off">Desativados</string>
+    <string name="online_settings_entry_on">Ativados</string>
+    <string name="online_settings_entry_review">Desativados. Revise as informações de privacidade atualizadas para ativar.</string>
+    <string name="online_settings_entry_not_saved">Desativados, mas a alteração não foi salva</string>
+    <string name="online_settings_access_section">Acesso on-line</string>
+    <string name="online_settings_master">Usar recursos on-line</string>
+    <string name="online_settings_master_off">Desativados. Nada é enviado on-line.</string>
+    <string name="online_settings_master_on">Ativados. As buscas on-line só acontecem quando você as inicia.</string>
+    <string name="online_settings_loading">Carregando…</string>
+    <string name="online_settings_turning_on">Ativando…</string>
+    <string name="online_settings_turning_off">Desativando…</string>
+    <string name="online_settings_load_failed">Não foi possível carregar suas configurações on-line. Os recursos on-line continuam desativados.</string>
+    <string name="online_settings_disclosure_changed">As informações de privacidade mudaram. Revise-as para ativar os recursos on-line de novo.</string>
+    <string name="online_settings_enable_failed">Não foi possível ativar os recursos on-line. Tente de novo.</string>
+    <string name="online_settings_disable_not_saved">Os recursos on-line estão desativados por enquanto, mas não foi possível salvar a alteração. Eles podem voltar a ser ativados na próxima vez que o Sazanami for iniciado.</string>
+    <string name="online_settings_retry_save">Tentar salvar de novo</string>
+    <string name="online_settings_no_features">Ainda não há recursos de busca on-line disponíveis. Eles vão aparecer aqui quando forem adicionados.</string>
+    <string name="online_settings_features_section">Recursos de busca</string>
+    <string name="online_settings_network_section">Rede</string>
+    <string name="online_settings_unmetered_only">Somente redes não limitadas</string>
+    <string name="online_settings_unmetered_only_summary">As buscas e downloads on-line usam somente conexões que o Android identifica como não limitadas.</string>
+    <string name="online_settings_save_failed">Não foi possível salvar esta configuração. Tente de novo.</string>
+    <string name="online_settings_temporary_section">Dados temporários</string>
+    <string name="online_settings_temporary_title">Resultados de busca e downloads</string>
+    <string name="online_settings_temporary_summary">Resultados recentes e downloads que você não salvou. Letras, capas e outros conteúdos salvos são mantidos.</string>
+    <string name="online_settings_temporary_clear">Limpar</string>
+    <string name="online_settings_temporary_clearing">Limpando…</string>
+    <string name="online_settings_temporary_cleared">Os dados temporários on-line foram limpos.</string>
+    <string name="online_settings_temporary_failed">Não foi possível remover alguns dados temporários on-line. Tente de novo.</string>
+    <string name="online_disclosure_title">Ativar recursos on-line?</string>
+    <string name="online_disclosure_intro">Os recursos on-line são opcionais. Todo o resto do Sazanami continua funcionando off-line.</string>
+    <string name="online_disclosure_user_initiated">As buscas on-line só acontecem quando você as inicia.</string>
+    <string name="online_disclosure_shared">Para buscar, dados como o nome da música, do álbum ou do artista podem ser enviados a serviços de terceiros. Como qualquer site, eles também recebem informações comuns de conexão, como seu endereço IP.</string>
+    <string name="online_disclosure_not_uploaded">Seus arquivos de música, caminhos de arquivos, histórico de reprodução e identificadores do dispositivo não são enviados.</string>
+    <string name="online_disclosure_offline">Tudo o que você decidir salvar continua disponível off-line.</string>
+    <string name="online_disclosure_disable">Você pode desativar os recursos on-line a qualquer momento.</string>
+    <string name="online_disclosure_accept">Ativar</string>
+    <string name="online_disclosure_decline">Agora não</string>
+</resources>
