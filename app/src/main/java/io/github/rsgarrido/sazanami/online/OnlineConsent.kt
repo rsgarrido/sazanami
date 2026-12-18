@@ -1,0 +1,63 @@
+package io.github.rsgarrido.sazanami.online
+
+/**
+ * Persisted online consent. Defaults deny everything.
+ *
+ * [revision] increases with every committed change so older emissions can be recognized as stale.
+ */
+data class OnlineConsentRecord(
+    val masterEnabled: Boolean = false,
+    val enabledFeatures: Set<OnlineFeature> = emptySet(),
+    val acknowledgedDisclosureVersion: Int = 0,
+    val unmeteredOnly: Boolean = false,
+    val revision: Long = 0L
+)
+
+enum class OnlineConsentLoadStatus {
+    LOADING,
+    LOADED,
+    FAILED
+}
+
+data class OnlineConsentState(
+    val record: OnlineConsentRecord = OnlineConsentRecord(),
+    val loadStatus: OnlineConsentLoadStatus = OnlineConsentLoadStatus.LOADING
+) {
+    val isLoaded: Boolean get() = loadStatus == OnlineConsentLoadStatus.LOADED
+}
+
+/**
+ * Effective access: the persisted consent plus in-memory revocations that take effect before
+ * their persistence completes. Revocations are cleared only by an explicit, successfully persisted
+ * re-enable, never by a later state emission.
+ */
+data class OnlineAccessState(
+    val consent: OnlineConsentState = OnlineConsentState(),
+    val masterRevocationPending: Boolean = false,
+    val featureRevocationsPending: Set<OnlineFeature> = emptySet(),
+    val currentDisclosureVersion: Int = OnlineDisclosure.CURRENT_VERSION
+) {
+    val isDisclosureAcknowledged: Boolean
+        get() = consent.record.acknowledgedDisclosureVersion == currentDisclosureVersion
+
+    val isMasterAuthorized: Boolean
+        get() = consent.isLoaded &&
+            consent.record.masterEnabled &&
+            isDisclosureAcknowledged &&
+            !masterRevocationPending
+
+    fun isAuthorized(feature: OnlineFeature): Boolean =
+        isMasterAuthorized &&
+            feature in consent.record.enabledFeatures &&
+            feature !in featureRevocationsPending
+
+    val authorizedFeatures: Set<OnlineFeature>
+        get() = OnlineFeature.entries.filterTo(linkedSetOf(), ::isAuthorized)
+}
+
+sealed interface OnlineConsentUpdateResult {
+    data class Applied(val record: OnlineConsentRecord) : OnlineConsentUpdateResult
+
+    /** Nothing was persisted. Any revocation requested by the call remains effective in memory. */
+    data class Failed(val cause: Throwable) : OnlineConsentUpdateResult
+}

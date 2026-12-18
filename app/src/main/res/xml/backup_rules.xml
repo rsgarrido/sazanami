@@ -6,4 +6,6 @@
     <!-- Widget appearance preferences remain eligible. Playback and Glance registration are derived. -->
     <exclude domain="sharedpref" path="now_playing_widget_snapshot.xml" />
     <exclude domain="file" path="datastore/GlanceAppWidgetManager.preferences_pb" />
+    <!-- Online consent applies only to this installation and must be given again after a restore. -->
+    <exclude domain="file" path="datastore/online_features.preferences_pb" />
 </full-backup-content>

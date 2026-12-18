@@ -1,16 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <!-- Permission outcomes apply only to the installation where Android reported them. -->
+    <!-- Online consent applies only to this installation and must be given again after a restore. -->
     <cloud-backup>
         <exclude domain="sharedpref" path="installation_media_access_permissions.xml" />
         <exclude domain="sharedpref" path="media_access_permissions.xml" />
         <exclude domain="sharedpref" path="now_playing_widget_snapshot.xml" />
         <exclude domain="file" path="datastore/GlanceAppWidgetManager.preferences_pb" />
+        <exclude domain="file" path="datastore/online_features.preferences_pb" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="installation_media_access_permissions.xml" />
         <exclude domain="sharedpref" path="media_access_permissions.xml" />
         <exclude domain="sharedpref" path="now_playing_widget_snapshot.xml" />
         <exclude domain="file" path="datastore/GlanceAppWidgetManager.preferences_pb" />
+        <exclude domain="file" path="datastore/online_features.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>
