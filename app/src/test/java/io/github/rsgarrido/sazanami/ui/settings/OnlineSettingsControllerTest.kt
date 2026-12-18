@@ -238,8 +238,14 @@ class OnlineSettingsControllerTest {
     @Test fun durablyRecordedRevocationIsNotReportedAsAtRiskButIsNotTreatedAsSaved() {
         val journal = FakeOnlineRevocationJournal()
         controllerTest(FakeOnlineConsentPersistence(consented()), journal = journal) { env ->
+            // Each write is held until the request is visible, so the waits below cannot be
+            // satisfied by the state from before the request.
+            val firstWrite = CompletableDeferred<Unit>()
+            env.persistence.writeGate = firstWrite
             env.persistence.nextWriteFailure = IOException("disk full")
             env.controller.disable()
+            eventually { env.state.masterChange == OnlineMasterChange.DISABLING }
+            firstWrite.complete(Unit)
             eventually { env.state.masterChange == null }
             assertFalse(env.state.onlineEnabled)
             assertTrue("The revocation mark survives a restart", journal.master)
@@ -247,7 +253,11 @@ class OnlineSettingsControllerTest {
             assertFalse("Access cannot return after a restart, so no warning", env.state.revocationNotSaved)
             assertTrue("Stored consent was not changed", env.persistence.stored.masterEnabled)
 
+            val retryWrite = CompletableDeferred<Unit>()
+            env.persistence.writeGate = retryWrite
             env.controller.disable()
+            eventually { env.state.masterChange == OnlineMasterChange.DISABLING }
+            retryWrite.complete(Unit)
             eventually { env.state.masterChange == null && !env.persistence.stored.masterEnabled }
             assertFalse("A saved revocation needs no mark", journal.master)
             assertFalse(env.state.revocationNotSaved)
@@ -311,8 +321,14 @@ class OnlineSettingsControllerTest {
         eventually { env.state.features.single().let { it.enabled && !it.saving } }
         assertFalse("Unlisted categories are never enabled", env.policy.isAuthorized(OnlineFeature.ARTIST_PICTURES))
 
+        // The controller state is derived asynchronously, so hold the write until the request is
+        // visible; otherwise the earlier "not saving" state could satisfy the wait below.
+        val gate = CompletableDeferred<Unit>()
+        env.persistence.writeGate = gate
         env.controller.setFeatureEnabled(OnlineFeature.LYRICS, false)
         assertFalse("Revocation is synchronous", env.policy.isAuthorized(OnlineFeature.LYRICS))
+        eventually { env.state.features.single().let { !it.enabled && it.saving } }
+        gate.complete(Unit)
         eventually { !env.state.features.single().saving }
         assertFalse(OnlineFeature.LYRICS in env.persistence.stored.enabledFeatures)
     }
