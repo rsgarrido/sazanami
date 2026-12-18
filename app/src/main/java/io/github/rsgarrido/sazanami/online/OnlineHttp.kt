@@ -153,7 +153,14 @@ enum class OnlineFailureReason {
     RESPONSE_TOO_LARGE,
     UNEXPECTED_CONTENT_TYPE,
     /** The body reader could not interpret the response. */
-    MALFORMED_RESPONSE
+    MALFORMED_RESPONSE,
+    /**
+     * The provider asked to be left alone (Retry-After or a temporary failure) for longer than
+     * the provider's maximum wait. No request was sent; see [OnlineHttpResult.Failure.retryAfter].
+     */
+    PROVIDER_COOLDOWN,
+    /** The temporary download area has no room for this response's size limit. Nothing was sent. */
+    STORAGE_LIMIT
 }
 
 /** Results never carry the request URL. */
@@ -185,7 +192,9 @@ sealed class OnlineHttpResult<out T> {
 
     class Failure internal constructor(
         val reason: OnlineFailureReason,
-        val cause: Throwable? = null
+        val cause: Throwable? = null,
+        /** When the provider may be asked again; set for [OnlineFailureReason.PROVIDER_COOLDOWN]. */
+        val retryAfter: OnlineRetryAfter? = null
     ) : OnlineHttpResult<Nothing>() {
         override fun toString(): String = "Failure($reason${cause?.let { ", ${it.javaClass.simpleName}" }.orEmpty()})"
     }
