@@ -27,7 +27,6 @@ import androidx.media3.extractor.ts.AdtsExtractor
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.SessionError
@@ -49,6 +48,9 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.local.DatabaseProvider
 import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.data.preferences.AppPreferencesRepository
+import io.github.rsgarrido.sazanami.localonly.LocalMediaItemPolicy
+import io.github.rsgarrido.sazanami.localonly.localOnlyMediaSourceFactory
+import io.github.rsgarrido.sazanami.localonly.localOnlySessionBitmapLoader
 import io.github.rsgarrido.sazanami.performance.PerformanceTraceNames
 import io.github.rsgarrido.sazanami.performance.tracePerformance
 import io.github.rsgarrido.sazanami.player.audio.AdvancedAudioRuntimeBridge
@@ -596,6 +598,15 @@ class PlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: List<MediaItem>
         ): ListenableFuture<List<MediaItem>> {
+            rejectNonLocalMediaItems<List<MediaItem>>(controller, mediaItems)?.let { return it }
+            // Re-validates the final items, including anything introduced by ID or search resolution.
+            return LocalMediaItemPolicy.requireLocalResolved(resolveAddedMediaItems(controller, mediaItems))
+        }
+
+        private fun resolveAddedMediaItems(
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>
+        ): ListenableFuture<List<MediaItem>> {
             if (mediaItems.all { it.localConfiguration != null }) return Futures.immediateFuture(mediaItems)
             val traceId = AndroidAutoDiagnostics.nextVoiceRequestId()
             AndroidAutoDiagnostics.voice(
@@ -631,6 +642,20 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             if(IntegratedDirectPlaybackBridge.directSelected && !(controller.packageName==packageName && controller.connectionHints.getBoolean(SAZANAMI_INTERNAL_CONTROLLER_HINT,false)))
                 return Futures.immediateFailedFuture(IllegalStateException("DIRECT_EXTERNAL_PLAYBACK_UNSUPPORTED"))
+            rejectNonLocalMediaItems<MediaSession.MediaItemsWithStartPosition>(controller, mediaItems)
+                ?.let { return it }
+            return LocalMediaItemPolicy.requireLocalResolvedWithStartPosition(
+                resolveSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            )
+        }
+
+        private fun resolveSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             if (mediaItems.all { it.localConfiguration != null }) {
                 return super.onSetMediaItems(
                     mediaSession,
@@ -856,6 +881,8 @@ class PlaybackService : MediaLibraryService() {
         val sessionStarted = SystemClock.elapsedRealtime()
         mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, libraryCallback)
             .setSessionActivity(sessionActivity)
+            // Notification, lock screen and Auto artwork: local URIs only.
+            .setBitmapLoader(localOnlySessionBitmapLoader(this))
             .setMediaButtonPreferences(
                 buildAndroidAutoMediaButtonPreferences(
                     shuffleEnabled = playerStateStorage.getShuffleMode().isEnabled,
@@ -1349,7 +1376,7 @@ class PlaybackService : MediaLibraryService() {
         return try {
             val physicalPlayer = ExoPlayer.Builder(this, renderersFactory)
                 .setMediaSourceFactory(
-                    DefaultMediaSourceFactory(this, fragmentedMp4ExtractorsFactory)
+                    localOnlyMediaSourceFactory(this, fragmentedMp4ExtractorsFactory)
                 )
                 .setAudioAttributes(
                     audioAttributes,
@@ -1945,6 +1972,19 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /**
+     * Controller-supplied items must be local before any resolution runs. Rejection is
+     * all-or-nothing so a mixed request never partially changes the queue or shifts indices.
+     */
+    private fun <T> rejectNonLocalMediaItems(
+        controller: MediaSession.ControllerInfo,
+        mediaItems: List<MediaItem>
+    ): ListenableFuture<T>? {
+        val rejection = LocalMediaItemPolicy.firstRejection(mediaItems) ?: return null
+        Log.w(LOCAL_ONLY_LOG_TAG, "Rejected media request from ${controller.packageName}: ${rejection.message}")
+        return Futures.immediateFailedFuture(rejection)
+    }
+
     private fun <T> serviceFuture(block: suspend () -> T): ListenableFuture<T> {
         val future = SettableFuture.create<T>()
         serviceScope.launch {
@@ -1975,6 +2015,7 @@ class PlaybackService : MediaLibraryService() {
 private fun MediaSession.ControllerInfo.diagnosticIdentity(): String =
     "$packageName:uid=$uid:controllerVersion=$controllerVersion"
 
+private const val LOCAL_ONLY_LOG_TAG = "LocalOnlyPlayback"
 private const val AUTO_TOGGLE_SHUFFLE_ACTION =
     "io.github.rsgarrido.sazanami.action.AUTO_TOGGLE_SHUFFLE"
 private const val AUTO_TOGGLE_REPEAT_ALL_ACTION =

@@ -25,11 +25,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import io.github.rsgarrido.sazanami.R
+import io.github.rsgarrido.sazanami.localonly.LocalOnlyDataSource
 import io.github.rsgarrido.sazanami.player.FragmentedMp4SeekExtractorsFactory
 import io.github.rsgarrido.sazanami.ui.theme.SazanamiTheme
 import kotlinx.coroutines.CancellationException
@@ -212,7 +212,7 @@ class ExternalAudioPlayerActivity : AppCompatActivity() {
         val player = ExoPlayer.Builder(applicationContext)
             // Progressive local audio only; no adaptive/network source routing or shared pipeline.
             .setMediaSourceFactory(
-                ProgressiveMediaSource.Factory(DefaultDataSource.Factory(applicationContext), extractors)
+                ProgressiveMediaSource.Factory(LocalOnlyDataSource.Factory(applicationContext), extractors)
             )
             .setAudioAttributes(
                 AudioAttributes.Builder()
