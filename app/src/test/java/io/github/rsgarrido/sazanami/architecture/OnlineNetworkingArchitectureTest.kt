@@ -1,0 +1,292 @@
+package io.github.rsgarrido.sazanami.architecture
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Static guardrails for the networking boundary. Production code reaches the internet only
+ * through the online transport; playback and artwork stay local-only; and nothing outside the
+ * explicit online entry points depends on the online package.
+ *
+ * Sources are scanned with comments and string literals removed, so documentation and messages
+ * never trip a rule. Each exception is listed by file with its reason. Adding a provider or a
+ * user-initiated online entry point means extending an allow-list here, deliberately.
+ */
+class OnlineNetworkingArchitectureTest {
+    private val root = listOf(
+        File("src/main/java/io/github/rsgarrido/sazanami"),
+        File("app/src/main/java/io/github/rsgarrido/sazanami")
+    ).first { it.isDirectory }
+
+    private val sources: Map<String, KotlinSource> by lazy {
+        root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .associate { file ->
+                file.relativeTo(root).invariantSeparatorsPath to KotlinSource.parse(file.readText())
+            }
+    }
+
+    private class Rule(val description: String, val pattern: Regex, val allowedIn: (String) -> Boolean)
+
+    private fun only(vararg paths: String): (String) -> Boolean = { it in paths }
+    private val nowhere: (String) -> Boolean = { false }
+    private val onlinePackage: (String) -> Boolean = { it.startsWith("online/") }
+
+    private val rules = listOf(
+        Rule(
+            "Platform HTTP connections belong to the online transport's connector",
+            Regex("""\b(HttpsURLConnection|HttpURLConnection|URLConnection)\b|\.openConnection\s*\("""),
+            only("online/OnlineHttpConnector.kt")
+        ),
+        Rule("URL streams bypass the transport", Regex("""\.openStream\s*\("""), nowhere),
+        Rule(
+            // The local-only Coil loader names OkHttp types only to reject every call.
+            "OkHttp is referenced only by the local-only image loader",
+            Regex("""\bokhttp3\b|\bOkHttp\w*"""),
+            only("localonly/LocalOnlyImageLoader.kt")
+        ),
+        Rule(
+            "Sockets and other network clients are not used",
+            Regex(
+                """\b(Socket|SSLSocket|SSLSocketFactory|SocketFactory|ServerSocket|DatagramSocket|SocketChannel|""" +
+                    """DatagramChannel|HttpClient|WebView|WebViewClient|DownloadManager|Cronet\w*)\b|\bjava\.net\.http\b"""
+            ),
+            nowhere
+        ),
+        Rule(
+            "Media3 network data sources are never used",
+            Regex("""\b(DefaultHttpDataSource|HttpDataSource|OkHttpDataSource|CronetDataSource|RtmpDataSource|UdpDataSource)\b"""),
+            nowhere
+        ),
+        Rule(
+            // Its network route is replaced by a rejecting source there.
+            "DefaultDataSource is wrapped only by the local-only data source",
+            Regex("""\bDefaultDataSource\b"""),
+            only("localonly/LocalOnlyDataSource.kt")
+        ),
+        Rule(
+            "Coil image loaders are created only by the local-only factory",
+            Regex("""\bImageLoader\s*\(|\bImageLoader\.Builder\b"""),
+            only("localonly/LocalOnlyImageLoader.kt")
+        ),
+        Rule(
+            "Only the transport creates the HTTPS connector",
+            Regex("""\bHttpsUrlConnectionConnector\b"""),
+            only("online/OnlineHttpConnector.kt", "online/OnlineHttpTransport.kt")
+        ),
+        Rule(
+            "Only the operation manager obtains the shared transport",
+            Regex("""\bOnlineHttpTransport\s*\.\s*getInstance\b"""),
+            only("online/OnlineOperationManager.kt")
+        ),
+        Rule(
+            "Transport, operations and staging stay inside the online package",
+            Regex("""\b(OnlineHttpTransport|OnlineHttpConnector|OnlineOperationManager|OnlineDownloadStaging)\b"""),
+            onlinePackage
+        ),
+        Rule(
+            "No feature obtains the operation manager yet: no online entry point exists",
+            Regex("""\bOnlineOperationManager\s*\.\s*getInstance\b"""),
+            nowhere
+        ),
+        Rule(
+            "No concrete online provider exists yet",
+            Regex("""(?<!class )\bOnlineProviderDescriptor\s*\("""),
+            nowhere
+        )
+    )
+
+    /**
+     * Files allowed to depend on the online package: the package itself, the online settings and
+     * diagnostics, and the backup restore that withdraws consent. Startup, playback, the media
+     * session, widgets, Android Auto and library scanning never do, so none of them can start or
+     * initialize online work.
+     */
+    private val onlineDependents = setOf(
+        "ui/settings/OnlineSettingsController.kt",
+        "ui/settings/OnlineFeaturesSettingsScreen.kt",
+        "ui/settings/OnlineDiagnostics.kt",
+        "viewmodel/MusicViewModel.kt"
+    )
+
+    @Test
+    fun networkingApisAreUsedOnlyWhereAllowed() {
+        val violations = rules.flatMap { rule ->
+            sources.filter { (path, source) -> !rule.allowedIn(path) && rule.pattern.containsMatchIn(source.code) }
+                .keys.map { path -> "${rule.description}: $path" }
+        }
+        assertEquals(emptyList<String>(), violations)
+    }
+
+    @Test
+    fun rulesStillMatchTheCodeTheyProtect() {
+        // Guards against a rule silently matching nothing after a rename.
+        fun matches(path: String, pattern: String) = Regex(pattern).containsMatchIn(source(path).code)
+        assertTrue(matches("online/OnlineHttpConnector.kt", """\bHttpsURLConnection\b"""))
+        assertTrue(matches("online/OnlineHttpTransport.kt", """\bHttpsUrlConnectionConnector\s*\("""))
+        assertTrue(matches("localonly/LocalOnlyDataSource.kt", """\bDefaultDataSource\b"""))
+        assertTrue(matches("localonly/LocalOnlyImageLoader.kt", """\bImageLoader\.Builder\b"""))
+        assertTrue(matches("localonly/LocalOnlyImageLoader.kt", """\bokhttp3\b"""))
+    }
+
+    @Test
+    fun theLocalOnlyImageLoaderRejectsCallsInsteadOfCreatingAClient() {
+        val loader = source("localonly/LocalOnlyImageLoader.kt").code
+        assertFalse("A real OkHttp client must never be built", Regex("""\bOkHttpClient\b""").containsMatchIn(loader))
+        assertTrue(Regex("""\.callFactory\s*\(""").containsMatchIn(loader))
+    }
+
+    @Test
+    fun onlyExplicitEntryPointsDependOnTheOnlinePackage() {
+        val dependents = sources.filter { (path, source) ->
+            !onlinePackage(path) && Regex("""\bio\.github\.rsgarrido\.sazanami\.online\b""").containsMatchIn(source.code)
+        }.keys
+        assertEquals(emptySet<String>(), dependents - onlineDependents)
+        listOf("SazanamiApplication.kt", "MainActivity.kt", "player/PlaybackService.kt").forEach { path ->
+            assertFalse("$path must not depend on online code", path in dependents)
+        }
+    }
+
+    @Test
+    fun onlineWorkIsNeverScheduledInTheBackground() {
+        val scheduling = Regex(
+            """\b(Worker|CoroutineWorker|ListenableWorker|WorkManager|WorkRequest|OneTimeWorkRequestBuilder|""" +
+                """PeriodicWorkRequestBuilder|JobScheduler|AlarmManager|BroadcastReceiver|Service)\b"""
+        )
+        val violations = sources.filter { (path, source) -> onlinePackage(path) && scheduling.containsMatchIn(source.code) }
+        assertEquals(emptySet<String>(), violations.keys)
+    }
+
+    @Test
+    fun webAddressesAppearOnlyAsExternalBrowserLinksOrReportText() {
+        val webAddress = Regex("""(?i)\b(https?|wss?|ftp)://""")
+        val withAddresses = sources.filter { (_, source) -> source.strings.any(webAddress::containsMatchIn) }.keys
+        assertEquals(
+            setOf(
+                // Opened in the user's browser.
+                "ui/settings/SettingsExternalLinks.kt",
+                // License provenance text in a copied verification report; never fetched.
+                "player/bitperfect/flac/FlacVerificationReport.kt"
+            ),
+            withAddresses
+        )
+        // Those links are handed to the user's browser, never fetched by the app.
+        assertTrue(source("ui/settings/SettingsExternalLinks.kt").code.contains("Intent.ACTION_VIEW"))
+    }
+
+    @Test
+    fun playbackAndArtworkRemainLocalOnly() {
+        assertTrue(
+            Regex("""override\s+fun\s+newImageLoader\s*\(\s*\)\s*:\s*ImageLoader\s*=\s*newLocalOnlyImageLoader\s*\(""")
+                .containsMatchIn(source("SazanamiApplication.kt").code)
+        )
+        val players = sources.filter { (_, source) -> Regex("""\bExoPlayer\s*\.\s*Builder\s*\(""").containsMatchIn(source.code) }
+        assertTrue("Expected the app's players to be found", players.isNotEmpty())
+        players.forEach { (path, source) ->
+            val builders = Regex("""\bExoPlayer\s*\.\s*Builder\s*\(""").findAll(source.code).count()
+            val localFactories = Regex(
+                """\.setMediaSourceFactory\s*\(\s*(localOnlyMediaSourceFactory\s*\(|\w+(\.\w+)*\s*\(\s*LocalOnlyDataSource\.Factory\s*\()"""
+            ).findAll(source.code).count()
+            assertEquals("Every player in $path must read through a local-only data source", builders, localFactories)
+        }
+    }
+
+    @Test
+    fun scannerIgnoresCommentsAndStringsButKeepsCode() {
+        val parsed = KotlinSource.parse(
+            """
+            // HttpURLConnection in a comment
+            /* nested /* Socket */ still a comment */
+            val a = "https://example.org ${'$'}{value.size} HttpURLConnection"
+            val b = ""${'"'}raw "Socket" text""${'"'}
+            val c = '"'
+            val d = url.openConnection()
+            """.trimIndent()
+        )
+        assertFalse(parsed.code.contains("HttpURLConnection"))
+        assertFalse(parsed.code.contains("Socket"))
+        assertTrue(parsed.code.contains("url.openConnection()"))
+        assertTrue(parsed.strings.any { it.startsWith("https://example.org") })
+    }
+
+    private fun source(path: String): KotlinSource = sources[path] ?: error("Missing source $path")
+
+    /** Kotlin source split into code (comments and literals removed) and string literal contents. */
+    private class KotlinSource(val code: String, val strings: List<String>) {
+        companion object {
+            fun parse(text: String): KotlinSource {
+                val code = StringBuilder(text.length)
+                val strings = mutableListOf<String>()
+                var i = 0
+                while (i < text.length) {
+                    when {
+                        text.startsWith("//", i) -> i = text.indexOf('\n', i).let { if (it < 0) text.length else it }
+                        text.startsWith("/*", i) -> i = skipBlockComment(text, i)
+                        text.startsWith("\"\"\"", i) -> {
+                            var end = text.indexOf("\"\"\"", i + 3).let { if (it < 0) text.length else it }
+                            while (end + 3 < text.length && text[end + 3] == '"') end++
+                            strings += text.substring(i + 3, minOf(end, text.length))
+                            code.append("\"\"")
+                            i = minOf(end + 3, text.length)
+                        }
+                        text[i] == '"' -> {
+                            val end = skipQuoted(text, i, '"')
+                            strings += text.substring(i + 1, maxOf(i + 1, end - 1))
+                            code.append("\"\"")
+                            i = end
+                        }
+                        text[i] == '\'' -> {
+                            i = skipQuoted(text, i, '\'')
+                            code.append("' '")
+                        }
+                        else -> code.append(text[i++])
+                    }
+                }
+                return KotlinSource(code.toString(), strings)
+            }
+
+            /** Kotlin block comments nest. */
+            private fun skipBlockComment(text: String, start: Int): Int {
+                var depth = 0
+                var i = start
+                while (i < text.length) {
+                    when {
+                        text.startsWith("/*", i) -> { depth++; i += 2 }
+                        text.startsWith("*/", i) -> { depth--; i += 2; if (depth == 0) return i }
+                        else -> i++
+                    }
+                }
+                return text.length
+            }
+
+            /** Returns the index after the closing quote; templates `${...}` are skipped whole. */
+            private fun skipQuoted(text: String, start: Int, quote: Char): Int {
+                var i = start + 1
+                while (i < text.length) {
+                    val c = text[i]
+                    when {
+                        c == '\\' -> i += 2
+                        c == quote -> return i + 1
+                        c == '\n' -> return i
+                        quote == '"' && text.startsWith("\${", i) -> {
+                            var depth = 1
+                            i += 2
+                            while (i < text.length && depth > 0) {
+                                when (text[i]) {
+                                    '{' -> depth++
+                                    '}' -> depth--
+                                }
+                                i++
+                            }
+                        }
+                        else -> i++
+                    }
+                }
+                return text.length
+            }
+        }
+    }
+}

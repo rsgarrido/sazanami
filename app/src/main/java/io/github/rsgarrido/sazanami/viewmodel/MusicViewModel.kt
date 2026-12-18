@@ -83,9 +83,11 @@ import io.github.rsgarrido.sazanami.data.home.HomePin
 import io.github.rsgarrido.sazanami.data.backup.AppBackup
 import io.github.rsgarrido.sazanami.data.backup.BackupExportResult
 import io.github.rsgarrido.sazanami.data.backup.BackupRepository
-import io.github.rsgarrido.sazanami.data.backup.BackupRestoreResult
+import io.github.rsgarrido.sazanami.data.backup.BackupRestoreCompletion
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreSummary
 import io.github.rsgarrido.sazanami.data.backup.BACKUP_RESTORE_LOG_TAG
+import io.github.rsgarrido.sazanami.online.OnlineRestoreReset
+import io.github.rsgarrido.sazanami.online.OnlineRestoreResetOutcome
 import io.github.rsgarrido.sazanami.data.local.AppDatabase
 import io.github.rsgarrido.sazanami.data.local.DatabaseProvider
 import io.github.rsgarrido.sazanami.data.importing.spotify.SpotifyExtendedStreamingParser
@@ -828,6 +830,8 @@ class MusicViewModel(
     internal val equalizerScreenState = equalizerUiController.state
 
     private val backupRepository = libraryController.createBackupRepository()
+    // Created now, but touches online consent only after a restore has changed the library.
+    private val onlineRestoreReset = OnlineRestoreReset.forApplication(appContext)
 
     init {
         viewModelScope.launch {
@@ -1415,7 +1419,7 @@ class MusicViewModel(
 
     fun restoreBackup(
         backup: AppBackup,
-        onRestored: (Result<BackupRestoreResult>) -> Unit
+        onRestored: (BackupRestoreCompletion) -> Unit
     ) {
         viewModelScope.launch {
             var databaseCommitted = false
@@ -1456,7 +1460,18 @@ class MusicViewModel(
             if (databaseCommitted) {
                 lyricsRepository.invalidate()
             }
-            onRestored(result)
+            // Any restore that changed the library, including one that failed or was cancelled
+            // after its database commit, withdraws online consent. Nothing changed otherwise.
+            val onlineReset = if (databaseCommitted) onlineRestoreReset.reset() else null
+            if (onlineReset == OnlineRestoreResetOutcome.NOT_SAVED) {
+                Log.w(BACKUP_RESTORE_LOG_TAG, "Online features were turned off, but that could not be saved")
+            }
+            onRestored(
+                BackupRestoreCompletion(
+                    result = result,
+                    onlineAccessResetNotSaved = onlineReset == OnlineRestoreResetOutcome.NOT_SAVED
+                )
+            )
         }
     }
 

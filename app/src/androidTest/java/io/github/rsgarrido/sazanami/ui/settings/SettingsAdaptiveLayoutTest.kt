@@ -173,6 +173,32 @@ class SettingsAdaptiveLayoutTest {
         compose.runOnIdle { assertEquals(listOf("diagnostics"), actions) }
     }
 
+    @Test
+    fun onlineFeaturesOpenAsASubpageAndReturnWithoutOtherSettingsActions() {
+        val actions = mutableListOf<String>()
+        lateinit var scroll: ScrollState
+        compose.setContent {
+            MaterialTheme {
+                scroll = rememberScrollState()
+                SettingsFixture(scroll, AppFont.SAZANAMI, actions) { actions += "font" }
+            }
+        }
+        compose.onNodeWithText(text(R.string.online_settings_section)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription(text(R.string.online_settings_open)).performScrollTo().performClick()
+
+        compose.onNodeWithText(text(R.string.online_settings_access_section)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(text(R.string.online_settings_master)).assertExists()
+        compose.onNodeWithText(text(R.string.settings_export_backup)).assertDoesNotExist()
+        // Nothing is offered that does not work yet.
+        compose.onNodeWithText(text(R.string.online_settings_features_section)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.online_settings_no_features)).performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithContentDescription(text(R.string.settings_help_back)).performClick()
+        compose.onNodeWithText(text(R.string.online_settings_access_section)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(text(R.string.online_settings_open)).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertTrue(actions.isEmpty()) }
+    }
+
     @Composable
     private fun SettingsFixture(
         scroll: ScrollState,

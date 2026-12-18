@@ -14,14 +14,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -36,10 +36,9 @@ class ListeningAnalyticsController(
     private val _state = MutableStateFlow(ListeningAnalyticsUiState(selectedRange = initialRange))
     val state: StateFlow<ListeningAnalyticsUiState> = _state.asStateFlow()
 
-    private val refreshRequests = MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    // A conflated channel keeps a request made before the active collector subscribes; a
+    // replay-less shared flow would drop it and leave the newest selection unloaded.
+    private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
     private val versionLock = Any()
     private var requestVersion = 0L
     private var activeJob: Job? = null
@@ -64,6 +63,8 @@ class ListeningAnalyticsController(
                 error = null
             )
         }
+        // Activation always loads; drop any request left over from an earlier activation.
+        while (refreshRequests.tryReceive().isSuccess) Unit
         activeJob = scope.launch {
             refreshFlow().conflate().collectLatest { loadLatestSelection() }
         }
@@ -80,7 +81,7 @@ class ListeningAnalyticsController(
                 error = null
             )
         }
-        if (_state.value.isActive) refreshRequests.tryEmit(Unit)
+        if (_state.value.isActive) refreshRequests.trySend(Unit)
     }
 
     fun retry() {
@@ -93,7 +94,7 @@ class ListeningAnalyticsController(
                 error = null
             )
         }
-        refreshRequests.tryEmit(Unit)
+        refreshRequests.trySend(Unit)
     }
 
     fun selectTrendMetric(metric: ListeningTrendMetric) {
@@ -109,7 +110,7 @@ class ListeningAnalyticsController(
     }
 
     private fun refreshFlow(): Flow<Unit> = kotlinx.coroutines.flow.merge(
-        refreshRequests,
+        refreshRequests.receiveAsFlow(),
         repository.observeAnalyticsInvalidations()
     )
 
