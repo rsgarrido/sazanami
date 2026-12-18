@@ -40,7 +40,19 @@ jobs:
         run: bash ./gradlew --no-daemon :app:assembleDebug
 
       - name: Run JVM unit tests
+        id: unit-tests
         run: bash ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Upload JVM test reports
+        if: failure() && steps.unit-tests.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: jvm-test-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Run Android lint
         run: bash ./gradlew --no-daemon :app:lintDebug
