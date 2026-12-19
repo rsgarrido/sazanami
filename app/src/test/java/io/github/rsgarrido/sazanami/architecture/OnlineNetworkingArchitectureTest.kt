@@ -155,6 +155,26 @@ class OnlineNetworkingArchitectureTest {
     }
 
     @Test
+    fun lyricsSearchSessionsReachProvidersOnlyThroughExplicitOperations() {
+        val sessionSources = sources.filterKeys { it.startsWith(LYRICS_SEARCH_PACKAGE) }
+        assertTrue("Expected the lyrics search session sources to be found", LYRICS_SEARCH_CONTROLLER in sessionSources)
+        // Sessions orchestrate explicit operations only: no transport, throttle, cache, staging or
+        // policy of their own, no shared instances (so nothing composes them at startup) and no logs.
+        val bypass = Regex(
+            """\b(OnlineHttpTransport|OnlineHttpConnector|OnlineProviderThrottle|OnlineSearchCache|""" +
+                """OnlineDownloadStaging|OnlineAccessPolicy|GlobalScope|getInstance|peekInstance|""" +
+                """Log|println|printStackTrace)\b"""
+        )
+        assertEquals(emptySet<String>(), sessionSources.filter { (_, source) -> bypass.containsMatchIn(source.code) }.keys)
+        val controller = source(LYRICS_SEARCH_CONTROLLER).code
+        // Every provider call runs inside an operation the manager started for the lyrics feature.
+        assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*LYRICS\b""").findAll(controller).count())
+        assertEquals(2, Regex("""\bLrclibClient\s*\.\s*(lookup|search)\s*\(\s*operation\b""").findAll(controller).count())
+        val providerCalls = sessionSources.values.sumOf { Regex("""\bLrclibClient\s*\.""").findAll(it.code).count() }
+        assertEquals("Provider calls belong to the controller's operation block only", 2, providerCalls)
+    }
+
+    @Test
     fun theLocalOnlyImageLoaderRejectsCallsInsteadOfCreatingAClient() {
         val loader = source("localonly/LocalOnlyImageLoader.kt").code
         assertFalse("A real OkHttp client must never be built", Regex("""\bOkHttpClient\b""").containsMatchIn(loader))
@@ -252,6 +272,8 @@ class OnlineNetworkingArchitectureTest {
 
     private companion object {
         const val LRCLIB_PROVIDER = "online/lyrics/LrclibProvider.kt"
+        const val LYRICS_SEARCH_PACKAGE = "online/lyricsearch/"
+        const val LYRICS_SEARCH_CONTROLLER = "online/lyricsearch/OnlineLyricsSearchController.kt"
     }
 
     /** Kotlin source split into code (comments and literals removed) and string literal contents. */

@@ -1,0 +1,1069 @@
+package io.github.rsgarrido.sazanami.online.lyricsearch
+
+import android.net.Uri
+import io.github.rsgarrido.sazanami.data.Song
+import io.github.rsgarrido.sazanami.lyrics.DefaultLocalLyricsRepository
+import io.github.rsgarrido.sazanami.lyrics.EmbeddedLyricsCandidate
+import io.github.rsgarrido.sazanami.lyrics.EmbeddedLyricsReadResult
+import io.github.rsgarrido.sazanami.lyrics.EmbeddedLyricsReader
+import io.github.rsgarrido.sazanami.lyrics.FakeDocumentReader
+import io.github.rsgarrido.sazanami.lyrics.FakeTreeDataSource
+import io.github.rsgarrido.sazanami.lyrics.LrcParser
+import io.github.rsgarrido.sazanami.lyrics.LyricsEditError
+import io.github.rsgarrido.sazanami.lyrics.LyricsIndexer
+import io.github.rsgarrido.sazanami.lyrics.LyricsInvalidation
+import io.github.rsgarrido.sazanami.lyrics.LyricsLookupResult
+import io.github.rsgarrido.sazanami.lyrics.LyricsSource
+import io.github.rsgarrido.sazanami.lyrics.MemoryIndexStore
+import io.github.rsgarrido.sazanami.lyrics.MutableRootStore
+import io.github.rsgarrido.sazanami.lyrics.toLyricsIdentity
+import io.github.rsgarrido.sazanami.online.FakeOnlineClock
+import io.github.rsgarrido.sazanami.online.FakeOnlineConsentPersistence
+import io.github.rsgarrido.sazanami.online.FakeOnlineHttpConnector
+import io.github.rsgarrido.sazanami.online.FakeOnlineHttpExchange
+import io.github.rsgarrido.sazanami.online.OnlineAccessPolicy
+import io.github.rsgarrido.sazanami.online.OnlineConnectionRequest
+import io.github.rsgarrido.sazanami.online.OnlineConsentRecord
+import io.github.rsgarrido.sazanami.online.OnlineDisclosure
+import io.github.rsgarrido.sazanami.online.OnlineDownloadStaging
+import io.github.rsgarrido.sazanami.online.OnlineFeature
+import io.github.rsgarrido.sazanami.online.OnlineHttpTransport
+import io.github.rsgarrido.sazanami.online.OnlineJitterSource
+import io.github.rsgarrido.sazanami.online.OnlineNetworkConditions
+import io.github.rsgarrido.sazanami.online.OnlineNetworkState
+import io.github.rsgarrido.sazanami.online.OnlineOperationActivity
+import io.github.rsgarrido.sazanami.online.OnlineOperationManager
+import io.github.rsgarrido.sazanami.online.OnlineProviderThrottle
+import io.github.rsgarrido.sazanami.online.OnlineRestoreReset
+import io.github.rsgarrido.sazanami.online.OnlineSearchCache
+import io.github.rsgarrido.sazanami.online.OperationManagerTemporaryData
+import io.github.rsgarrido.sazanami.online.lyrics.LrclibFixtures
+import io.github.rsgarrido.sazanami.online.lyrics.LrclibFixtures.array
+import io.github.rsgarrido.sazanami.online.lyrics.LrclibFixtures.record
+import io.github.rsgarrido.sazanami.online.lyrics.LrclibQueryProblem
+import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsFailureReason
+import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsFormat
+import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsMatchLevel
+import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsPreparation
+import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsPreparationProblem
+import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsProvenance
+import io.github.rsgarrido.sazanami.online.lyrics.PreparedOnlineLyrics
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.InputStream
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.mockito.Mockito.doReturn
+import org.mockito.Mockito.mock
+
+/**
+ * Search sessions through the real policy, operation manager, throttle, transport, LRCLIB client,
+ * matcher, preparer and local lyrics repository, with a scripted connector, a manual clock and
+ * in-memory override storage. No request leaves the machine; every value is synthetic.
+ *
+ * Synchronization is by observed conditions only: state predicates, latches the fakes count
+ * down at known points, gates that hold a commit, and joining the controller's own jobs.
+ */
+class OnlineLyricsSearchControllerTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun consented(
+        features: Set<OnlineFeature> = setOf(OnlineFeature.LYRICS),
+        unmeteredOnly: Boolean = false,
+        master: Boolean = true
+    ) = OnlineConsentRecord(
+        masterEnabled = master,
+        enabledFeatures = features,
+        acknowledgedDisclosureVersion = OnlineDisclosure.CURRENT_VERSION,
+        unmeteredOnly = unmeteredOnly,
+        revision = 1L
+    )
+
+    private class Env(
+        val policy: OnlineAccessPolicy,
+        val manager: OnlineOperationManager,
+        val connector: FakeOnlineHttpConnector,
+        val clock: FakeOnlineClock,
+        val network: AtomicReference<OnlineNetworkState>,
+        private val responses: ConcurrentLinkedQueue<() -> FakeOnlineHttpExchange>,
+        val storage: FakeOnlineLyricsPersistence,
+        val embedded: AtomicReference<EmbeddedLyricsReadResult>,
+        val repository: DefaultLocalLyricsRepository,
+        val invalidations: CopyOnWriteArrayList<LyricsInvalidation>,
+        val controllerJob: Job,
+        val controller: OnlineLyricsSearchController
+    ) {
+        fun respond(vararg exchanges: () -> FakeOnlineHttpExchange) {
+            exchanges.forEach { responses += it }
+        }
+
+        val state: OnlineLyricsSessionState get() = controller.state.value
+
+        suspend fun awaitState(predicate: (OnlineLyricsSessionState) -> Boolean): OnlineLyricsSessionState =
+            withTimeout(5_000) { controller.state.first(predicate) }
+
+        /** Opens a session and waits until its local lyrics have been read. */
+        suspend fun open(song: Song): OnlineLyricsSessionState {
+            controller.open(song)
+            return awaitState { it.target?.trackKey == song.toLyricsIdentity().trackKey && it.existing !is OnlineLyricsExistingLyrics.Loading }
+        }
+
+        /**
+         * Sends [query] once the previous request has finished: the manual clock is moved past
+         * LRCLIB's spacing first, so the throttle never waits.
+         */
+        fun search(query: OnlineLyricsQuery) {
+            clock.advance(120_000L)
+            controller.search(query)
+        }
+
+        suspend fun results(): OnlineLyricsSearchStatus.Results {
+            val state = awaitState { it.search !is OnlineLyricsSearchStatus.Searching }
+            val search = state.search
+            assertTrue("Expected results, got $search", search is OnlineLyricsSearchStatus.Results)
+            return search as OnlineLyricsSearchStatus.Results
+        }
+
+        suspend fun finishedSearch(): OnlineLyricsSearchStatus =
+            awaitState { it.search !is OnlineLyricsSearchStatus.Searching }.search
+
+        suspend fun select(ref: OnlineLyricsCandidateRef, format: OnlineLyricsFormat): OnlineLyricsPreparation {
+            assertEquals(OnlineLyricsSelectionResult.SELECTED, controller.select(ref, format))
+            val selected = controller.state.value.selection!!.id
+            return awaitState { state -> state.selection?.let { it.id == selected && it.preparation != null } == true }
+                .selection!!.preparation!!
+        }
+
+        suspend fun selectReady(ref: OnlineLyricsCandidateRef, format: OnlineLyricsFormat): PreparedOnlineLyrics {
+            val preparation = select(ref, format)
+            assertTrue("Expected a ready document, got $preparation", preparation is OnlineLyricsPreparation.Ready)
+            return (preparation as OnlineLyricsPreparation.Ready).lyrics
+        }
+
+        /** Waits for the throttle to hold the next request, then lets it go. */
+        suspend fun releaseThrottle() {
+            withTimeout(5_000) { clock.waiting.first { it > 0 } }
+            clock.advance(120_000L)
+        }
+
+        /** Joins every job the controller has started, including searches it no longer tracks. */
+        suspend fun joinControllerWork() {
+            controllerJob.children.toList().forEach { it.join() }
+        }
+
+        suspend fun awaitIdleOperations() {
+            withTimeout(5_000) { manager.activity.first { it == OnlineOperationActivity(0, 0) } }
+        }
+    }
+
+    private fun sessionTest(
+        record: OnlineConsentRecord = consented(),
+        block: suspend CoroutineScope.(Env) -> Unit
+    ) = runBlocking {
+        val job = SupervisorJob()
+        try {
+            val policy = OnlineAccessPolicy(FakeOnlineConsentPersistence(record), CoroutineScope(job + Dispatchers.Default))
+            withTimeout(5_000) { policy.awaitLoadAttempt() }
+            val responses = ConcurrentLinkedQueue<() -> FakeOnlineHttpExchange>()
+            val connector = FakeOnlineHttpConnector { _: OnlineConnectionRequest ->
+                val next = responses.poll() ?: throw AssertionError("Unexpected request: nothing scripted")
+                next()
+            }
+            val network = AtomicReference(OnlineNetworkState(connected = true, unmetered = true))
+            val transport = OnlineHttpTransport(
+                policy,
+                connector,
+                OnlineNetworkConditions { network.get() },
+                ioDispatcher = Dispatchers.IO
+            ) { NOW }
+            val clock = FakeOnlineClock()
+            val stagingRoot = File(folder.root, OnlineDownloadStaging.DIRECTORY_NAME)
+            val manager = OnlineOperationManager(
+                policy = policy,
+                transport = transport,
+                throttle = OnlineProviderThrottle(clock, jitter = OnlineJitterSource { 0.5 }),
+                searchCache = OnlineSearchCache(policy::isValid, clock),
+                stagingFactory = { OnlineDownloadStaging(stagingRoot, policy::isValid, clock) },
+                scope = CoroutineScope(job + Dispatchers.Default)
+            )
+            val storage = FakeOnlineLyricsPersistence()
+            val embedded = AtomicReference(EmbeddedLyricsReadResult())
+            val roots = MutableRootStore(emptyList())
+            val index = MemoryIndexStore()
+            val repository = DefaultLocalLyricsRepository(
+                rootStore = roots,
+                indexStore = index,
+                indexer = LyricsIndexer(roots, FakeTreeDataSource(), index, Dispatchers.IO),
+                documentReader = FakeDocumentReader(),
+                parser = LrcParser(),
+                ioDispatcher = Dispatchers.IO,
+                embeddedReader = EmbeddedLyricsReader { embedded.get() },
+                // Cached results never expire by themselves, so only invalidation can refresh them.
+                cacheClockMs = { 0L },
+                localOverrides = storage
+            )
+            val invalidations = CopyOnWriteArrayList<LyricsInvalidation>()
+            // Undispatched, so the collector has subscribed before anything can be emitted.
+            CoroutineScope(job + Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+                repository.invalidations.collect { invalidations += it }
+            }
+            val controllerJob = SupervisorJob(job)
+            val controller = OnlineLyricsSearchController(
+                manager = manager,
+                repository = repository,
+                persistence = storage,
+                scope = CoroutineScope(controllerJob + Dispatchers.Default)
+            )
+            withTimeout(20_000) {
+                block(Env(policy, manager, connector, clock, network, responses, storage, embedded, repository,
+                    invalidations, controllerJob, controller))
+            }
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    // --- Fixtures ------------------------------------------------------------------------------
+
+    private fun song(
+        id: Long = 1L,
+        volume: String = "primary",
+        title: String = "Tide",
+        artist: String = "Sazanami Test Ensemble",
+        album: String = "Shoreline",
+        duration: Long = 215_000L,
+        displayName: String = "01 Tide.flac",
+        relativePath: String = "Music/Library/"
+    ): Song {
+        val uri = mock(Uri::class.java).also { doReturn("content://media/$volume/audio/media/$id").`when`(it).toString() }
+        return Song(id, title, artist, album, 1, duration, uri, "", "", null,
+            volumeName = volume, relativePath = relativePath, displayName = displayName, fileSizeBytes = 100)
+    }
+
+    private fun json(body: String, status: Int = 200, headers: Map<String, String> = emptyMap()): () -> FakeOnlineHttpExchange = {
+        FakeOnlineHttpExchange(
+            statusCode = status,
+            headers = mapOf("Content-Type" to "application/json") + headers,
+            body = body.toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    private fun embeddedLyrics(song: Song, text: String, complete: Boolean = true) = EmbeddedLyricsReadResult(
+        candidates = listOf(EmbeddedLyricsCandidate(LyricsSource.Embedded(song.toLyricsIdentity().trackKey, "LYRICS"), text)),
+        selectionComplete = complete
+    )
+
+    /** A body that is withheld until [gate] opens, even if the exchange is cancelled meanwhile. */
+    private class GatedInputStream(bytes: ByteArray, private val gate: CountDownLatch) : InputStream() {
+        private val data = ByteArrayInputStream(bytes)
+        val reading = CountDownLatch(1)
+
+        override fun read(): Int {
+            awaitGate()
+            return data.read()
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            awaitGate()
+            return data.read(b, off, len)
+        }
+
+        private fun awaitGate() {
+            reading.countDown()
+            gate.await(30, TimeUnit.SECONDS)
+        }
+    }
+
+    private fun gated(body: String, gate: CountDownLatch): Pair<GatedInputStream, () -> FakeOnlineHttpExchange> {
+        val stream = GatedInputStream(body.toByteArray(Charsets.UTF_8), gate)
+        return stream to { FakeOnlineHttpExchange(bodyStream = { stream }) }
+    }
+
+    private suspend fun CountDownLatch.awaitOnIo() {
+        assertTrue("Timed out waiting for the exchange", withContext(Dispatchers.IO) { await(5, TimeUnit.SECONDS) })
+    }
+
+    private suspend fun Deferred<OnlineLyricsSaveOutcome>.outcome(): OnlineLyricsSaveOutcome = withTimeout(5_000) { await() }
+
+    private suspend fun Deferred<OnlineLyricsSaveOutcome>.notSaved(): OnlineLyricsSaveOutcome.NotSaved {
+        val outcome = outcome()
+        assertTrue("Expected nothing saved, got $outcome", outcome is OnlineLyricsSaveOutcome.NotSaved)
+        return outcome as OnlineLyricsSaveOutcome.NotSaved
+    }
+
+    private suspend fun Deferred<OnlineLyricsSaveOutcome>.saved(): OnlineLyricsSavedLyrics {
+        val outcome = outcome()
+        assertTrue("Expected a save, got $outcome", outcome is OnlineLyricsSaveOutcome.Saved)
+        return (outcome as OnlineLyricsSaveOutcome.Saved).saved
+    }
+
+    private suspend fun Deferred<OnlineLyricsSaveOutcome>.confirmation(): OnlineLyricsSaveConfirmation {
+        val outcome = outcome()
+        assertTrue("Expected a confirmation, got $outcome", outcome is OnlineLyricsSaveOutcome.ConfirmationRequired)
+        return (outcome as OnlineLyricsSaveOutcome.ConfirmationRequired).confirmation
+    }
+
+    /** Opens [song], looks up the default record and selects [format]. */
+    private suspend fun Env.prepared(song: Song = song(), format: OnlineLyricsFormat = OnlineLyricsFormat.SYNCED): PreparedOnlineLyrics {
+        open(song)
+        respond(json(record().toString()))
+        search(state.target!!.suggestedParameters.lookup())
+        return selectReady(results().results.single().ref, format)
+    }
+
+    // --- Search lifecycle -----------------------------------------------------------------------
+
+    @Test fun openingASessionReadsLocalLyricsOnlyAndSendsNothing() = sessionTest { env ->
+        val state = env.open(song())
+        assertTrue(state.existing is OnlineLyricsExistingLyrics.Absent)
+        assertEquals(OnlineLyricsSearchStatus.Idle, state.search)
+        assertNull(state.selection)
+        assertEquals(OnlineLyricsSaveStatus.Idle, state.save)
+        // Reopening the same track, as restored UI state would, keeps the session and sends nothing.
+        env.controller.open(song())
+        assertSame(state.target, env.state.target)
+        env.joinControllerWork()
+        assertTrue(env.connector.requests.isEmpty())
+        assertEquals(OnlineOperationActivity(0, 0), env.manager.activity.value)
+    }
+
+    @Test fun enablingOnlineAccessDuringASessionSendsNothing() = sessionTest(consented(features = emptySet(), master = false)) { env ->
+        env.open(song())
+        env.policy.enableOnlineFeatures(OnlineDisclosure.CURRENT_VERSION)
+        env.policy.setFeatureEnabled(OnlineFeature.LYRICS, true)
+        assertTrue(env.policy.isAuthorized(OnlineFeature.LYRICS))
+        env.joinControllerWork()
+        assertEquals(OnlineLyricsSearchStatus.Idle, env.state.search)
+        assertTrue(env.connector.requests.isEmpty())
+    }
+
+    @Test fun suggestedParametersNeverComeFromFileOrFolderNames() {
+        val untagged = song(title = "01 Tide", artist = "<unknown>", album = "Shoreline", displayName = "01 Tide.flac",
+            relativePath = "Music/Shoreline/", duration = 0L)
+        assertEquals(OnlineLyricsSearchParameters(), OnlineLyricsSearchParameters.from(untagged))
+        val placeholder = song(title = "Unknown Title", artist = "Unknown Artist", album = "Unknown Album")
+        assertEquals(OnlineLyricsSearchParameters(durationMillis = 215_000L), OnlineLyricsSearchParameters.from(placeholder))
+        val tagged = OnlineLyricsSearchParameters.from(song())
+        assertEquals(OnlineLyricsSearchParameters("Tide", "Sazanami Test Ensemble", "Shoreline", 215_000L), tagged)
+        // LRCLIB accepts 1..3600 s; an unusable duration is left out rather than invalidating the lookup.
+        assertNull(OnlineLyricsSearchParameters.from(song(duration = 4_000_000L)).durationMillis)
+        assertFalse(tagged.toString().contains("Tide"))
+    }
+
+    @Test fun invalidParametersAreReportedLocallyWithoutARequest() = sessionTest { env ->
+        val state = env.open(song(title = "01 Tide", displayName = "01 Tide.flac"))
+        val parameters = state.target!!.suggestedParameters
+        assertNull(parameters.title)
+        env.controller.search(parameters.lookup())
+        assertEquals(LrclibQueryProblem.MISSING_TRACK_NAME, (env.state.search as OnlineLyricsSearchStatus.InvalidRequest).problem)
+        env.controller.search(parameters.fieldSearch())
+        assertEquals(LrclibQueryProblem.MISSING_TRACK_NAME, (env.state.search as OnlineLyricsSearchStatus.InvalidRequest).problem)
+        env.controller.search(OnlineLyricsQuery.keywords("   "))
+        assertEquals(LrclibQueryProblem.MISSING_SEARCH_TEXT, (env.state.search as OnlineLyricsSearchStatus.InvalidRequest).problem)
+        env.controller.search(OnlineLyricsQuery.keywords("Tide\u0000"))
+        assertEquals(LrclibQueryProblem.INVALID_CHARACTERS, (env.state.search as OnlineLyricsSearchStatus.InvalidRequest).problem)
+        env.joinControllerWork()
+        assertTrue(env.connector.requests.isEmpty())
+        assertEquals(OnlineOperationActivity(0, 0), env.manager.activity.value)
+    }
+
+    @Test fun anUnauthorizedSearchSendsNothing() = sessionTest(consented(features = setOf(OnlineFeature.METADATA))) { env ->
+        env.open(song())
+        env.search(env.state.target!!.suggestedParameters.lookup())
+        assertTrue(env.finishedSearch() is OnlineLyricsSearchStatus.NotAuthorized)
+        assertTrue(env.connector.requests.isEmpty())
+    }
+
+    @Test fun anExplicitLookupSendsOneRequestFromTheSongsMetadataAndSelectsNothing() = sessionTest { env ->
+        env.open(song())
+        env.respond(json(record().toString()))
+        env.search(env.state.target!!.suggestedParameters.lookup())
+        val results = env.results()
+        val only = results.results.single()
+        assertEquals("3141", only.ref.recordId)
+        assertEquals(results.request.id, only.ref.searchId)
+        assertEquals(OnlineLyricsMatchLevel.LIKELY, only.assessment.level)
+        assertNull(env.state.selection)
+        assertEquals(OnlineLyricsSaveStatus.Idle, env.state.save)
+        val sent = LrclibFixtures.parameters(env.connector.requests.single().url.toString())
+        assertEquals(
+            listOf("track_name" to "Tide", "artist_name" to "Sazanami Test Ensemble", "album_name" to "Shoreline", "duration" to "215"),
+            sent
+        )
+        assertEquals(0, env.storage.commits.get())
+    }
+
+    @Test fun searchResultsAreRankedButNeverSelected() = sessionTest { env ->
+        env.open(song())
+        env.respond(json(array(
+            record(id = 2_718L, trackName = "Tide (Live)", duration = 260.0),
+            record(id = 3_141L)
+        )))
+        env.search(env.state.target!!.suggestedParameters.fieldSearch())
+        val results = env.results()
+        assertEquals(listOf("3141", "2718"), results.results.map { it.ref.recordId })
+        assertEquals(OnlineLyricsMatchLevel.UNLIKELY, results.results.last().assessment.level)
+        assertNull(env.state.selection)
+        assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun emptyNotFoundTruncatedAndMalformedResponsesStayDistinct() = sessionTest { env ->
+        env.open(song())
+        env.respond(json("[]"))
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        val empty = env.finishedSearch() as OnlineLyricsSearchStatus.NoResults
+        assertEquals(0, empty.skippedRecords)
+
+        env.respond(json("Not found", status = 404))
+        env.search(env.state.target!!.suggestedParameters.lookup())
+        assertTrue(env.finishedSearch() is OnlineLyricsSearchStatus.NoResults)
+
+        env.respond(json(array(record(), record(id = null))))
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        val partial = env.results()
+        assertEquals(1, partial.skippedRecords)
+        assertEquals(1, partial.results.size)
+
+        val many = (1..21).map { record(id = it.toLong()) }.toTypedArray()
+        env.respond(json(array(*many)))
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        val truncated = env.results()
+        assertTrue(truncated.truncated)
+        assertEquals(20, truncated.results.size)
+
+        env.respond(json("{ not json"))
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        val malformed = env.finishedSearch() as OnlineLyricsSearchStatus.Failed
+        assertEquals(OnlineLyricsFailureReason.MALFORMED_RESPONSE, malformed.failure?.reason)
+        assertEquals(OnlineLyricsSearchFailureKind.RESPONSE_FAILURE, malformed.kind)
+        assertNull(env.state.selection)
+    }
+
+    @Test fun providerFailuresAreNotRetriedAndCooldownsAreReported() = sessionTest { env ->
+        env.open(song())
+        env.respond(json("{}", status = 503))
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        val unavailable = env.finishedSearch() as OnlineLyricsSearchStatus.Failed
+        assertEquals(OnlineLyricsFailureReason.PROVIDER_UNAVAILABLE, unavailable.failure?.reason)
+        assertEquals(OnlineLyricsSearchFailureKind.PROVIDER_FAILURE, unavailable.kind)
+        // Within the provider's cooldown: reported without sending, never waited out or retried.
+        env.controller.search(OnlineLyricsQuery.keywords("Tide"))
+        val cooldown = env.finishedSearch() as OnlineLyricsSearchStatus.Failed
+        assertEquals(OnlineLyricsFailureReason.PROVIDER_COOLDOWN, cooldown.failure?.reason)
+        assertEquals(OnlineLyricsSearchFailureKind.PROVIDER_COOLDOWN, cooldown.kind)
+        assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun rateLimitingIsACooldown() = sessionTest { env ->
+        env.open(song())
+        env.respond(json("{}", status = 429, headers = mapOf("Retry-After" to "5")))
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        val limited = env.finishedSearch() as OnlineLyricsSearchStatus.Failed
+        assertEquals(OnlineLyricsFailureReason.RATE_LIMITED, limited.failure?.reason)
+        assertEquals(OnlineLyricsSearchFailureKind.PROVIDER_COOLDOWN, limited.kind)
+        assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun networkRestrictionsAreReportedWithoutARequest() = sessionTest(consented(unmeteredOnly = true)) { env ->
+        env.network.set(OnlineNetworkState(connected = true, unmetered = false))
+        env.open(song())
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        val restricted = env.finishedSearch() as OnlineLyricsSearchStatus.Failed
+        assertEquals(OnlineLyricsFailureReason.NETWORK_RESTRICTED, restricted.failure?.reason)
+        assertEquals(OnlineLyricsSearchFailureKind.NETWORK_RESTRICTED, restricted.kind)
+        assertTrue(env.connector.requests.isEmpty())
+    }
+
+    @Test fun aNewSearchSupersedesTheEarlierOneAndItsLateResponse() = sessionTest { env ->
+        env.open(song())
+        val gate = CountDownLatch(1)
+        val (stream, exchange) = gated(array(record(id = 1_111L)), gate)
+        env.respond(exchange, json(array(record(id = 2_222L))))
+        env.search(OnlineLyricsQuery.keywords("first"))
+        val first = (env.state.search as OnlineLyricsSearchStatus.Searching).request
+        stream.reading.awaitOnIo()
+
+        // The clock is already past the first request's slot, so the second waits only for the
+        // first to finish and then for the provider's completion gap.
+        env.search(OnlineLyricsQuery.keywords("second"))
+        val second = (env.state.search as OnlineLyricsSearchStatus.Searching).request
+        assertNotEquals(first.id, second.id)
+        // The earlier response arrives only now; the later search still owns the progress state.
+        gate.countDown()
+        env.releaseThrottle()
+        val results = env.results()
+        assertEquals(second.id, results.request.id)
+        assertEquals(listOf("2222"), results.results.map { it.ref.recordId })
+        env.joinControllerWork()
+        assertEquals(listOf("2222"), (env.state.search as OnlineLyricsSearchStatus.Results).results.map { it.ref.recordId })
+        assertEquals(2, env.connector.requests.size)
+    }
+
+    @Test fun cancellingASearchDiscardsItsLateResponse() = sessionTest { env ->
+        env.open(song())
+        val gate = CountDownLatch(1)
+        val (stream, exchange) = gated(array(record()), gate)
+        env.respond(exchange)
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        val request = (env.state.search as OnlineLyricsSearchStatus.Searching).request
+        stream.reading.awaitOnIo()
+        env.controller.cancelSearch()
+        assertEquals(request.id, (env.state.search as OnlineLyricsSearchStatus.Cancelled).request.id)
+        gate.countDown()
+        env.joinControllerWork()
+        env.awaitIdleOperations()
+        assertTrue(env.state.search is OnlineLyricsSearchStatus.Cancelled)
+        assertNull(env.state.selection)
+        assertFalse(env.manager.hasTemporaryData)
+    }
+
+    @Test fun aResponseForOneSongNeverAppearsForAnother() = sessionTest { env ->
+        val first = song(id = 1L, title = "Tide")
+        val second = song(id = 2L, title = "Undertow", displayName = "02 Undertow.flac")
+        env.open(first)
+        val gate = CountDownLatch(1)
+        val (stream, exchange) = gated(array(record()), gate)
+        env.respond(exchange)
+        env.search(env.state.target!!.suggestedParameters.fieldSearch())
+        stream.reading.awaitOnIo()
+
+        // Changing the target cancels the search and sends nothing for the new song.
+        val opened = env.open(second)
+        assertEquals(second.toLyricsIdentity().trackKey, opened.target!!.trackKey)
+        assertEquals(OnlineLyricsSearchStatus.Idle, opened.search)
+        gate.countDown()
+        env.joinControllerWork()
+        env.awaitIdleOperations()
+        assertEquals(second.toLyricsIdentity().trackKey, env.state.target!!.trackKey)
+        assertEquals(OnlineLyricsSearchStatus.Idle, env.state.search)
+        assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun closingTheOwnerCancelsTheSearchAndReleasesEverything() = sessionTest { env ->
+        env.open(song())
+        val exchange = FakeOnlineHttpExchange(blockConnect = true)
+        env.respond({ exchange })
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        exchange.blocked.awaitOnIo()
+        assertTrue(env.manager.hasTemporaryData)
+
+        env.controllerJob.cancelAndJoin()
+        env.awaitIdleOperations()
+        assertTrue(exchange.cancelled)
+        assertEquals(OnlineLyricsSessionState(), env.state)
+        assertFalse(env.manager.hasTemporaryData)
+        // A disposed controller starts nothing.
+        env.controller.open(song())
+        env.controller.search(OnlineLyricsQuery.keywords("Tide"))
+        assertEquals(OnlineLyricsSessionState(), env.state)
+        assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun closingTheSessionCancelsItsSearch() = sessionTest { env ->
+        env.open(song())
+        val exchange = FakeOnlineHttpExchange(blockConnect = true)
+        env.respond({ exchange })
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        exchange.blocked.awaitOnIo()
+        env.controller.close()
+        assertEquals(OnlineLyricsSessionState(), env.state)
+        env.joinControllerWork()
+        env.awaitIdleOperations()
+        assertTrue(exchange.cancelled)
+        assertEquals(OnlineLyricsSessionState(), env.state)
+    }
+
+    @Test fun revocationDiscardsResultsAndReauthorizationNeverRevivesThem() = sessionTest { env ->
+        env.open(song())
+        env.respond(json(record().toString()))
+        env.search(env.state.target!!.suggestedParameters.lookup())
+        val ref = env.results().results.single().ref
+        env.selectReady(ref, OnlineLyricsFormat.SYNCED)
+
+        env.policy.setFeatureEnabled(OnlineFeature.LYRICS, false)
+        val revoked = env.awaitState { it.search is OnlineLyricsSearchStatus.NotAuthorized }
+        assertNull(revoked.selection)
+        assertTrue(revoked.existing is OnlineLyricsExistingLyrics.Absent)
+        assertFalse(env.manager.hasTemporaryData)
+
+        env.policy.setFeatureEnabled(OnlineFeature.LYRICS, true)
+        assertTrue(env.policy.isAuthorized(OnlineFeature.LYRICS))
+        assertEquals(OnlineLyricsSelectionResult.STALE_REFERENCE, env.controller.select(ref, OnlineLyricsFormat.SYNCED))
+        assertTrue(env.state.search is OnlineLyricsSearchStatus.NotAuthorized)
+        assertEquals(OnlineLyricsSaveProblem.NO_SELECTION, env.controller.requestSave().notSaved().problem)
+        assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun disablingOnlineAccessDuringASearchEndsIt() = sessionTest { env ->
+        env.open(song())
+        val exchange = FakeOnlineHttpExchange(blockConnect = true)
+        env.respond({ exchange })
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        exchange.blocked.awaitOnIo()
+        env.policy.disableOnlineFeatures()
+        val state = env.awaitState { it.search is OnlineLyricsSearchStatus.NotAuthorized }
+        assertNull(state.selection)
+        env.awaitIdleOperations()
+        assertTrue(exchange.cancelled)
+    }
+
+    @Test fun clearingTemporaryDataDiscardsResultsPreviewsAndActiveSearches() = sessionTest { env ->
+        env.open(song())
+        env.respond(json(record().toString()))
+        env.search(env.state.target!!.suggestedParameters.lookup())
+        val ref = env.results().results.single().ref
+        env.selectReady(ref, OnlineLyricsFormat.PLAIN)
+        assertTrue(env.manager.hasTemporaryData)
+
+        assertTrue(env.manager.clearTemporaryData())
+        assertEquals(OnlineLyricsSearchStatus.Idle, env.state.search)
+        assertNull(env.state.selection)
+        assertFalse(env.manager.hasTemporaryData)
+        assertEquals(OnlineLyricsSelectionResult.STALE_REFERENCE, env.controller.select(ref, OnlineLyricsFormat.PLAIN))
+
+        val exchange = FakeOnlineHttpExchange(blockConnect = true)
+        env.respond({ exchange })
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        exchange.blocked.awaitOnIo()
+        assertTrue(env.manager.hasTemporaryData)
+        assertTrue(env.manager.clearTemporaryData())
+        assertEquals(OnlineLyricsSearchStatus.Idle, env.state.search)
+        env.joinControllerWork()
+        env.awaitIdleOperations()
+        assertTrue(exchange.cancelled)
+        assertEquals(OnlineLyricsSearchStatus.Idle, env.state.search)
+        // The session and its local comparison remain.
+        assertTrue(env.state.existing is OnlineLyricsExistingLyrics.Absent)
+    }
+
+    // --- Selection and preview ------------------------------------------------------------------
+
+    @Test fun candidatesAndFormatsAreSelectedExplicitlyWithoutSubstitution() = sessionTest { env ->
+        env.open(song())
+        env.respond(json(record(plainLyrics = null).toString()))
+        env.search(env.state.target!!.suggestedParameters.lookup())
+        val ref = env.results().results.single().ref
+
+        val synced = env.selectReady(ref, OnlineLyricsFormat.SYNCED)
+        assertEquals(OnlineLyricsProvenance("lrclib", "3141", OnlineLyricsFormat.SYNCED), synced.provenance)
+        assertEquals(LrclibFixtures.SYNCED, synced.source.originalText)
+        // The record offers no plain lyrics: the synchronized text is never offered instead.
+        val plain = env.select(ref, OnlineLyricsFormat.PLAIN) as OnlineLyricsPreparation.Rejected
+        assertEquals(OnlineLyricsPreparationProblem.FORMAT_UNAVAILABLE, plain.problem)
+        assertEquals(OnlineLyricsFormat.PLAIN, env.state.selection!!.format)
+        assertFalse(env.state.selection!!.isSaveable)
+        assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun staleCandidateReferencesSelectNothing() = sessionTest { env ->
+        env.open(song())
+        env.respond(json(array(record(id = 1_111L))), json(array(record(id = 2_222L))))
+        env.search(OnlineLyricsQuery.keywords("first"))
+        val old = env.results().results.single().ref
+        env.search(OnlineLyricsQuery.keywords("second"))
+        val current = env.results()
+        assertEquals(OnlineLyricsSelectionResult.STALE_REFERENCE, env.controller.select(old, OnlineLyricsFormat.SYNCED))
+        // A reference naming the current search but a record it did not return.
+        val forged = OnlineLyricsCandidateRef(current.request.id, "lrclib", "1111")
+        assertEquals(OnlineLyricsSelectionResult.STALE_REFERENCE, env.controller.select(forged, OnlineLyricsFormat.SYNCED))
+        assertNull(env.state.selection)
+        assertEquals(OnlineLyricsSelectionResult.SELECTED, env.controller.select(current.results.single().ref, OnlineLyricsFormat.SYNCED))
+    }
+
+    @Test fun aNewQueryInvalidatesTheSelectionAndPendingConfirmation() = sessionTest { env ->
+        val track = song()
+        env.embedded.set(embeddedLyrics(track, "Local words"))
+        env.prepared(track)
+        val confirmation = env.controller.requestSave().confirmation()
+        env.respond(json("[]"))
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        assertNull(env.state.selection)
+        assertEquals(OnlineLyricsSaveStatus.Idle, env.state.save)
+        env.finishedSearch()
+        assertEquals(OnlineLyricsSaveProblem.STALE_CONFIRMATION, env.controller.confirmSave(confirmation).notSaved().problem)
+        assertEquals(0, env.storage.commits.get())
+    }
+
+    @Test fun instrumentalUnavailableAndMalformedDocumentsAreNotSaveable() = sessionTest { env ->
+        env.open(song())
+        env.respond(json(array(
+            record(id = 1L, instrumental = true, plainLyrics = null, syncedLyrics = null),
+            record(id = 2L, plainLyrics = null, syncedLyrics = null),
+            record(id = 3L, syncedLyrics = "No timestamps at all", plainLyrics = "Valid plain words")
+        )))
+        env.search(OnlineLyricsQuery.keywords("Tide"))
+        val refs = env.results().results.associateBy({ it.ref.recordId }, { it.ref })
+
+        assertEquals(OnlineLyricsPreparationProblem.INSTRUMENTAL,
+            (env.select(refs.getValue("1"), OnlineLyricsFormat.PLAIN) as OnlineLyricsPreparation.Rejected).problem)
+        assertEquals(OnlineLyricsSaveProblem.NOT_SAVEABLE, env.controller.requestSave().notSaved().problem)
+        assertEquals(OnlineLyricsPreparationProblem.LYRICS_UNAVAILABLE,
+            (env.select(refs.getValue("2"), OnlineLyricsFormat.SYNCED) as OnlineLyricsPreparation.Rejected).problem)
+        assertEquals(OnlineLyricsSaveProblem.NOT_SAVEABLE, env.controller.requestSave().notSaved().problem)
+        assertEquals(OnlineLyricsPreparationProblem.NOT_SYNCHRONIZED,
+            (env.select(refs.getValue("3"), OnlineLyricsFormat.SYNCED) as OnlineLyricsPreparation.Rejected).problem)
+        // The valid plain version does not make the malformed synchronized one saveable.
+        assertEquals(OnlineLyricsSaveProblem.NOT_SAVEABLE, env.controller.requestSave().notSaved().problem)
+        assertEquals(0, env.storage.commits.get())
+
+        env.selectReady(refs.getValue("3"), OnlineLyricsFormat.PLAIN)
+        env.controller.requestSave().saved()
+        assertEquals("Valid plain words", env.storage.allRows().single().sourceBytes.toString(Charsets.UTF_8))
+    }
+
+    @Test fun previewingChangesNothingStoredPlayedOrSent() = sessionTest { env ->
+        val track = song()
+        env.embedded.set(embeddedLyrics(track, "Local words"))
+        val opened = env.open(track)
+        val before = env.repository.findLyrics(track.toLyricsIdentity()) as LyricsLookupResult.Found
+        val invalidationsBefore = env.invalidations.size
+
+        env.prepared(track, OnlineLyricsFormat.SYNCED)
+        env.select(env.state.selection!!.ref, OnlineLyricsFormat.PLAIN)
+        env.joinControllerWork()
+
+        assertEquals(0, env.storage.commits.get())
+        assertTrue(env.storage.allRows().isEmpty())
+        assertEquals(invalidationsBefore, env.invalidations.size)
+        assertEquals(1, env.connector.requests.size)
+        val after = env.repository.findLyrics(track.toLyricsIdentity()) as LyricsLookupResult.Found
+        assertEquals(before.lyrics.source, after.lyrics.source)
+        assertEquals(before.lyrics.revision, after.lyrics.revision)
+        // Existing lyrics stay available for comparison throughout.
+        assertSame(opened.existing, env.state.existing)
+    }
+
+    // --- Existing lyrics comparison --------------------------------------------------------------
+
+    @Test fun existingLyricsKeepTheirSourceIdentityAndRevision() = sessionTest { env ->
+        val track = song()
+        env.embedded.set(embeddedLyrics(track, "Embedded words"))
+        val embedded = env.open(track).existing as OnlineLyricsExistingLyrics.Present
+        assertTrue(embedded.lyrics.source is LyricsSource.Embedded)
+        assertFalse(embedded.isAppManaged)
+        assertTrue(embedded.lyrics.revision.isNotEmpty())
+
+        val other = song(id = 2L, volume = "card")
+        val row = env.storage.put(other.toLyricsIdentity().trackKey, "Edited locally")
+        val managed = env.open(other).existing as OnlineLyricsExistingLyrics.Present
+        assertTrue(managed.isAppManaged)
+        assertEquals(LyricsSource.LocalOverride(row.id), managed.lyrics.source)
+        assertEquals(row.revision, managed.lyrics.revision)
+    }
+
+    @Test fun ambiguousOrUnreadableLyricsAreNeverTreatedAsAbsent() = sessionTest { env ->
+        val track = song()
+        env.embedded.set(embeddedLyrics(track, "Embedded words", complete = false))
+        val state = env.open(track)
+        assertTrue(state.existing is OnlineLyricsExistingLyrics.Indeterminate)
+        env.respond(json(record().toString()))
+        env.search(state.target!!.suggestedParameters.lookup())
+        env.selectReady(env.results().results.single().ref, OnlineLyricsFormat.SYNCED)
+        val confirmation = env.controller.requestSave().confirmation()
+        assertTrue(confirmation.existing is OnlineLyricsExistingLyrics.Indeterminate)
+        assertEquals(0, env.storage.commits.get())
+
+        val key = track.toLyricsIdentity().trackKey
+        env.storage.put(key, "One")
+        env.storage.put(key, "Two")
+        env.controller.refreshExisting()
+        val ambiguous = env.awaitState { (it.existing as? OnlineLyricsExistingLyrics.Indeterminate)?.overrideCount == 2 }
+        assertNotNull(ambiguous.existing)
+        assertEquals(OnlineLyricsSaveProblem.TARGET_AMBIGUOUS, env.controller.requestSave().notSaved().problem)
+        assertEquals(0, env.storage.commits.get())
+    }
+
+    // --- Persistence -------------------------------------------------------------------------------
+
+    @Test fun anExplicitSaveStoresTheExactDocumentWithItsProvenance() = sessionTest { env ->
+        val track = song()
+        val identity = track.toLyricsIdentity()
+        val prepared = env.prepared(track, OnlineLyricsFormat.SYNCED)
+        // The local lookup is cached (and never expires here) before the save.
+        assertEquals(LyricsLookupResult.NoRootsConfigured, env.repository.findLyrics(identity))
+
+        val saved = env.controller.requestSave().saved()
+        val row = env.storage.rowsFor(identity.trackKey).single()
+        assertArrayEquals(LrclibFixtures.SYNCED.toByteArray(Charsets.UTF_8), row.sourceBytes)
+        assertEquals(prepared.source.revision, row.checksum)
+        assertEquals("lrclib:3141", row.originId)
+        assertEquals(row.checksum, row.originRevision)
+        assertEquals(prepared.timing.name, row.timing)
+        assertEquals(OnlineLyricsSavedOrigin("lrclib", "3141", OnlineLyricsFormat.SYNCED, unchanged = true), OnlineLyricsOrigin.of(row))
+        assertEquals(row.id, saved.overrideId)
+        assertEquals(prepared.provenance, saved.provenance)
+
+        // Readers see the new lyrics through the existing invalidation, with nothing sent.
+        assertTrue(env.invalidations.any { it.trackKey == identity.trackKey })
+        val found = env.repository.findLyrics(identity) as LyricsLookupResult.Found
+        assertEquals(LyricsSource.LocalOverride(row.id), found.lyrics.source)
+        assertEquals(LrclibFixtures.SYNCED, found.lyrics.sourceDocument!!.originalText)
+        assertTrue(env.state.save is OnlineLyricsSaveOutcome.Saved)
+        val existing = env.awaitState { (it.existing as? OnlineLyricsExistingLyrics.Present)?.isAppManaged == true }
+        assertEquals(row.revision, (existing.existing as OnlineLyricsExistingLyrics.Present).lyrics.revision)
+        assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun replacingExistingLyricsNeedsAConfirmationBoundToThatSave() = sessionTest { env ->
+        val track = song()
+        env.embedded.set(embeddedLyrics(track, "Embedded words"))
+        env.prepared(track, OnlineLyricsFormat.PLAIN)
+        val confirmation = env.controller.requestSave().confirmation()
+        assertTrue(env.state.save is OnlineLyricsSaveOutcome.ConfirmationRequired)
+        assertTrue(confirmation.existing is OnlineLyricsExistingLyrics.Present)
+        assertEquals(OnlineLyricsProvenance("lrclib", "3141", OnlineLyricsFormat.PLAIN), confirmation.provenance)
+        assertEquals(0, env.storage.commits.get())
+
+        env.controller.confirmSave(confirmation).saved()
+        val row = env.storage.allRows().single()
+        assertEquals(LrclibFixtures.PLAIN, row.sourceBytes.toString(Charsets.UTF_8))
+        // An app-managed override takes precedence as for the editor; the tags are untouched.
+        val found = env.repository.findLyrics(track.toLyricsIdentity()) as LyricsLookupResult.Found
+        assertEquals(LyricsSource.LocalOverride(row.id), found.lyrics.source)
+        // One confirmation authorizes one save.
+        assertEquals(OnlineLyricsSaveProblem.STALE_CONFIRMATION, env.controller.confirmSave(confirmation).notSaved().problem)
+        assertEquals(1, env.storage.commits.get())
+    }
+
+    @Test fun aConfirmationCannotSaveAnotherFormatOrTrack() = sessionTest { env ->
+        val track = song()
+        env.embedded.set(embeddedLyrics(track, "Embedded words"))
+        env.prepared(track, OnlineLyricsFormat.SYNCED)
+        val forSynced = env.controller.requestSave().confirmation()
+        env.selectReady(env.state.selection!!.ref, OnlineLyricsFormat.PLAIN)
+        assertEquals(OnlineLyricsSaveProblem.STALE_CONFIRMATION, env.controller.confirmSave(forSynced).notSaved().problem)
+
+        val forPlain = env.controller.requestSave().confirmation()
+        env.open(song(id = 2L, volume = "card"))
+        assertEquals(OnlineLyricsSaveProblem.STALE_CONFIRMATION, env.controller.confirmSave(forPlain).notSaved().problem)
+        assertEquals(0, env.storage.commits.get())
+        assertTrue(env.storage.allRows().isEmpty())
+    }
+
+    @Test fun lyricsChangedAfterTheyWereShownAreNeverReplacedSilently() = sessionTest { env ->
+        val track = song()
+        env.prepared(track, OnlineLyricsFormat.SYNCED)
+        assertTrue(env.state.existing is OnlineLyricsExistingLyrics.Absent)
+        // Lyrics appear locally after the comparison was shown.
+        env.embedded.set(embeddedLyrics(track, "New embedded words"))
+        val changed = env.controller.requestSave().notSaved()
+        assertEquals(OnlineLyricsSaveProblem.LOCAL_LYRICS_CHANGED, changed.problem)
+        assertTrue(env.state.existing is OnlineLyricsExistingLyrics.Present)
+
+        val confirmation = env.controller.requestSave().confirmation()
+        env.embedded.set(embeddedLyrics(track, "Edited again"))
+        assertEquals(OnlineLyricsSaveProblem.LOCAL_LYRICS_CHANGED, env.controller.confirmSave(confirmation).notSaved().problem)
+        assertEquals(0, env.storage.commits.get())
+    }
+
+    @Test fun aRevisionConflictAtCommitPreservesTheNewerLyrics() = sessionTest { env ->
+        val track = song()
+        val key = track.toLyricsIdentity().trackKey
+        val original = env.storage.put(key, "Saved in the editor")
+        env.prepared(track, OnlineLyricsFormat.SYNCED)
+        val confirmation = env.controller.requestSave().confirmation()
+
+        val gate = CompletableDeferred<Unit>()
+        env.storage.beforeTransaction = gate
+        val pending = env.controller.confirmSave(confirmation)
+        withTimeout(5_000) { env.storage.commitStarted.await() }
+        // The editor saves a newer revision after the session's final check.
+        env.storage.put(key, "Newer editor text", id = original.id)
+        gate.complete(Unit)
+
+        val refused = pending.notSaved()
+        assertEquals(OnlineLyricsSaveProblem.LOCAL_LYRICS_CHANGED, refused.problem)
+        assertEquals(LyricsEditError.REVISION_CONFLICT, refused.storageError)
+        assertEquals("Newer editor text", env.storage.rowsFor(key).single().sourceBytes.toString(Charsets.UTF_8))
+        assertEquals(0, env.storage.writes.get())
+    }
+
+    @Test fun missingAndAmbiguousTargetsAreRejected() = sessionTest { env ->
+        val track = song()
+        val key = track.toLyricsIdentity().trackKey
+        env.prepared(track, OnlineLyricsFormat.SYNCED)
+        env.storage.missing += key
+        val missing = env.controller.requestSave().notSaved()
+        assertEquals(OnlineLyricsSaveProblem.TARGET_MISSING, missing.problem)
+        assertEquals(LyricsEditError.TARGET_MISSING, missing.storageError)
+        env.storage.missing -= key
+        env.storage.ambiguous += key
+        assertEquals(OnlineLyricsSaveProblem.TARGET_AMBIGUOUS, env.controller.requestSave().notSaved().problem)
+        assertEquals(0, env.storage.writes.get())
+    }
+
+    @Test fun duplicateTracksKeepIndependentIdentities() = sessionTest { env ->
+        val primary = song(id = 1L, volume = "primary")
+        val card = song(id = 1L, volume = "card")
+        assertNotEquals(primary.toLyricsIdentity().trackKey, card.toLyricsIdentity().trackKey)
+        env.prepared(primary, OnlineLyricsFormat.SYNCED)
+        env.controller.requestSave().saved()
+        assertEquals(1, env.storage.rowsFor(primary.toLyricsIdentity().trackKey).size)
+        assertTrue(env.storage.rowsFor(card.toLyricsIdentity().trackKey).isEmpty())
+        assertEquals(LyricsLookupResult.NoRootsConfigured, env.repository.findLyrics(card.toLyricsIdentity()))
+        assertTrue(env.open(card).existing is OnlineLyricsExistingLyrics.Absent)
+    }
+
+    @Test fun cancellationBeforeTheCommitBoundaryWritesNothing() = sessionTest { env ->
+        env.prepared()
+        val gate = CompletableDeferred<Unit>()
+        env.storage.beforeTransaction = gate
+        val pending = env.controller.requestSave()
+        withTimeout(5_000) { env.storage.commitStarted.await() }
+        env.controller.close()
+        assertEquals(OnlineLyricsSaveProblem.CANCELLED, pending.notSaved().problem)
+        gate.complete(Unit)
+        assertFalse(withTimeout(5_000) { env.storage.guardAnswered.await() })
+        env.joinControllerWork()
+        assertEquals(0, env.storage.writes.get())
+        assertTrue(env.storage.allRows().isEmpty())
+    }
+
+    @Test fun aSaveCommittedBeforeCancellationIsReportedAsSaved() = sessionTest { env ->
+        env.prepared()
+        val gate = CompletableDeferred<Unit>()
+        env.storage.afterGuard = gate
+        val pending = env.controller.requestSave()
+        assertTrue(withTimeout(5_000) { env.storage.guardAnswered.await() })
+        // Past the boundary: closing the session and ending the owner cannot undo or hide it.
+        env.controller.close()
+        env.controllerJob.cancel()
+        gate.complete(Unit)
+        val saved = pending.saved()
+        assertEquals(1, env.storage.writes.get())
+        assertEquals(saved.overrideId, env.storage.allRows().single().id)
+        env.controllerJob.join()
+    }
+
+    @Test fun revocationBeforeTheCommitBoundaryWritesNothing() = sessionTest { env ->
+        env.prepared()
+        val gate = CompletableDeferred<Unit>()
+        env.storage.beforeTransaction = gate
+        val pending = env.controller.requestSave()
+        withTimeout(5_000) { env.storage.commitStarted.await() }
+        env.policy.setFeatureEnabled(OnlineFeature.LYRICS, false)
+        assertEquals(OnlineLyricsSaveProblem.NOT_AUTHORIZED, pending.notSaved().problem)
+        gate.complete(Unit)
+        assertFalse(withTimeout(5_000) { env.storage.guardAnswered.await() })
+        assertEquals(0, env.storage.writes.get())
+        // Re-enabling does not let the stale selection save.
+        env.policy.setFeatureEnabled(OnlineFeature.LYRICS, true)
+        assertEquals(OnlineLyricsSaveProblem.NO_SELECTION, env.controller.requestSave().notSaved().problem)
+        assertEquals(1, env.storage.commits.get())
+    }
+
+    @Test fun duplicateSaveRequestsCommitOnce() = sessionTest { env ->
+        env.prepared()
+        val gate = CompletableDeferred<Unit>()
+        env.storage.beforeTransaction = gate
+        val first = env.controller.requestSave()
+        withTimeout(5_000) { env.storage.commitStarted.await() }
+        assertEquals(OnlineLyricsSaveProblem.SAVE_IN_PROGRESS, env.controller.requestSave().notSaved().problem)
+        assertTrue(env.state.save is OnlineLyricsSaveStatus.Saving)
+        gate.complete(Unit)
+        first.saved()
+        assertEquals(1, env.storage.commits.get())
+        assertEquals(1, env.storage.writes.get())
+    }
+
+    @Test fun aRestoreBeforeTheCommitInvalidatesThePendingSave() = sessionTest { env ->
+        val track = song()
+        env.prepared(track)
+        val gate = CompletableDeferred<Unit>()
+        env.storage.beforeTransaction = gate
+        val pending = env.controller.requestSave()
+        withTimeout(5_000) { env.storage.commitStarted.await() }
+        env.storage.restore()
+        gate.complete(Unit)
+        val refused = pending.notSaved()
+        assertEquals(OnlineLyricsSaveProblem.LOCAL_LYRICS_CHANGED, refused.problem)
+        assertEquals(LyricsEditError.RESTORE_CONFLICT, refused.storageError)
+        assertEquals(0, env.storage.writes.get())
+    }
+
+    @Test fun anInAppRestoreResetsConsentAndEndsSearchesAndPendingSaves() = sessionTest { env ->
+        val track = song()
+        val key = track.toLyricsIdentity().trackKey
+        val kept = env.storage.put(key, "Previously saved")
+        env.prepared(track)
+        val confirmation = env.controller.requestSave().confirmation()
+
+        val reset = OnlineRestoreReset(policy = { env.policy }, temporaryData = OperationManagerTemporaryData { env.manager })
+        reset.reset()
+        assertFalse(env.policy.isAuthorized(OnlineFeature.LYRICS))
+        assertFalse(env.policy.access.value.isMasterAuthorized)
+        val state = env.awaitState { it.search is OnlineLyricsSearchStatus.NotAuthorized || it.search == OnlineLyricsSearchStatus.Idle }
+        assertNull(state.selection)
+        assertFalse(env.manager.hasTemporaryData)
+        assertEquals(OnlineLyricsSaveProblem.STALE_CONFIRMATION, env.controller.confirmSave(confirmation).notSaved().problem)
+        // Local lyrics are not part of the online reset.
+        assertEquals(listOf(kept), env.storage.rowsFor(key))
+    }
+
+    @Test fun aStorageFailureAfterTheBoundaryIsNotReportedAsSaved() = sessionTest { env ->
+        env.prepared()
+        env.storage.failWrite = true
+        val failed = env.controller.requestSave().notSaved()
+        assertEquals(OnlineLyricsSaveProblem.STORAGE_REJECTED, failed.problem)
+        assertEquals(LyricsEditError.STORAGE, failed.storageError)
+        assertTrue(env.storage.allRows().isEmpty())
+    }
+
+    @Test fun savedLyricsStayAvailableOfflineAfterRevocationAndClearing() = sessionTest { env ->
+        val track = song()
+        val identity = track.toLyricsIdentity()
+        env.prepared(track, OnlineLyricsFormat.PLAIN)
+        val saved = env.controller.requestSave().saved()
+
+        env.policy.disableOnlineFeatures()
+        env.awaitState { it.search is OnlineLyricsSearchStatus.NotAuthorized }
+        assertTrue(env.manager.clearTemporaryData())
+        env.controller.close()
+        env.repository.invalidate(LyricsInvalidation())
+
+        val row = env.storage.rowsFor(identity.trackKey).single()
+        assertEquals(saved.overrideId, row.id)
+        val found = env.repository.findLyrics(identity) as LyricsLookupResult.Found
+        assertEquals(LyricsSource.LocalOverride(row.id), found.lyrics.source)
+        assertEquals(LrclibFixtures.PLAIN, found.lyrics.sourceDocument!!.originalText)
+        assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun aSessionCannotSaveWithoutASelectionOrSession() = sessionTest { env ->
+        assertEquals(OnlineLyricsSaveProblem.NO_SESSION, env.controller.requestSave().notSaved().problem)
+        env.open(song())
+        assertEquals(OnlineLyricsSaveProblem.NO_SELECTION, env.controller.requestSave().notSaved().problem)
+        assertEquals(0, env.storage.commits.get())
+    }
+
+    private companion object {
+        const val NOW = 1_700_000_000_000L
+    }
+}

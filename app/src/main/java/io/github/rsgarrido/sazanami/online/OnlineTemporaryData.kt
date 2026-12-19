@@ -15,6 +15,25 @@ internal interface OnlineTemporaryData {
     suspend fun clear(): Boolean
 }
 
+/**
+ * Disposable online results held outside the operation manager, such as a search session's
+ * in-memory candidates and previews. A registered holder is cleared together with the rest of
+ * the temporary data, and pruned whenever authorization changes. Content the user has saved is
+ * never held here.
+ *
+ * Called from any thread, never while the manager holds a lock; implementations must be
+ * thread-safe, quick, and must not call back into the manager's registration.
+ */
+internal interface OnlineTemporaryDataHolder {
+    fun hasTemporaryData(): Boolean
+
+    /** Discards everything held and cancels the work that would produce more. */
+    fun clearTemporaryData()
+
+    /** Discards whatever was obtained under authorization that has since ended. */
+    fun pruneTemporaryData()
+}
+
 /** Reads the operation manager only if it already exists; otherwise nothing has been held. */
 internal class OperationManagerTemporaryData(
     private val manager: () -> OnlineOperationManager? = OnlineOperationManager::peekInstance
