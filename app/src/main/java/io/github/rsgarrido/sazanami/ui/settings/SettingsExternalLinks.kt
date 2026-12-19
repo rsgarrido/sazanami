@@ -11,6 +11,9 @@ internal object SettingsLinks {
     const val REPOSITORY = "https://github.com/rsgarrido/sazanami"
     const val BUG_REPORT = "$REPOSITORY/issues/new?template=bug_report.md"
     const val FEATURE_REQUEST = "$REPOSITORY/issues/new?template=feature_request.md"
+
+    /** LRCLIB's own privacy policy, opened in the user's browser only when they ask for it. */
+    const val LRCLIB_PRIVACY = "https://lrclib.net/privacy"
 }
 
 internal fun openSettingsUrl(context: Context, url: String) {

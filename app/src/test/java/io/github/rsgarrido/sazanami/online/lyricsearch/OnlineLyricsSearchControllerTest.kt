@@ -29,6 +29,8 @@ import io.github.rsgarrido.sazanami.online.OnlineDownloadStaging
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineHttpTransport
 import io.github.rsgarrido.sazanami.online.OnlineJitterSource
+import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost
+import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchVisibility
 import io.github.rsgarrido.sazanami.online.OnlineNetworkConditions
 import io.github.rsgarrido.sazanami.online.OnlineNetworkState
 import io.github.rsgarrido.sazanami.online.OnlineOperationActivity
@@ -64,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -185,6 +188,7 @@ class OnlineLyricsSearchControllerTest {
 
     private fun sessionTest(
         record: OnlineConsentRecord = consented(),
+        source: OnlineLyricsSource = LrclibLyricsSource,
         block: suspend CoroutineScope.(Env) -> Unit
     ) = runBlocking {
         val job = SupervisorJob()
@@ -239,7 +243,8 @@ class OnlineLyricsSearchControllerTest {
                 manager = manager,
                 repository = repository,
                 persistence = storage,
-                scope = CoroutineScope(controllerJob + Dispatchers.Default)
+                scope = CoroutineScope(controllerJob + Dispatchers.Default),
+                source = source
             )
             withTimeout(20_000) {
                 block(Env(policy, manager, connector, clock, network, responses, storage, embedded, repository,
@@ -364,14 +369,66 @@ class OnlineLyricsSearchControllerTest {
         assertTrue(env.connector.requests.isEmpty())
     }
 
-    @Test fun suggestedParametersNeverComeFromFileOrFolderNames() {
-        val untagged = song(title = "01 Tide", artist = "<unknown>", album = "Shoreline", displayName = "01 Tide.flac",
-            relativePath = "Music/Shoreline/", duration = 0L)
+    // --- Suggested parameters ------------------------------------------------------------------
+
+    private fun suggested(
+        title: String,
+        artist: String,
+        album: String,
+        relativePath: String,
+        displayName: String = "01 Track.flac"
+    ) = OnlineLyricsSearchParameters.from(song(title = title, artist = artist, album = album,
+        displayName = displayName, relativePath = relativePath))
+
+    @Test fun tagsMatchingAnArtistAlbumFolderLayoutAreSuggested() {
+        // Music/Artist/Album/Track: the folders are named after the tags they hold.
+        val pantera = suggested("Mouth for War", "Pantera", "Vulgar Display of Power",
+            "Music/Pantera/Vulgar Display of Power/", "01 Mouth for War.flac")
+        assertEquals("Mouth for War", pantera.title)
+        assertEquals("Pantera", pantera.artist)
+        assertEquals("Vulgar Display of Power", pantera.album)
+        // A file kept directly in the artist folder keeps its artist.
+        assertEquals("Pantera", suggested("Walk", "Pantera", "Vulgar Display of Power", "Music/Pantera/").artist)
+        val sum41 = suggested("All Messed Up", "Sum 41", "Does This Look Infected?", "Music/Sum 41/Does This Look Infected/")
+        assertEquals(OnlineLyricsSearchParameters("All Messed Up", "Sum 41", "Does This Look Infected?", 215_000L), sum41)
+    }
+
+    @Test fun selfTitledAlbumsKeepBothArtistAndAlbum() {
+        val seventeen = suggested("17", "Avril Lavigne", "Avril Lavigne", "Music/Avril Lavigne/Avril Lavigne/", "03 17.flac")
+        assertEquals(OnlineLyricsSearchParameters("17", "Avril Lavigne", "Avril Lavigne", 215_000L), seventeen)
+        val fourReal = suggested("4 Real", "Avril Lavigne", "Head Above Water", "Music/Avril Lavigne/Head Above Water/", "07 4 Real.flac")
+        assertEquals("Avril Lavigne", fourReal.artist)
+        assertEquals("Head Above Water", fourReal.album)
+    }
+
+    @Test fun internationalTagsAreSuggestedUnchanged() {
+        val params = suggested("波の音", "サザナミ・テスト", "Ólafur's Shoreline", "Music/サザナミ・テスト/Ólafur's Shoreline/", "01 波の音.flac")
+        assertEquals(OnlineLyricsSearchParameters("波の音", "サザナミ・テスト", "Ólafur's Shoreline", 215_000L), params)
+    }
+
+    @Test fun missingPlaceholderAndFallbackValuesAreNeverSuggested() {
+        // MediaStore's fallbacks for an untagged file kept directly in a storage collection.
+        val untagged = song(title = "01 Tide", artist = "<unknown>", album = "Music", displayName = "01 Tide.flac",
+            relativePath = "Music/", duration = 0L)
         assertEquals(OnlineLyricsSearchParameters(), OnlineLyricsSearchParameters.from(untagged))
+        val downloaded = song(title = "voice_note_0412", artist = "<unknown>", album = "Download",
+            displayName = "voice_note_0412.m4a", relativePath = "")
+            .copy(folderPath = "/storage/emulated/0/Download")
+        assertEquals(OnlineLyricsSearchParameters(durationMillis = 215_000L), OnlineLyricsSearchParameters.from(downloaded))
         val placeholder = song(title = "Unknown Title", artist = "Unknown Artist", album = "Unknown Album")
         assertEquals(OnlineLyricsSearchParameters(durationMillis = 215_000L), OnlineLyricsSearchParameters.from(placeholder))
+        val blank = song(title = " ", artist = "", album = "  ")
+        assertEquals(OnlineLyricsSearchParameters(durationMillis = 215_000L), OnlineLyricsSearchParameters.from(blank))
+        // A title equal to the file name is MediaStore's fallback for a missing title tag.
+        assertNull(suggested("Track", "Pantera", "Album", "Music/Pantera/Album/", "Track.flac").title)
+    }
+
+    @Test fun suggestedParametersNeverCarryPathsOrIdentifiers() {
         val tagged = OnlineLyricsSearchParameters.from(song())
         assertEquals(OnlineLyricsSearchParameters("Tide", "Sazanami Test Ensemble", "Shoreline", 215_000L), tagged)
+        listOfNotNull(tagged.title, tagged.artist, tagged.album).forEach { value ->
+            assertFalse(value, value.contains('/') || value.contains("content://") || value.contains(".flac"))
+        }
         // LRCLIB accepts 1..3600 s; an unusable duration is left out rather than invalidating the lookup.
         assertNull(OnlineLyricsSearchParameters.from(song(duration = 4_000_000L)).durationMillis)
         assertFalse(tagged.toString().contains("Tide"))
@@ -1054,6 +1111,239 @@ class OnlineLyricsSearchControllerTest {
         assertEquals(LyricsSource.LocalOverride(row.id), found.lyrics.source)
         assertEquals(LrclibFixtures.PLAIN, found.lyrics.sourceDocument!!.originalText)
         assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun savedLyricsReportTheirOriginAsTheCurrentLyrics() = sessionTest { env ->
+        env.prepared()
+        env.controller.requestSave().saved()
+        val present = env.awaitState { (it.existing as? OnlineLyricsExistingLyrics.Present)?.isAppManaged == true }
+            .existing as OnlineLyricsExistingLyrics.Present
+        assertEquals(OnlineLyricsSavedOrigin("lrclib", "3141", OnlineLyricsFormat.SYNCED, unchanged = true), present.savedOrigin)
+
+        // Lyrics read from the music file have no saved origin.
+        val other = song(id = 2L, displayName = "02 Other.flac")
+        env.embedded.set(embeddedLyrics(other, "Embedded synthetic line"))
+        val embedded = env.open(other).existing as OnlineLyricsExistingLyrics.Present
+        assertNull(embedded.savedOrigin)
+    }
+
+    // --- Editor handoff ---------------------------------------------------------------------------
+
+    @Test fun theEditorReceivesTheExactSelectedDocumentWithoutSavingIt() = sessionTest { env ->
+        val track = song()
+        val prepared = env.prepared(track, OnlineLyricsFormat.SYNCED)
+        val handoff = env.controller.editorHandoff()
+        assertNotNull(handoff)
+        assertArrayEquals(LrclibFixtures.SYNCED.toByteArray(Charsets.UTF_8), handoff!!.bytes)
+        assertEquals(track.toLyricsIdentity().trackKey, handoff.song.toLyricsIdentity().trackKey)
+        assertEquals(prepared.provenance, handoff.provenance)
+        assertNull("No current lyrics existed", handoff.current)
+        // Handing over writes nothing and sends nothing more.
+        assertEquals(0, env.storage.commits.get())
+        assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun nothingIsHandedOverWithoutAReadySelectionOrAfterRevocation() = sessionTest { env ->
+        assertNull(env.controller.editorHandoff())
+        env.open(song())
+        assertNull(env.controller.editorHandoff())
+
+        // An instrumental record has nothing to hand over.
+        env.respond(json(record(instrumental = true, plainLyrics = null, syncedLyrics = null).toString()))
+        env.search(env.state.target!!.suggestedParameters.lookup())
+        val instrumental = env.select(env.results().results.single().ref, OnlineLyricsFormat.PLAIN)
+        assertFalse(instrumental is OnlineLyricsPreparation.Ready)
+        assertNull(env.controller.editorHandoff())
+
+        env.respond(json(record().toString()))
+        env.search(env.state.target!!.suggestedParameters.lookup())
+        env.selectReady(env.results().results.single().ref, OnlineLyricsFormat.SYNCED)
+        assertNotNull(env.controller.editorHandoff())
+        env.policy.setFeatureEnabled(OnlineFeature.LYRICS, false)
+        assertNull(env.controller.editorHandoff())
+        env.policy.setFeatureEnabled(OnlineFeature.LYRICS, true)
+        assertNull("Reauthorization never revives a discarded selection", env.controller.editorHandoff())
+    }
+
+    @Test fun closingTheSessionLeavesNothingToHandOver() = sessionTest { env ->
+        env.prepared()
+        env.controller.close()
+        assertNull(env.controller.editorHandoff())
+    }
+
+    // --- Sources ----------------------------------------------------------------------------------
+
+    @Test fun aSessionAsksOnlyItsOwnSourceInsideAnAuthorizedOperation() {
+        val fake = FakeOnlineLyricsSource()
+        sessionTest(source = fake) { env ->
+            env.open(song())
+            assertEquals("Opening asks nothing", 0, fake.calls.get())
+            env.search(env.state.target!!.suggestedParameters.lookup())
+            assertTrue(env.finishedSearch() is OnlineLyricsSearchStatus.NoResults)
+            env.search(OnlineLyricsQuery.keywords("Tide"))
+            env.finishedSearch()
+            assertEquals(2, fake.calls.get())
+            assertTrue("Nothing reached the network", env.connector.requests.isEmpty())
+
+            // NoResults holds no provider data, so revocation has nothing to discard and the
+            // status stays as it is; the next search is the one refused.
+            env.policy.setFeatureEnabled(OnlineFeature.LYRICS, false)
+            env.search(OnlineLyricsQuery.keywords("Tide"))
+            assertTrue(env.finishedSearch() is OnlineLyricsSearchStatus.NotAuthorized)
+            env.joinControllerWork()
+            assertEquals("An unauthorized search asks nothing", 2, fake.calls.get())
+        }
+    }
+
+    // --- Search interface host ----------------------------------------------------------------------
+
+    private class HostEnv(val host: OnlineLyricsSearchHost, val playing: MutableStateFlow<String?>, var created: Int)
+
+    private suspend fun Env.withHost(
+        availability: OnlineLyricsFeatureAvailability = OnlineLyricsFeatureAvailability.Available(LrclibLyricsSource),
+        block: suspend (HostEnv) -> Unit
+    ) {
+        val hostJob = SupervisorJob()
+        try {
+            val playing = MutableStateFlow<String?>(null)
+            lateinit var hostEnv: HostEnv
+            val host = OnlineLyricsSearchHost(
+                availability = availability,
+                policy = { policy },
+                createController = { hostEnv.created++; controller },
+                currentTrackKey = playing,
+                scope = CoroutineScope(hostJob + Dispatchers.Default)
+            )
+            hostEnv = HostEnv(host, playing, created = 0)
+            block(hostEnv)
+        } finally {
+            hostJob.cancelAndJoin()
+        }
+    }
+
+    private suspend fun OnlineLyricsSearchHost.awaitVisibility(expected: OnlineLyricsSearchVisibility) {
+        withTimeout(5_000) { visibility.first { it == expected } }
+    }
+
+    @Test fun withoutAvailabilityTheHostCreatesAndOffersNothing() = runBlocking {
+        val job = SupervisorJob()
+        try {
+            var policies = 0
+            var controllers = 0
+            val host = OnlineLyricsSearchHost(
+                availability = OnlineLyricsFeatureAvailability.Unavailable,
+                policy = { policies++; error("The policy is never needed") },
+                createController = { controllers++; error("No controller is ever created") },
+                currentTrackKey = MutableStateFlow("track"),
+                scope = CoroutineScope(job + Dispatchers.Default)
+            )
+            assertNull(host.source)
+            assertFalse(host.entryAvailable.value)
+            assertFalse(host.open(song()))
+            host.search(OnlineLyricsSearchParameters.from(song()).lookup())
+            assertNull(host.takeEditorHandoff())
+            assertEquals(OnlineLyricsSearchVisibility.HIDDEN, host.visibility.value)
+            assertEquals(0, policies)
+            assertEquals(0, controllers)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test fun openingTheInterfaceStartsANewSessionAndSendsNothing() = sessionTest { env ->
+        env.withHost { h ->
+            assertTrue(h.host.open(song()))
+            assertEquals(OnlineLyricsSearchVisibility.OPEN, h.host.visibility.value)
+            val first = env.awaitState { it.target != null }.target!!
+            h.host.close()
+            assertEquals(OnlineLyricsSearchVisibility.HIDDEN, h.host.visibility.value)
+            assertNull(env.state.target)
+            assertTrue(h.host.open(song()))
+            val second = env.awaitState { it.target != null }.target!!
+            assertNotEquals("Reopening never shows an earlier session", first.sessionId, second.sessionId)
+            assertEquals("One controller for the ViewModel's lifetime", 1, h.created)
+            env.joinControllerWork()
+            assertTrue(env.connector.requests.isEmpty())
+        }
+    }
+
+    @Test fun theInterfaceOpensOnlyWhileLyricsAreAuthorized() = sessionTest(consented(features = emptySet())) { env ->
+        env.withHost { h ->
+            assertFalse(h.host.open(song()))
+            assertEquals(0, h.created)
+            assertEquals(OnlineLyricsSearchVisibility.HIDDEN, h.host.visibility.value)
+        }
+    }
+
+    @Test fun closingTheInterfaceCancelsItsSearch() = sessionTest { env ->
+        env.withHost { h ->
+            val track = song()
+            h.playing.value = track.toLyricsIdentity().trackKey
+            h.host.open(track)
+            env.awaitState { it.existing !is OnlineLyricsExistingLyrics.Loading }
+            val gate = CountDownLatch(1)
+            val (stream, exchange) = gated(record().toString(), gate)
+            env.respond(exchange)
+            env.clock.advance(120_000L)
+            h.host.search(env.state.target!!.suggestedParameters.lookup())
+            stream.reading.awaitOnIo()
+            h.host.close()
+            gate.countDown()
+            env.awaitIdleOperations()
+            env.joinControllerWork()
+            assertEquals(OnlineLyricsSessionState(), env.state)
+            assertFalse(env.manager.hasTemporaryData)
+        }
+    }
+
+    @Test fun aSongChangeEndsTheOpenSession() = sessionTest { env ->
+        env.withHost { h ->
+            val track = song()
+            h.playing.value = track.toLyricsIdentity().trackKey
+            h.host.open(track)
+            env.awaitState { it.existing !is OnlineLyricsExistingLyrics.Loading }
+            env.respond(json(record().toString()))
+            env.clock.advance(120_000L)
+            h.host.search(env.state.target!!.suggestedParameters.lookup())
+            env.results()
+
+            h.playing.value = song(id = 2L, displayName = "02 Other.flac").toLyricsIdentity().trackKey
+            h.host.awaitVisibility(OnlineLyricsSearchVisibility.SONG_CHANGED)
+            assertEquals(OnlineLyricsSessionState(), env.state)
+            assertFalse(env.manager.hasTemporaryData)
+            // Searches are refused until the user opens a new session.
+            h.host.search(OnlineLyricsSearchParameters.from(track).lookup())
+            env.joinControllerWork()
+            assertEquals(1, env.connector.requests.size)
+        }
+    }
+
+    @Test fun revokingLyricsClosesTheInterface() = sessionTest { env ->
+        env.withHost { h ->
+            h.host.open(song())
+            env.awaitState { it.target != null }
+            env.policy.setFeatureEnabled(OnlineFeature.LYRICS, false)
+            h.host.awaitVisibility(OnlineLyricsSearchVisibility.HIDDEN)
+            assertNull(env.state.target)
+        }
+    }
+
+    @Test fun handingOverToTheEditorClosesTheInterface() = sessionTest { env ->
+        env.withHost { h ->
+            val track = song()
+            h.host.open(track)
+            env.awaitState { it.existing !is OnlineLyricsExistingLyrics.Loading }
+            assertNull("Nothing selected: the interface stays open", h.host.takeEditorHandoff())
+            assertEquals(OnlineLyricsSearchVisibility.OPEN, h.host.visibility.value)
+            env.respond(json(record().toString()))
+            env.search(env.state.target!!.suggestedParameters.lookup())
+            env.selectReady(env.results().results.single().ref, OnlineLyricsFormat.SYNCED)
+            val handoff = h.host.takeEditorHandoff()
+            assertNotNull(handoff)
+            assertEquals(OnlineLyricsSearchVisibility.HIDDEN, h.host.visibility.value)
+            assertEquals(OnlineLyricsSessionState(), env.state)
+            assertEquals(0, env.storage.commits.get())
+        }
     }
 
     @Test fun aSessionCannotSaveWithoutASelectionOrSession() = sessionTest { env ->

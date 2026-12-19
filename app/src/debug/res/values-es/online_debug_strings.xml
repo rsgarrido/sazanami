@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: identifies the synthetic online lyrics source. -->
+<resources>
+    <string name="online_lyrics_synthetic_notice">Compilación de depuración: estos son resultados de prueba sintéticos. No se envía nada a LRCLIB y ninguna de estas letras es real.</string>
+</resources>

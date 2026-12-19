@@ -67,27 +67,59 @@ data class OnlineLyricsSearchParameters(
     companion object {
         private val unknownTitles = setOf("unknown title", "unknown")
 
+        /**
+         * Shared storage collections MediaStore names an untagged file's album after when the file
+         * sits directly inside one; never an album folder of a library organized by the user.
+         */
+        private val collectionFolders = setOf(
+            "music", "download", "downloads", "podcasts", "ringtones", "alarms", "notifications",
+            "audiobooks", "recordings", "documents", "dcim", "movies", "sdcard", "0"
+        )
+
+        /**
+         * The song's own tags, minus values that are missing, placeholders, or MediaStore's known
+         * fallbacks. [Song] does not record where a value came from, so only those fallbacks are
+         * recognized, and never by mere equality with an arbitrary folder name:
+         *
+         * - Title: MediaStore uses the file name without its extension when the title tag is
+         *   missing, so a title equal to the file name or its stem is treated as that fallback.
+         * - Artist: MediaStore never derives an artist from a path; only placeholders are removed.
+         * - Album: MediaStore uses the containing folder's name when the album tag is missing. In
+         *   a Music/Artist/Album layout that name is usually the real album (self-titled albums
+         *   included), so it is kept; it is removed only when the containing folder is a top-level
+         *   storage collection such as Music/ or Download/.
+         *
+         * Only individual values are suggested, never a path, file name or URI, and the user
+         * reviews and submits every search explicitly.
+         */
         fun from(song: Song): OnlineLyricsSearchParameters {
             val fileName = song.displayName.ifBlank { song.filePath.substringAfterLast('/').substringAfterLast('\\') }.trim()
             val fileStem = fileName.substringBeforeLast('.', fileName).trim()
-            val folder = (song.relativePath.ifBlank { song.folderPath })
-                .trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').trim()
-            fun local(value: String) = value.isNotEmpty() &&
-                (value.equals(fileName, ignoreCase = true) || value.equals(fileStem, ignoreCase = true) ||
-                    value.equals(folder, ignoreCase = true))
+            fun fileNameFallback(value: String) = value.isNotEmpty() &&
+                (value.equals(fileName, ignoreCase = true) || value.equals(fileStem, ignoreCase = true))
 
             val title = OnlineLyricsText.meaningfulTitle(song.title)?.trim()
-                ?.takeUnless { it.isEmpty() || it.lowercase(Locale.ROOT) in unknownTitles || local(it) }
+                ?.takeUnless { it.isEmpty() || it.lowercase(Locale.ROOT) in unknownTitles || fileNameFallback(it) }
             val artist = OnlineLyricsText.meaningfulArtist(song.artist)?.trim()
-                ?.takeUnless { it.isEmpty() || local(it) }
-            // MediaStore names an untagged album after its folder.
+                ?.takeUnless { it.isEmpty() }
+            val collection = collectionFolderName(song)
             val album = OnlineLyricsText.meaningfulAlbum(song.album)?.trim()
-                ?.takeUnless { it.isEmpty() || local(it) }
+                ?.takeUnless { it.isEmpty() || (collection != null && it.equals(collection, ignoreCase = true)) }
             val seconds = (song.duration + 500L) / 1000L
             val duration = song.duration.takeIf {
                 it > 0L && seconds in LrclibRequests.MIN_DURATION_SECONDS..LrclibRequests.MAX_DURATION_SECONDS
             }
             return OnlineLyricsSearchParameters(title, artist, album, duration)
+        }
+
+        /** The containing folder's name when it is a top-level storage collection; null otherwise. */
+        internal fun collectionFolderName(song: Song): String? {
+            val relative = song.relativePath.split('/', '\\').filter(String::isNotBlank)
+            val folder = relative.lastOrNull()
+                ?: song.folderPath.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').trim().takeIf(String::isNotEmpty)
+                ?: return null
+            val topLevel = relative.size == 1
+            return folder.takeIf { topLevel || it.lowercase(Locale.ROOT) in collectionFolders }
         }
     }
 }
@@ -274,7 +306,12 @@ sealed class OnlineLyricsExistingLyrics {
     class Present internal constructor(
         /** With its source identity and revision as the repository reported them. */
         val lyrics: SourcedLyrics,
-        internal val baseline: OnlineLyricsLocalBaseline
+        internal val baseline: OnlineLyricsLocalBaseline,
+        /**
+         * The provider an app-managed override was saved from, from its stored provenance; null
+         * for any other source, and once the override was edited in the lyrics editor.
+         */
+        val savedOrigin: OnlineLyricsSavedOrigin? = null
     ) : OnlineLyricsExistingLyrics() {
         /** An app-managed override, which a save replaces in place. */
         val isAppManaged: Boolean get() = lyrics.source is LyricsSource.LocalOverride
@@ -400,7 +437,24 @@ sealed class OnlineLyricsSaveOutcome : OnlineLyricsSaveStatus() {
     }
 }
 
-/** Everything a future search interface needs; holds no localized text. */
+/**
+ * A selected, validated online document handed to the existing lyrics editor, which then owns it:
+ * importing it there creates the editor's ordinary recoverable draft, and only the editor's own
+ * Save writes lyrics. Issued only for the current selection of an authorized, current session.
+ */
+class OnlineLyricsEditorHandoff internal constructor(
+    /** The session's fixed target, never the song playing when the editor opens. */
+    val song: Song,
+    /** What the app currently shows for [song], if it was read; the editor rereads it anyway. */
+    val current: SourcedLyrics?,
+    val provenance: OnlineLyricsProvenance,
+    /** The provider's text exactly as validated, encoded as the preview's document. */
+    val bytes: ByteArray
+) {
+    override fun toString(): String = "OnlineLyricsEditorHandoff($provenance)"
+}
+
+/** Everything the search interface needs; holds no localized text. */
 data class OnlineLyricsSessionState(
     val target: OnlineLyricsSessionTarget? = null,
     val search: OnlineLyricsSearchStatus = OnlineLyricsSearchStatus.Idle,

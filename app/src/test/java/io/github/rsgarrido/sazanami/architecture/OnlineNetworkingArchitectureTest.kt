@@ -88,9 +88,10 @@ class OnlineNetworkingArchitectureTest {
             onlinePackage
         ),
         Rule(
-            "No feature obtains the operation manager yet: no online entry point exists",
+            // The one user-initiated entry point: created when the user opens a lyrics search.
+            "Only the lyrics search composition point obtains the operation manager",
             Regex("""\bOnlineOperationManager\s*\.\s*getInstance\b"""),
-            nowhere
+            only(LYRICS_SEARCH_HOST)
         ),
         Rule(
             // Each provider is described once, in a file reviewed against its published terms.
@@ -110,7 +111,10 @@ class OnlineNetworkingArchitectureTest {
         "ui/settings/OnlineSettingsController.kt",
         "ui/settings/OnlineFeaturesSettingsScreen.kt",
         "ui/settings/OnlineDiagnostics.kt",
-        "viewmodel/MusicViewModel.kt"
+        "viewmodel/MusicViewModel.kt",
+        // The explicitly opened lyrics search interface and its pure presentation rules.
+        "ui/lyrics/OnlineLyricsSearchScreen.kt",
+        "ui/lyrics/OnlineLyricsSearchPresentation.kt"
     )
 
     @Test
@@ -169,9 +173,51 @@ class OnlineNetworkingArchitectureTest {
         val controller = source(LYRICS_SEARCH_CONTROLLER).code
         // Every provider call runs inside an operation the manager started for the lyrics feature.
         assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*LYRICS\b""").findAll(controller).count())
-        assertEquals(2, Regex("""\bLrclibClient\s*\.\s*(lookup|search)\s*\(\s*operation\b""").findAll(controller).count())
+        assertEquals(2, Regex("""\bsource\s*\.\s*(lookup|search)\s*\(\s*operation\b""").findAll(controller).count())
+        // The only real provider source forwards its operation scope to the LRCLIB client.
+        val lrclibSource = source(LYRICS_SOURCE).code
+        assertEquals(2, Regex("""\bLrclibClient\s*\.\s*(lookup|search)\s*\(\s*operation\b""").findAll(lrclibSource).count())
         val providerCalls = sessionSources.values.sumOf { Regex("""\bLrclibClient\s*\.""").findAll(it.code).count() }
-        assertEquals("Provider calls belong to the controller's operation block only", 2, providerCalls)
+        assertEquals("Provider calls belong to the LRCLIB source only", 2, providerCalls)
+    }
+
+    @Test
+    fun onlineLyricsStayReleaseBlockedAndSyntheticResultsStayInDebugBuilds() {
+        // The real provider is not offered in any build until its public-release checkpoint is resolved.
+        assertTrue(Regex("""\bPROVIDER_APPROVED_FOR_RELEASE\s*=\s*false\b""").containsMatchIn(source(LYRICS_SOURCE).code))
+        // Non-debug build types declare no development source; only the debug one is synthetic.
+        listOf("release", "benchmark").forEach { buildType ->
+            val hook = buildTypeSource(buildType, DEVELOPMENT_HOOK)
+            assertTrue("$buildType must declare no development source",
+                Regex("""\bval\s+source\s*:\s*OnlineLyricsSource\?\s*=\s*null\b""").containsMatchIn(hook.code))
+            assertFalse("$buildType must not contain synthetic results", Regex("""\bSynthetic\w*""").containsMatchIn(hook.code))
+        }
+        val debug = buildTypeSource("debug", DEVELOPMENT_HOOK)
+        assertTrue(Regex("""\bval\s+source\s*:\s*OnlineLyricsSource\?\s*=\s*SyntheticOnlineLyricsSource\b""").containsMatchIn(debug.code))
+        // Synthetic results are made up locally: no request, transport or client of any kind.
+        val networking = Regex(
+            """\b(LrclibClient|OnlineHttpTransport|OnlineHttpConnector|OnlineOperationManager|OnlineAccessPolicy|""" +
+                """HttpsURLConnection|HttpURLConnection|URLConnection|Socket|okhttp3|OkHttp\w*|GlobalScope)\b|\bscope\s*\.\s*request\b"""
+        )
+        assertFalse(networking.containsMatchIn(debug.code))
+        assertTrue(debug.strings.none { Regex("""(?i)\b(https?|wss?|ftp)://""").containsMatchIn(it) })
+        // Main code never names the synthetic source: it is reached only through the build-type hook.
+        assertEquals(emptySet<String>(), sources.filter { (_, s) -> Regex("""\bSyntheticOnlineLyricsSource\b""").containsMatchIn(s.code) }.keys)
+    }
+
+    @Test
+    fun theLyricsSearchCompositionPointCreatesOnlineInfrastructureOnlyOnExplicitOpen() {
+        val host = source(LYRICS_SEARCH_HOST).code
+        // The manager is obtained only inside the controller factory, which runs when a search is opened.
+        val factory = Regex("""createController\s*=\s*\{[^}]*OnlineOperationManager\s*\.\s*getInstance""")
+        assertTrue(factory.containsMatchIn(host))
+        assertEquals(1, Regex("""\bOnlineOperationManager\s*\.\s*getInstance\b""").findAll(host).count())
+        // The consent policy is read lazily, never at construction.
+        assertTrue(Regex("""policy\s*=\s*\{\s*OnlineAccessPolicy\s*\.\s*getInstance""").containsMatchIn(host))
+        // The ViewModel composes the host; startup and playback code do not.
+        assertTrue(Regex("""\bOnlineLyricsSearchHost\s*\.\s*forApplication\s*\(""").containsMatchIn(source("viewmodel/MusicViewModel.kt").code))
+        val composers = sources.filter { (_, s) -> Regex("""\bOnlineLyricsSearchHost\s*\.\s*forApplication\b""").containsMatchIn(s.code) }.keys
+        assertEquals(setOf("viewmodel/MusicViewModel.kt"), composers)
     }
 
     @Test
@@ -192,7 +238,11 @@ class OnlineNetworkingArchitectureTest {
             "MainActivity.kt",
             "player/PlaybackService.kt",
             "lyrics/LyricsPlaybackController.kt",
-            "lyrics/DefaultLocalLyricsRepository.kt"
+            "lyrics/DefaultLocalLyricsRepository.kt",
+            // Lyrics display and editing reach online search only through the dedicated UI file.
+            "ui/lyrics/LyricsScreen.kt",
+            "lyrics/LyricsEditorController.kt",
+            "ui/MusicRoute.kt"
         ).forEach { path ->
             assertTrue("Expected $path to exist", path in sources)
             assertFalse("$path must not depend on online code", path in dependents)
@@ -270,10 +320,20 @@ class OnlineNetworkingArchitectureTest {
 
     private fun source(path: String): KotlinSource = sources[path] ?: error("Missing source $path")
 
+    /** A source of another build type's source set, e.g. src/debug/java/... */
+    private fun buildTypeSource(buildType: String, path: String): KotlinSource {
+        val file = File(root.path.replace("src/main/java", "src/$buildType/java").replace("src\\main\\java", "src\\$buildType\\java"), path)
+        check(file.isFile) { "Missing $buildType source $path" }
+        return KotlinSource.parse(file.readText())
+    }
+
     private companion object {
         const val LRCLIB_PROVIDER = "online/lyrics/LrclibProvider.kt"
         const val LYRICS_SEARCH_PACKAGE = "online/lyricsearch/"
         const val LYRICS_SEARCH_CONTROLLER = "online/lyricsearch/OnlineLyricsSearchController.kt"
+        const val LYRICS_SOURCE = "online/lyricsearch/OnlineLyricsSource.kt"
+        const val LYRICS_SEARCH_HOST = "online/OnlineLyricsSearchHost.kt"
+        const val DEVELOPMENT_HOOK = "online/lyricsearch/OnlineLyricsDevelopment.kt"
     }
 
     /** Kotlin source split into code (comments and literals removed) and string literal contents. */

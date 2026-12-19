@@ -9,14 +9,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -123,6 +126,25 @@ internal fun OnlineFeaturesSettingsContent(
 ) {
     BackHandler(onBack = onBack)
     var requestedDisclosure by rememberSaveable { mutableStateOf<Int?>(null) }
+    // A category's own disclosure: to accept before turning it on, or to read again once it is on.
+    var requestedFeatureDisclosure by rememberSaveable { mutableStateOf<String?>(null) }
+    val featureDisclosure = state.features.firstOrNull { it.setting.feature.storageId == requestedFeatureDisclosure }
+        ?.takeIf { state.onlineEnabled && it.setting.disclosure != null }
+    if (featureDisclosure != null) {
+        val disclosure = checkNotNull(featureDisclosure.setting.disclosure)
+        OnlineFeatureDisclosureDialog(
+            disclosure = disclosure,
+            developmentNoticeRes = featureDisclosure.setting.developmentNoticeRes,
+            // Accepting is offered only while the category is off and can be turned on.
+            onAccept = if (!featureDisclosure.enabled && !featureDisclosure.saving) {
+                {
+                    requestedFeatureDisclosure = null
+                    onFeatureChanged(featureDisclosure.setting.feature, true)
+                }
+            } else null,
+            onDismiss = { requestedFeatureDisclosure = null }
+        )
+    }
     // A disclosure that is no longer current, or no longer needed, is never accepted.
     val disclosure = requestedDisclosure?.takeIf {
         it == state.disclosureVersion && !state.onlineEnabled && OnlineDisclosureContent.pointsFor(it) != null
@@ -213,11 +235,27 @@ internal fun OnlineFeaturesSettingsContent(
                             Switch(
                                 checked = item.enabled,
                                 enabled = !item.saving || item.enabled,
-                                onCheckedChange = { onFeatureChanged(item.setting.feature, it) },
+                                onCheckedChange = { requested ->
+                                    // Turning on needs the category's disclosure first; turning off never waits.
+                                    if (requested && item.setting.disclosure != null) {
+                                        requestedFeatureDisclosure = item.setting.feature.storageId
+                                    } else {
+                                        onFeatureChanged(item.setting.feature, requested)
+                                    }
+                                },
                                 modifier = Modifier.semantics { contentDescription = label }
                             )
                         }
                     )
+                    item.setting.developmentNoticeRes?.let { notice -> OnlineStatusText(notice) }
+                    if (item.setting.disclosure != null) {
+                        TextButton(
+                            onClick = { requestedFeatureDisclosure = item.setting.feature.storageId },
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        ) {
+                            Text(stringResource(R.string.online_settings_feature_privacy, label))
+                        }
+                    }
                 }
                 if (state.failure == OnlineSettingsFailure.FEATURE_NOT_SAVED) {
                     OnlineStatusText(R.string.online_settings_save_failed, error = true)
@@ -345,6 +383,65 @@ private fun OnlineDisclosureDialog(
                 Text(stringResource(R.string.online_disclosure_decline))
             }
         }
+    )
+}
+
+/** A category's provider disclosure. Without [onAccept] it is shown for reading only. */
+@Composable
+private fun OnlineFeatureDisclosureDialog(
+    disclosure: OnlineFeatureDisclosure,
+    developmentNoticeRes: Int?,
+    onAccept: (() -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(disclosure.titleRes)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                developmentNoticeRes?.let { notice ->
+                    Text(
+                        text = stringResource(notice),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                }
+                disclosure.points.forEachIndexed { index, point ->
+                    Row(Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 10.dp)) {
+                        Text(
+                            text = "\u2022",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.clearAndSetSemantics {}
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(text = stringResource(point), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                disclosure.privacyPolicy?.let { policy ->
+                    val context = LocalContext.current
+                    // Opened in the user's browser only on request; nothing is fetched by the app.
+                    TextButton(
+                        onClick = { openSettingsUrl(context, policy.url) },
+                        modifier = Modifier.padding(top = 6.dp)
+                    ) {
+                        Text(stringResource(policy.labelRes))
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (onAccept != null) {
+                TextButton(onClick = onAccept) { Text(stringResource(R.string.online_disclosure_accept)) }
+            } else {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+            }
+        },
+        dismissButton = if (onAccept != null) {
+            { TextButton(onClick = onDismiss) { Text(stringResource(R.string.online_disclosure_decline)) } }
+        } else null
     )
 }
 

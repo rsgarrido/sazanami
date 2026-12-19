@@ -72,9 +72,14 @@ data class OnlineLyricsSavedOrigin(
  *
  * Recording a provider asserts nothing about the content's license. Editing the override in the
  * lyrics editor replaces its origin with the editor's, as for any other origin.
+ *
+ * [SYNTHETIC_PROVIDER_ID] marks made-up lyrics saved from a debug build's synthetic source, so
+ * they are never attributed to a real provider (also after a backup is restored elsewhere).
  */
 object OnlineLyricsOrigin {
-    private val providers = setOf(LrclibProvider.ID)
+    const val SYNTHETIC_PROVIDER_ID = "synthetic"
+
+    private val providers = setOf(LrclibProvider.ID, SYNTHETIC_PROVIDER_ID)
 
     fun originId(provenance: OnlineLyricsProvenance): String {
         require(provenance.providerId in providers) { "Unknown lyrics provider" }

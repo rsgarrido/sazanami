@@ -31,6 +31,7 @@ import androidx.test.espresso.Espresso
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.online.OnlineConsentLoadStatus
 import io.github.rsgarrido.sazanami.online.OnlineDisclosure
+import io.github.rsgarrido.sazanami.online.OnlineFeature
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -62,6 +63,7 @@ class OnlineFeaturesSettingsTest {
                         onEnable = { enables += it },
                         onDisable = { actions += "disable" },
                         onUnmeteredOnlyChanged = { actions += "unmetered:$it" },
+                        onFeatureChanged = { feature, on -> actions += "feature:${feature.storageId}:$on" },
                         onClearTemporaryData = { actions += "clear" }
                     )
                 }
@@ -231,6 +233,69 @@ class OnlineFeaturesSettingsTest {
         compose.runOnIdle { state.value = state.value.copy(temporaryDataResult = OnlineTemporaryDataResult.FAILED) }
         compose.onNodeWithText(text(R.string.online_settings_temporary_failed)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(text(R.string.online_settings_temporary_clear)).assertIsEnabled()
+    }
+
+    // --- Lyrics category ------------------------------------------------------------------------
+
+    private val lyricsSetting = OnlineFeatureSetting(
+        feature = OnlineFeature.LYRICS,
+        titleRes = R.string.online_settings_lyrics,
+        summaryRes = R.string.online_settings_lyrics_summary,
+        disclosure = OnlineLyricsDisclosure.content,
+        // Any fixed main string stands in for the debug build's synthetic-results notice.
+        developmentNoticeRes = R.string.online_lyrics_search_title
+    )
+
+    private fun lyricsSwitch() = compose.onNodeWithContentDescription(text(R.string.online_settings_lyrics))
+
+    private fun lyricsDisclosureTitle() =
+        compose.onNode(hasText(text(R.string.online_lyrics_disclosure_title)) and hasAnyAncestor(isDialog()))
+
+    @Test fun turningLyricsOnRequiresAcceptingTheProviderDisclosure() {
+        state.value = loadedOff.copy(onlineEnabled = true, features = listOf(OnlineFeatureSettingState(lyricsSetting, enabled = false, saving = false)))
+        show()
+        lyricsSwitch().performScrollTo().assertIsOff().performClick()
+        lyricsDisclosureTitle().assertIsDisplayed()
+        OnlineLyricsDisclosure.content.points.forEach {
+            compose.onNode(hasText(text(it)) and hasAnyAncestor(isDialog())).assertExists()
+        }
+        compose.onNode(hasText(text(R.string.online_lyrics_search_title)) and hasAnyAncestor(isDialog())).assertExists()
+
+        compose.onNodeWithText(text(R.string.online_disclosure_decline)).performClick()
+        lyricsDisclosureTitle().assertDoesNotExist()
+        lyricsSwitch().assertIsOff()
+        compose.runOnIdle { assertTrue("Declining never enables the category", actions.isEmpty()) }
+
+        lyricsSwitch().performClick()
+        Espresso.pressBack()
+        lyricsDisclosureTitle().assertDoesNotExist()
+        compose.runOnIdle { assertTrue("Closing never enables the category", actions.isEmpty()) }
+
+        lyricsSwitch().performClick()
+        compose.onNodeWithText(text(R.string.online_disclosure_accept)).performClick()
+        lyricsDisclosureTitle().assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf("feature:${OnlineFeature.LYRICS.storageId}:true"), actions) }
+    }
+
+    @Test fun lyricsTurnOffImmediatelyAndTheirDisclosureCanBeReread() {
+        state.value = loadedOff.copy(onlineEnabled = true, features = listOf(OnlineFeatureSettingState(lyricsSetting, enabled = true, saving = false)))
+        show()
+        compose.onNodeWithText(text(R.string.online_lyrics_search_title)).performScrollTo().assertIsDisplayed()
+        val privacy = text(R.string.online_settings_feature_privacy).format(text(R.string.online_settings_lyrics))
+        compose.onNodeWithText(privacy).performScrollTo().assertHasClickAction().performClick()
+        lyricsDisclosureTitle().assertIsDisplayed()
+        // The provider's own policy is an explicit browser link; it is never opened or fetched here.
+        compose.onNode(hasText(text(R.string.online_lyrics_privacy_policy_link)) and hasAnyAncestor(isDialog()))
+            .assertHasClickAction()
+        assertEquals("https://lrclib.net/privacy", OnlineLyricsDisclosure.content.privacyPolicy?.url)
+        // Read-only once on: nothing to accept.
+        compose.onNodeWithText(text(R.string.online_disclosure_accept)).assertDoesNotExist()
+        compose.onNode(hasText(text(R.string.common_close)) and hasAnyAncestor(isDialog())).performClick()
+        lyricsDisclosureTitle().assertDoesNotExist()
+
+        lyricsSwitch().performScrollTo().assertIsOn().performClick()
+        lyricsDisclosureTitle().assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf("feature:${OnlineFeature.LYRICS.storageId}:false"), actions) }
     }
 
     @Test fun wideLayoutsStayReadableAndKeepTheDisclosureOnResize() {

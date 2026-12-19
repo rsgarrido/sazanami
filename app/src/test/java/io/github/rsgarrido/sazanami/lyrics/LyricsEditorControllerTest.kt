@@ -194,6 +194,76 @@ class LyricsEditorControllerTest {
         assertEquals(LyricsEditError.ENCODING, f.controller.state.value.error)
     }
 
+    @Test fun handedOverLyricsAreImportedAsAnUnsavedRecoverableDraft() = runBlocking {
+        val f = Fixture("Current synthetic lyrics")
+        val handed = "[00:01.00]Handed over\n[00:02.00]Second line"
+        assertTrue(f.controller.openWithImport(f.song, null, handed.toByteArray()))
+        val state = f.controller.state.value
+        assertTrue(state.visible)
+        assertEquals(handed, state.text)
+        assertTrue("Importing is an unsaved edit", state.dirty)
+        assertNull(state.confirmation)
+        // Nothing is saved until the editor's own Save; the draft is the editor's ordinary one.
+        assertEquals("Current synthetic lyrics", f.storage.row?.sourceBytes?.toString(Charsets.UTF_8))
+        assertEquals(0, f.storage.commits)
+        assertArrayEquals(handed.toByteArray(), f.storage.draft?.sourceBytes)
+        // Undo returns to the lyrics that were shown before the handoff.
+        f.controller.undo()
+        assertEquals("Current synthetic lyrics", f.controller.state.value.text)
+    }
+
+    @Test fun handedOverLyricsWaitForTheRecoveryChoiceAndThenNeedTheImportConfirmation() = runBlocking {
+        val f = Fixture()
+        f.controller.open(f.song)
+        f.controller.setText("Unfinished work")
+        f.controller.flushDraft()
+        val handed = "Handed over plain lyrics"
+        val reopened = f.newController()
+        assertTrue(reopened.openWithImport(f.song, null, handed.toByteArray()))
+        // The unresolved draft is offered first and is never replaced silently.
+        assertNotNull(reopened.state.value.recovery)
+        assertEquals("Unfinished work", f.storage.draft?.sourceBytes?.toString(Charsets.UTF_8))
+        reopened.recoverDraft()
+        assertEquals("Unfinished work", reopened.state.value.text)
+        assertEquals(LyricsEditorConfirmation.IMPORT, reopened.state.value.confirmation)
+        reopened.dismissConfirmation()
+        assertEquals("Unfinished work", reopened.state.value.text)
+
+        // Discarding the recovered draft instead imports the handed-over lyrics without asking.
+        assertNotNull(f.storage.draft)
+        val again = f.newController()
+        assertTrue(again.openWithImport(f.song, null, handed.toByteArray()))
+        assertNotNull(again.state.value.recovery)
+        again.discardRecovery()
+        assertEquals(handed, again.state.value.text)
+        assertNull(again.state.value.confirmation)
+    }
+
+    @Test fun aHandoffNeverReplacesAnOpenEditorOrImportsTwice() = runBlocking {
+        val f = Fixture()
+        f.controller.open(f.song)
+        f.controller.setText("Editing in progress")
+        assertFalse(f.controller.openWithImport(f.song, null, "Other".toByteArray()))
+        assertEquals("Editing in progress", f.controller.state.value.text)
+        assertNull(f.controller.state.value.confirmation)
+
+        val clean = Fixture().controller
+        assertTrue(clean.openWithImport(f.song, null, "Handed over once".toByteArray()))
+        assertEquals("Handed over once", clean.state.value.text)
+        clean.setText("Changed after the handoff")
+        clean.discardRecovery()
+        assertEquals("Changed after the handoff", clean.state.value.text)
+        assertNull(clean.state.value.confirmation)
+    }
+
+    @Test fun invalidHandedOverBytesLeaveTheEditorOnTheCurrentLyrics() = runBlocking {
+        val f = Fixture("Current synthetic lyrics")
+        assertTrue(f.controller.openWithImport(f.song, null, byteArrayOf(0xff.toByte())))
+        assertEquals("Current synthetic lyrics", f.controller.state.value.text)
+        assertEquals(LyricsEditError.ENCODING, f.controller.state.value.error)
+        assertFalse(f.controller.state.value.dirty)
+    }
+
     @Test fun restoreEpochAndSourceChangesPreventStaleCommitWithoutDestroyingDraft() = runBlocking {
         val f = Fixture()
         f.controller.open(f.song)

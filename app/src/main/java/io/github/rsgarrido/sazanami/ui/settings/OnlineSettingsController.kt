@@ -10,6 +10,8 @@ import io.github.rsgarrido.sazanami.online.OnlineConsentUpdateResult
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineTemporaryData
 import io.github.rsgarrido.sazanami.online.OperationManagerTemporaryData
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFeatureAvailability
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -29,15 +31,63 @@ import kotlinx.coroutines.launch
 internal data class OnlineFeatureSetting(
     val feature: OnlineFeature,
     @StringRes val titleRes: Int,
-    @StringRes val summaryRes: Int
+    @StringRes val summaryRes: Int,
+    /** Shown, and accepted, before the category can be turned on; null if none is needed. */
+    val disclosure: OnlineFeatureDisclosure? = null,
+    /** Identifies a debug build's synthetic provider; null otherwise. */
+    @StringRes val developmentNoticeRes: Int? = null
 )
+
+/**
+ * What turning on one category means with its provider: what Sazanami sends, and what is the
+ * provider's own business. Shown in addition to the general online disclosure, never instead.
+ */
+internal data class OnlineFeatureDisclosure(
+    @StringRes val titleRes: Int,
+    val points: List<Int>,
+    /** The provider's own privacy policy, offered as an explicit external-browser link. */
+    val privacyPolicy: OnlineProviderPolicyLink? = null
+)
+
+internal data class OnlineProviderPolicyLink(@StringRes val labelRes: Int, val url: String)
 
 internal object OnlineFeatureSettingsCatalog {
     /**
      * Add a category only together with its provider implementation and provider disclosure.
-     * Until then nothing is listed, so settings never offer a switch that does nothing.
+     * Until then nothing is listed, so settings never offer a switch that does nothing. Lyrics
+     * are listed only where [OnlineLyricsFeatureAvailability] makes them exist in this build.
      */
-    val available: List<OnlineFeatureSetting> = emptyList()
+    fun available(lyrics: OnlineLyricsFeatureAvailability = OnlineLyricsFeatureAvailability.current): List<OnlineFeatureSetting> =
+        listOfNotNull(lyrics.sourceOrNull?.let(::lyricsSetting))
+
+    private fun lyricsSetting(source: OnlineLyricsSource) = OnlineFeatureSetting(
+        feature = OnlineFeature.LYRICS,
+        titleRes = R.string.online_settings_lyrics,
+        summaryRes = R.string.online_settings_lyrics_summary,
+        disclosure = OnlineLyricsDisclosure.content,
+        developmentNoticeRes = source.developmentNoticeRes
+    )
+}
+
+/**
+ * The LRCLIB lyrics disclosure. Lyrics consent has never been grantable before this disclosure
+ * existed, so it applies to every grant; the general disclosure version is unaffected because
+ * what it describes has not changed.
+ */
+internal object OnlineLyricsDisclosure {
+    val content = OnlineFeatureDisclosure(
+        titleRes = R.string.online_lyrics_disclosure_title,
+        points = listOf(
+            R.string.online_lyrics_disclosure_provider,
+            R.string.online_lyrics_disclosure_user_initiated,
+            R.string.online_lyrics_disclosure_sent,
+            R.string.online_lyrics_disclosure_connection,
+            R.string.online_lyrics_disclosure_not_uploaded,
+            R.string.online_lyrics_disclosure_provider_policies,
+            R.string.online_lyrics_disclosure_offline
+        ),
+        privacyPolicy = OnlineProviderPolicyLink(R.string.online_lyrics_privacy_policy_link, SettingsLinks.LRCLIB_PRIVACY)
+    )
 }
 
 /** The text of each privacy disclosure version, shown before online features can be enabled. */
@@ -110,7 +160,7 @@ internal data class OnlineSettingsUiState(
 internal class OnlineSettingsController(
     private val policy: OnlineAccessPolicy,
     private val temporaryData: OnlineTemporaryData,
-    private val availableFeatures: List<OnlineFeatureSetting> = OnlineFeatureSettingsCatalog.available,
+    private val availableFeatures: List<OnlineFeatureSetting> = OnlineFeatureSettingsCatalog.available(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 ) {
     private data class Requests(

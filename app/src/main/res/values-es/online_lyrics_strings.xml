@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Online features settings: lyrics category and its provider disclosure. -->
+    <string name="online_settings_lyrics">Búsqueda de letras</string>
+    <string name="online_settings_lyrics_summary">Busca letras en LRCLIB desde la pantalla de letras. Las búsquedas solo se realizan cuando tú las inicias.</string>
+    <string name="online_settings_feature_privacy">Detalles de privacidad de %1$s</string>
+    <string name="online_lyrics_disclosure_title">¿Activar la búsqueda de letras?</string>
+    <string name="online_lyrics_disclosure_provider">Las letras se buscan en LRCLIB (lrclib.net), una base de datos de letras en línea de terceros.</string>
+    <string name="online_lyrics_disclosure_user_initiated">Solo se busca cuando inicias una búsqueda desde la pantalla de letras. Activar esta opción no busca nada.</string>
+    <string name="online_lyrics_disclosure_sent">Cada búsqueda envía a LRCLIB los datos del formulario de búsqueda, que puedes editar antes: el título de la canción, el artista y el álbum.</string>
+    <string name="online_lyrics_disclosure_connection">Como cualquier sitio web, LRCLIB también recibe información de conexión habitual, como tu dirección IP y que la solicitud proviene de Sazanami.</string>
+    <string name="online_lyrics_disclosure_not_uploaded">Tus archivos de música, rutas de archivos, historial de reproducción e identificadores del dispositivo no se suben.</string>
+    <string name="online_lyrics_disclosure_provider_policies">Lo que LRCLIB registre o conserve sobre las solicitudes que recibe depende de LRCLIB, no de Sazanami.</string>
+    <string name="online_lyrics_disclosure_offline">Las letras que decidas guardar siguen disponibles sin conexión, aunque desactives esta opción más adelante.</string>
+    <string name="online_lyrics_privacy_policy_link">Abrir la política de privacidad de LRCLIB en el navegador</string>
+
+    <!-- Search interface. -->
+    <string name="online_lyrics_search_entry">Buscar letras en línea</string>
+    <string name="online_lyrics_search_title">Buscar letras en línea</string>
+    <string name="online_lyrics_close">Cerrar la búsqueda de letras</string>
+    <string name="online_lyrics_for_song">Letras para</string>
+    <string name="online_lyrics_field_title">Título</string>
+    <string name="online_lyrics_field_artist">Artista</string>
+    <string name="online_lyrics_field_album">Álbum (opcional)</string>
+    <string name="online_lyrics_search_action">Buscar</string>
+    <string name="online_lyrics_cancel_search">Cancelar búsqueda</string>
+    <string name="online_lyrics_broader_search">Búsqueda más amplia</string>
+    <string name="online_lyrics_searched_for">Búsqueda</string>
+    <string name="online_lyrics_edit_search">Editar búsqueda</string>
+    <string name="online_lyrics_hide_search">Ocultar datos de búsqueda</string>
+    <string name="online_lyrics_search_details_shown">Datos de búsqueda visibles</string>
+    <string name="online_lyrics_search_details_hidden">Datos de búsqueda ocultos</string>
+    <string name="online_lyrics_idle">Revisa los datos antes de buscar.</string>
+    <string name="online_lyrics_searching">Buscando en %1$s…</string>
+    <string name="online_lyrics_cancelled">Búsqueda cancelada.</string>
+    <string name="online_lyrics_no_results">No se encontraron letras. Prueba a editar el título o el artista, o usa una búsqueda más amplia.</string>
+    <string name="online_lyrics_not_authorized">La búsqueda de letras está desactivada. Actívala en la configuración de Funciones en línea.</string>
+    <string name="online_lyrics_offline">No tienes conexión. Conéctate a internet y vuelve a intentarlo.</string>
+    <string name="online_lyrics_metered">Las búsquedas en línea están limitadas a redes sin límite de datos. Conéctate a una o cambia esta opción en la configuración de Funciones en línea.</string>
+    <string name="online_lyrics_cooldown">%1$s está limitando las solicitudes en este momento. Vuelve a intentarlo en unos minutos.</string>
+    <string name="online_lyrics_provider_failure">No se pudo conectar con %1$s. Vuelve a intentarlo más tarde.</string>
+    <string name="online_lyrics_provider_rejected">%1$s no pudo procesar esta búsqueda. Edita los datos y vuelve a intentarlo.</string>
+    <string name="online_lyrics_response_failure">%1$s envió una respuesta que Sazanami no pudo leer. Vuelve a intentarlo más tarde.</string>
+    <string name="online_lyrics_internal_failure">Algo salió mal con esta búsqueda. Vuelve a intentarlo.</string>
+    <string name="online_lyrics_truncated">Solo se muestran los primeros resultados. Añade datos para acotar la búsqueda.</string>
+    <string name="online_lyrics_skipped">Algunos resultados no se pudieron leer y se omitieron.</string>
+    <string name="online_lyrics_problem_title">Introduce un título para buscar.</string>
+    <string name="online_lyrics_problem_artist">Introduce un artista para buscar.</string>
+    <string name="online_lyrics_problem_text">Introduce algo que buscar.</string>
+    <string name="online_lyrics_problem_too_long">Uno de los datos de búsqueda es demasiado largo.</string>
+    <string name="online_lyrics_problem_characters">Uno de los datos de búsqueda contiene caracteres que no se pueden buscar.</string>
+    <string name="online_lyrics_problem_duration">La duración de esta canción no se puede usar en una búsqueda.</string>
+    <string name="online_lyrics_attribution">Fuente: %1$s</string>
+    <string name="online_lyrics_select_hint">Elige un resultado para ver sus letras. No se guarda nada a menos que lo decidas.</string>
+    <string name="online_lyrics_song_changed">La canción cambió, así que esta búsqueda se cerró y sus resultados se borraron.</string>
+    <string name="online_lyrics_search_current_song">Buscar para la canción actual</string>
+
+    <!-- Results. -->
+    <string name="online_lyrics_match_likely">Coincidencia probable</string>
+    <string name="online_lyrics_match_possible">Coincidencia posible</string>
+    <string name="online_lyrics_match_insufficient">No hay datos suficientes para comparar</string>
+    <string name="online_lyrics_match_unlikely">Coincidencia poco probable</string>
+    <string name="online_lyrics_format_synced">Sincronizadas</string>
+    <string name="online_lyrics_format_plain">Sin sincronizar</string>
+    <string name="online_lyrics_format_instrumental">Instrumental</string>
+    <string name="online_lyrics_format_none">Sin letras</string>
+    <string name="online_lyrics_duration_with_difference">%1$s (%2$s)</string>
+    <string name="online_lyrics_note_version">Versión de grabación diferente</string>
+    <string name="online_lyrics_note_version_named">%1$s: %2$s</string>
+    <string name="online_lyrics_note_title">Título diferente</string>
+    <string name="online_lyrics_note_artist">Artista diferente</string>
+    <string name="online_lyrics_note_credits">Créditos de artista diferentes</string>
+    <string name="online_lyrics_note_title_details">Los detalles del título difieren</string>
+    <string name="online_lyrics_note_remaster">La remasterización difiere</string>
+    <string name="online_lyrics_note_edition">Edición del álbum diferente</string>
+    <string name="online_lyrics_note_album">Álbum diferente</string>
+    <string name="online_lyrics_version_live">En directo</string>
+    <string name="online_lyrics_version_acoustic">Acústica</string>
+    <string name="online_lyrics_version_instrumental">Instrumental</string>
+    <string name="online_lyrics_version_remix">Remezcla</string>
+    <string name="online_lyrics_version_edit">Edición</string>
+    <string name="online_lyrics_version_extended">Extendida</string>
+    <string name="online_lyrics_version_demo">Maqueta</string>
+    <string name="online_lyrics_version_remaster">Remasterizada</string>
+    <string name="online_lyrics_version_alternate">Versión alternativa</string>
+
+    <!-- Preview, comparison and saving. -->
+    <string name="online_lyrics_back_to_results">Volver a los resultados</string>
+    <string name="online_lyrics_compare_current">Letras actuales</string>
+    <string name="online_lyrics_current_embedded">Letras actuales: incrustadas en el archivo de música</string>
+    <string name="online_lyrics_current_file">Letras actuales: archivo de letras externo %1$s</string>
+    <string name="online_lyrics_current_saved">Letras actuales: guardadas en Sazanami</string>
+    <string name="online_lyrics_current_saved_from">Letras actuales: guardadas desde %1$s</string>
+    <string name="online_lyrics_current_saved_synthetic">Letras actuales: guardadas desde resultados de prueba sintéticos</string>
+    <string name="online_lyrics_preparing">Preparando la vista previa…</string>
+    <string name="online_lyrics_preview_instrumental">Este resultado está marcado como instrumental, así que no hay letras que guardar.</string>
+    <string name="online_lyrics_preview_unavailable">Este resultado no tiene letras.</string>
+    <string name="online_lyrics_preview_format_unavailable">Esta versión no está disponible para este resultado.</string>
+    <string name="online_lyrics_preview_empty">Esta versión no tiene letras que mostrar.</string>
+    <string name="online_lyrics_preview_not_synced">La versión sincronizada de este resultado no tiene marcas de tiempo válidas, así que no se puede previsualizar ni guardar. Elige otra versión si hay alguna disponible.</string>
+    <string name="online_lyrics_preview_unexpected_timing">La versión sin sincronizar de este resultado contiene marcas de tiempo, así que no se puede usar como letras sin sincronizar.</string>
+    <string name="online_lyrics_preview_too_large">Estas letras son demasiado grandes para previsualizarlas o guardarlas.</string>
+    <string name="online_lyrics_preview_invalid">Estas letras contienen texto que Sazanami no puede usar.</string>
+    <string name="online_lyrics_existing_none">Esta canción aún no tiene letras en Sazanami.</string>
+    <string name="online_lyrics_existing_unknown">Sazanami no pudo confirmar las letras actuales de esta canción. Se te preguntará antes de guardar nada.</string>
+    <string name="online_lyrics_open_in_editor">Abrir en el editor de letras</string>
+    <string name="online_lyrics_save_offline">Guardar para usar sin conexión</string>
+    <string name="online_lyrics_saved_short">Guardadas</string>
+    <string name="online_lyrics_saving">Guardando…</string>
+    <string name="online_lyrics_saved">Guardadas para usar sin conexión. Ahora se muestran estas letras para esta canción.</string>
+    <string name="online_lyrics_save_cancelled">No se guardó.</string>
+    <string name="online_lyrics_save_changed">Las letras de esta canción cambiaron. Revisa las letras actuales antes de guardar.</string>
+    <string name="online_lyrics_review_current">Revisar letras actuales</string>
+    <string name="online_lyrics_save_unreadable">No se pudieron leer las letras actuales de esta canción. No se guardó nada.</string>
+    <string name="online_lyrics_save_missing">Esta canción ya no está en tu biblioteca. No se guardó nada.</string>
+    <string name="online_lyrics_save_ambiguous">Sazanami no pudo determinar para qué canción guardar estas letras. No se guardó nada.</string>
+    <string name="online_lyrics_save_not_authorized">La búsqueda de letras se desactivó. No se guardó nada.</string>
+    <string name="online_lyrics_save_stale">Esta elección cambió. Revísala y vuelve a intentarlo.</string>
+    <string name="online_lyrics_save_too_large">Estas letras son demasiado grandes para guardarlas.</string>
+    <string name="online_lyrics_save_failed">No se pudieron guardar estas letras. Vuelve a intentarlo.</string>
+    <string name="online_lyrics_save_not_saveable">Estas letras no se pueden guardar.</string>
+    <string name="online_lyrics_replace_title">¿Reemplazar las letras que se muestran para esta canción?</string>
+    <string name="online_lyrics_replace_detail">Tu archivo de música original y los archivos de letras externos no se modificarán. Puedes quitar las letras guardadas más tarde en el editor de letras.</string>
+    <string name="online_lyrics_unconfirmed_title">¿Guardar letras para esta canción?</string>
+    <string name="online_lyrics_unconfirmed_detail">Sazanami no pudo confirmar si esta canción ya tiene letras. Tu archivo de música original y los archivos de letras externos no se modificarán, y puedes quitar las letras guardadas más tarde en el editor de letras.</string>
+    <string name="online_lyrics_replace">Reemplazar</string>
+    <string name="online_lyrics_cancel">Cancelar</string>
+
+    <plurals name="online_lyrics_results">
+        <item quantity="one">%1$d resultado. Elige uno para ver una vista previa.</item>
+        <item quantity="many">%1$d resultados. Elige uno para ver una vista previa.</item>
+        <item quantity="other">%1$d resultados. Elige uno para ver una vista previa.</item>
+    </plurals>
+    <plurals name="online_lyrics_cooldown_minutes">
+        <item quantity="one">%1$s está limitando las solicitudes en este momento. Vuelve a intentarlo en aproximadamente %2$d minuto.</item>
+        <item quantity="many">%1$s está limitando las solicitudes en este momento. Vuelve a intentarlo en aproximadamente %2$d minutos.</item>
+        <item quantity="other">%1$s está limitando las solicitudes en este momento. Vuelve a intentarlo en aproximadamente %2$d minutos.</item>
+    </plurals>
+    <plurals name="online_lyrics_seconds_longer">
+        <item quantity="one">%1$d segundo más larga</item>
+        <item quantity="many">%1$d segundos más larga</item>
+        <item quantity="other">%1$d segundos más larga</item>
+    </plurals>
+    <plurals name="online_lyrics_seconds_shorter">
+        <item quantity="one">%1$d segundo más corta</item>
+        <item quantity="many">%1$d segundos más corta</item>
+        <item quantity="other">%1$d segundos más corta</item>
+    </plurals>
+</resources>

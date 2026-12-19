@@ -86,6 +86,7 @@ import io.github.rsgarrido.sazanami.data.backup.BackupRepository
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreCompletion
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreSummary
 import io.github.rsgarrido.sazanami.data.backup.BACKUP_RESTORE_LOG_TAG
+import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineRestoreReset
 import io.github.rsgarrido.sazanami.online.OnlineRestoreResetOutcome
 import io.github.rsgarrido.sazanami.data.local.AppDatabase
@@ -710,6 +711,18 @@ class MusicViewModel(
         playPause = playbackController::togglePlayPause,
         seek = ::seekTo,
         progress = playbackController.progressState
+    )
+
+    /**
+     * Online lyrics search, composed here so its session survives configuration changes and ends
+     * with this ViewModel. Creating it initializes nothing online; see [OnlineLyricsSearchHost].
+     */
+    internal val onlineLyricsSearch = OnlineLyricsSearchHost.forApplication(
+        context = appContext,
+        scope = viewModelScope,
+        repository = lyricsRepository,
+        overrides = LocalLyricsServices.shared(appContext).overrides,
+        currentTrackKey = playbackController.uiState.map { it.currentSong?.toLyricsIdentity()?.trackKey }
     )
     val librarySelectionUiState = librarySelectionController.uiState
 
@@ -1462,6 +1475,8 @@ class MusicViewModel(
             }
             // Any restore that changed the library, including one that failed or was cancelled
             // after its database commit, withdraws online consent. Nothing changed otherwise.
+            // Restored lyrics replace whatever an open lyrics search compared or would save against.
+            if (databaseCommitted) onlineLyricsSearch.close()
             val onlineReset = if (databaseCommitted) onlineRestoreReset.reset() else null
             if (onlineReset == OnlineRestoreResetOutcome.NOT_SAVED) {
                 Log.w(BACKUP_RESTORE_LOG_TAG, "Online features were turned off, but that could not be saved")

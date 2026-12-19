@@ -8,7 +8,9 @@ import io.github.rsgarrido.sazanami.lyrics.LyricsDraftState
 import io.github.rsgarrido.sazanami.lyrics.LyricsEditError
 import io.github.rsgarrido.sazanami.lyrics.LyricsInvalidation
 import io.github.rsgarrido.sazanami.lyrics.LyricsLookupResult
+import io.github.rsgarrido.sazanami.lyrics.LyricsSource
 import io.github.rsgarrido.sazanami.lyrics.SongLyricsIdentity
+import io.github.rsgarrido.sazanami.lyrics.SourcedLyrics
 import io.github.rsgarrido.sazanami.lyrics.toLyricsIdentity
 import io.github.rsgarrido.sazanami.online.OnlineAuthorizationTicket
 import io.github.rsgarrido.sazanami.online.OnlineFeature
@@ -17,7 +19,6 @@ import io.github.rsgarrido.sazanami.online.OnlineOperationManager
 import io.github.rsgarrido.sazanami.online.OnlineOperationResult
 import io.github.rsgarrido.sazanami.online.OnlineOperationScope
 import io.github.rsgarrido.sazanami.online.OnlineTemporaryDataHolder
-import io.github.rsgarrido.sazanami.online.lyrics.LrclibClient
 import io.github.rsgarrido.sazanami.online.lyrics.LrclibQueryProblem
 import io.github.rsgarrido.sazanami.online.lyrics.LrclibRequestResult
 import io.github.rsgarrido.sazanami.online.lyrics.LrclibRequests
@@ -54,8 +55,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * One online lyrics search session at a time, for a fixed target track, from explicit search to
- * an explicit offline save. Not composed anywhere in production yet: a future interface creates
- * it with its owner's scope (e.g. a ViewModel's), which bounds every operation it starts.
+ * an explicit offline save. Composed only by
+ * [io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost], with its owner's (the ViewModel's)
+ * scope, which bounds every operation it starts; provider answers come from [source].
  *
  * Nothing here starts on its own: opening a session, enabling online access, changing the
  * playing track or restoring UI state never sends a request. Each [search] sends at most one
@@ -82,7 +84,8 @@ internal class OnlineLyricsSearchController(
     private val persistence: OnlineLyricsPersistence,
     private val scope: CoroutineScope,
     private val worker: CoroutineDispatcher = Dispatchers.Default,
-    private val preparer: () -> OnlineLyricsDocumentPreparer = ::OnlineLyricsDocumentPreparer
+    private val preparer: () -> OnlineLyricsDocumentPreparer = ::OnlineLyricsDocumentPreparer,
+    private val source: OnlineLyricsSource = LrclibLyricsSource
 ) {
     private val lock = Any()
     private val commitMutex = Mutex()
@@ -234,7 +237,7 @@ internal class OnlineLyricsSearchController(
                 }
                 return
             }
-            val operation = manager.start(OnlineFeature.LYRICS, owner = owner) { answer(this, query) }
+            val operation = manager.start(OnlineFeature.LYRICS, owner = owner) { answer(this, query, target.track) }
             val search = ActiveSearch(target, request, operation)
             active = search
             publishLocked {
@@ -253,10 +256,11 @@ internal class OnlineLyricsSearchController(
         publishLocked { it.copy(search = OnlineLyricsSearchStatus.Cancelled(search.request)) }
     }
 
-    private suspend fun answer(operation: OnlineOperationScope, query: OnlineLyricsQuery): ProviderAnswer = when (query) {
-        is OnlineLyricsQuery.Lookup -> ProviderAnswer.Lookup(LrclibClient.lookup(operation, query.query))
-        is OnlineLyricsQuery.Search -> ProviderAnswer.Search(LrclibClient.search(operation, query.query))
-    }
+    private suspend fun answer(operation: OnlineOperationScope, query: OnlineLyricsQuery, track: OnlineLyricsTrack): ProviderAnswer =
+        when (query) {
+            is OnlineLyricsQuery.Lookup -> ProviderAnswer.Lookup(source.lookup(operation, query.query, track))
+            is OnlineLyricsQuery.Search -> ProviderAnswer.Search(source.search(operation, query.query, track))
+        }
 
     private fun validationProblem(query: OnlineLyricsQuery): LrclibQueryProblem? {
         val built = when (query) {
@@ -364,6 +368,26 @@ internal class OnlineLyricsSearchController(
             }
         }
         OnlineLyricsSelectionResult.SELECTED
+    }
+
+    /**
+     * The current selection's validated document for the lyrics editor, or null if there is none
+     * to hand over: no session, nothing selected, a rejected or unprepared format, or results
+     * whose authorization ended (they are discarded). Because importing into the editor creates
+     * a persistent draft, this is checked like a save, and a superseded, cleared or revoked
+     * selection can never start it. Sends nothing and writes nothing itself.
+     */
+    fun editorHandoff(): OnlineLyricsEditorHandoff? = synchronized(lock) {
+        val target = session ?: return@synchronized null
+        val selected = selection ?: return@synchronized null
+        val ready = selected.preparation as? OnlineLyricsPreparation.Ready ?: return@synchronized null
+        if (selected.results.session !== target) return@synchronized null
+        if (!manager.ticketIsValid(selected.results.ticket)) {
+            discardIfRevokedLocked()
+            return@synchronized null
+        }
+        val current = (_state.value.existing as? OnlineLyricsExistingLyrics.Present)?.lyrics
+        OnlineLyricsEditorHandoff(target.song, current, ready.lyrics.provenance, ready.lyrics.source.serializeUnchanged())
     }
 
     /** Drops the selection, its preview, a pending confirmation and a save not yet committed. */
@@ -630,11 +654,18 @@ internal class OnlineLyricsSearchController(
         )
         return when {
             rows.size > 1 -> OnlineLyricsExistingLyrics.Indeterminate(result, rows.size, baseline)
-            found != null -> OnlineLyricsExistingLyrics.Present(found, baseline)
+            found != null -> OnlineLyricsExistingLyrics.Present(found, baseline, savedOrigin(found, row))
             rows.isEmpty() && (result == LyricsLookupResult.NotFound || result == LyricsLookupResult.NoRootsConfigured) ->
                 OnlineLyricsExistingLyrics.Absent(result, baseline)
             else -> OnlineLyricsExistingLyrics.Indeterminate(result, rows.size, baseline)
         }
+    }
+
+    /** Stored provenance of the override being shown, if it came from an online provider. */
+    private fun savedOrigin(found: SourcedLyrics, row: LyricsOverrideEntity?): OnlineLyricsSavedOrigin? {
+        val shown = found.source as? LyricsSource.LocalOverride ?: return null
+        if (row == null || row.id != shown.id) return null
+        return OnlineLyricsOrigin.of(row)
     }
 
     // --- Invalidation --------------------------------------------------------------------------

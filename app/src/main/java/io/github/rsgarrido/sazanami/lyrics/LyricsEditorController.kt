@@ -84,6 +84,8 @@ class LyricsEditorController(
     }
     private val undo = ArrayDeque<UndoEntry>()
     private var pendingImport: ByteArray? = null
+    /** A document handed over by [openWithImport], waiting for its session to load: (session id, bytes). */
+    private var deferredImport: Pair<String, ByteArray>? = null
     private var preparedExport: ByteArray? = null
     private var version = 0L
 
@@ -109,11 +111,15 @@ class LyricsEditorController(
         }
     }
 
-    fun open(song: Song, initial: SourcedLyrics? = null) {
+    fun open(song: Song, initial: SourcedLyrics? = null) = open(song, initial, handedOver = null)
+
+    private fun open(song: Song, initial: SourcedLyrics?, handedOver: ByteArray?) {
         if (state.value.visible) return
         val target = song.toLyricsIdentity()
         val session = LyricsEditorUiState(song = song, target = target, busy = true, activeTrackKey = state.value.activeTrackKey,
             isPlaying = state.value.isPlaying, isDirectPlayback = state.value.isDirectPlayback)
+        // Set before loading starts: loading may finish before this call returns.
+        deferredImport = handedOver?.let { session.sessionId to it.copyOf() }
         mutable.value = session
         scope.launch {
             try {
@@ -130,11 +136,28 @@ class LyricsEditorController(
                     selectedLine = source.lines.indexOfFirst { editor.editable(it) && it.displayedText.isNotBlank() }.coerceAtLeast(0),
                     busy = false, recovery = recovery,
                     error = if (rows.size > 1) LyricsEditError.TARGET_AMBIGUOUS else null)
+                // An unresolved recovery draft is offered first; the handed-over document waits for that choice.
+                if (recovery == null && deferredImport?.first == session.sessionId) operation { importDeferred() }
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (failure: Exception) {
-                if (state.value.sessionId == session.sessionId) mutable.value = state.value.copy(busy = false, error = reason(failure))
+                if (state.value.sessionId == session.sessionId) {
+                    deferredImport = null
+                    mutable.value = state.value.copy(busy = false, error = reason(failure))
+                }
             }
         }
+    }
+
+    /**
+     * Opens the editor for [song] and imports [bytes] into it as if the user had imported a file:
+     * an unresolved recovery draft is offered first, unsaved edits are only replaced after the
+     * existing import confirmation, and importing creates the editor's ordinary recoverable draft.
+     * Nothing is saved until the editor's own Save. Returns false if the editor is already open.
+     */
+    fun openWithImport(song: Song, initial: SourcedLyrics?, bytes: ByteArray): Boolean {
+        if (state.value.visible) return false
+        open(song, initial, handedOver = bytes)
+        return true
     }
 
     fun recoverDraft() = operation {
@@ -160,11 +183,14 @@ class LyricsEditorController(
         // A rescan can change the qualified key. Migrate the recovered draft without deleting it first.
         checkpointNow()
         if (draft.trackKey != state.value.target?.trackKey) storage.discardDraft(draft.trackKey)
+        // Recovered edits are unsaved edits: a handed-over document now needs the import confirmation.
+        importDeferred()
     }
 
     fun discardRecovery() = operation {
         state.value.recovery?.let { storage.discardDraft(it.trackKey) }
         mutable.value = state.value.copy(recovery = null)
+        importDeferred()
     }
 
     fun manageDrafts() = operation {
@@ -377,6 +403,7 @@ class LyricsEditorController(
         checkpointJob?.cancel()
         undo.clear()
         pendingImport = null
+        deferredImport = null
         mutable.value = LyricsEditorUiState(activeTrackKey = state.value.activeTrackKey,
             isPlaying = state.value.isPlaying, isDirectPlayback = state.value.isDirectPlayback)
     }
@@ -433,13 +460,22 @@ class LyricsEditorController(
             scope.launch { parseJob?.join(); if (state.value.sessionId == session) importBytes(bytes) }
             return
         }
-        operation {
+        operation { importNow(bytes) }
+    }
+    /** Validates [bytes], then replaces the document, or asks first if that would replace unsaved edits. */
+    private suspend fun importNow(bytes: ByteArray) {
         withContext(worker) { editor.parse(bytes).also(editor::validate) }
         if (state.value.dirty || state.value.rowId != null) {
             pendingImport = bytes.copyOf()
             mutable.value = state.value.copy(confirmation = LyricsEditorConfirmation.IMPORT)
         } else replaceImport(bytes)
-        }
+    }
+    /** Imports a handed-over document into the session it was handed to, at most once. */
+    private suspend fun importDeferred() {
+        val (session, bytes) = deferredImport ?: return
+        deferredImport = null
+        if (state.value.sessionId != session || state.value.baseline == null || state.value.recovery != null) return
+        importNow(bytes)
     }
     fun confirmImport() = operation { pendingImport?.let { replaceImport(it) }; pendingImport = null }
     private suspend fun replaceImport(bytes: ByteArray) {

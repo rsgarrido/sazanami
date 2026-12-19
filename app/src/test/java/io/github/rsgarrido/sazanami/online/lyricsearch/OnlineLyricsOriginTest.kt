@@ -4,6 +4,7 @@ import io.github.rsgarrido.sazanami.data.local.LyricsOverrideEntity
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsFormat
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsProvenance
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
@@ -34,6 +35,14 @@ class OnlineLyricsOriginTest {
         // Restored from a backup, which keeps the provider only.
         assertEquals(OnlineLyricsSavedOrigin("lrclib", null, OnlineLyricsFormat.SYNCED, unchanged = true), OnlineLyricsOrigin.of(row("lrclib")))
         assertEquals(false, OnlineLyricsOrigin.of(row("lrclib:3141", checksum = "edited"))!!.unchanged)
+    }
+
+    @Test fun syntheticResultsAreNeverAttributedToARealProvider() {
+        val provenance = OnlineLyricsProvenance(OnlineLyricsOrigin.SYNTHETIC_PROVIDER_ID, "synthetic-1", OnlineLyricsFormat.PLAIN)
+        assertEquals("synthetic:synthetic-1", OnlineLyricsOrigin.originId(provenance))
+        val saved = OnlineLyricsOrigin.of(row("synthetic:synthetic-1", timing = "PLAIN"))!!
+        assertEquals(OnlineLyricsOrigin.SYNTHETIC_PROVIDER_ID, saved.providerId)
+        assertNotEquals("lrclib", saved.providerId)
     }
 
     @Test fun otherOriginsAreNotOnline() {
