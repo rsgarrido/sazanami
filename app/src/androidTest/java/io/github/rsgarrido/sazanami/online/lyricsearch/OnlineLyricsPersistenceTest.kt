@@ -200,6 +200,34 @@ class OnlineLyricsPersistenceTest {
         assertTrue(database.lyricsDao().overrides().isEmpty())
     }
 
+    @Test fun removingARedundantOverrideChecksItsIdentityAndKeepsEditorDrafts() = runBlocking {
+        val target = song.toLyricsIdentity()
+        val lyrics = prepared(OnlineLyricsFormat.SYNCED)
+        val saved = (persistence.commit(target, lyrics.source, baseline(lyrics)) { true } as LyricsCommitResult.Saved).row
+        store.checkpoint(target, "Unsaved editor work".toByteArray(), editorBaseline())
+        val epoch = store.epoch()
+
+        // A different revision (the override changed since the offer) is never removed.
+        assertEquals(LyricsEditError.REVISION_CONFLICT, persistence.removeOverride(target, saved.id, "stale-revision", epoch))
+        assertEquals(LyricsEditError.REVISION_CONFLICT, persistence.removeOverride(target, "other-row", saved.revision, epoch))
+        assertEquals(LyricsEditError.RESTORE_CONFLICT, persistence.removeOverride(target, saved.id, saved.revision, "before-restore"))
+        assertNotNull(store.find(target))
+
+        assertNull(persistence.removeOverride(target, saved.id, saved.revision, epoch))
+        assertNull(store.find(target))
+        // Unlike the editor's own removal, unsaved editor work survives.
+        assertEquals("Unsaved editor work", store.loadDraft(target)!!.sourceBytes.toString(Charsets.UTF_8))
+    }
+
+    @Test fun theCurrentFileIsResolvedOnlyForTheSameTrack() = runBlocking {
+        val target = song.toLyricsIdentity()
+        assertEquals(song.uri, store.resolveCurrent(target)?.uri)
+        store.updateLibrary(emptyList())
+        assertNull(store.resolveCurrent(target))
+        store.updateLibrary(listOf(song, song.copy(title = "Conflicting library row")))
+        assertNull(store.resolveCurrent(target))
+    }
+
     private fun song(id: Long, volume: String) = Song(id, "Synthetic", "Original author", "Album", 1, 10_000,
         Uri.parse("content://media/$volume/audio/media/$id"), "", "", null,
         volumeName = volume, relativePath = "Music/", displayName = "synthetic.mp3", fileSizeBytes = 100)

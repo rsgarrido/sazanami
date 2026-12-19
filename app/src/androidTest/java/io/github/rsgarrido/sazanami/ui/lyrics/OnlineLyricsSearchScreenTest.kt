@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.rsgarrido.sazanami.R
+import io.github.rsgarrido.sazanami.data.EmbeddedLyricsFileRevision
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.lyrics.LyricsDocument
 import io.github.rsgarrido.sazanami.lyrics.LyricsSource
@@ -50,7 +51,15 @@ import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsMatcher
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsProvenance
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsTrack
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsCandidateRef
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsDisplayedSource
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsExistingLyrics
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteConfirmation
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteProblem
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteStatus
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteSupport
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWritten
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsOverrideRemoval
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsOverrideRemovalOffer
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsLocalBaseline
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsQuery
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsResult
@@ -80,6 +89,8 @@ class OnlineLyricsSearchScreenTest {
     private val actions = mutableListOf<String>()
     private val searches = mutableListOf<OnlineLyricsQuery>()
     private val confirmations = mutableListOf<OnlineLyricsSaveConfirmation>()
+    private val fileConfirmations = mutableListOf<OnlineLyricsFileWriteConfirmation>()
+    private val removalOffers = mutableListOf<OnlineLyricsOverrideRemovalOffer>()
     private val state = mutableStateOf(OnlineLyricsSessionState())
     private val visibility = mutableStateOf(OnlineLyricsSearchVisibility.OPEN)
 
@@ -160,7 +171,11 @@ class OnlineLyricsSearchScreenTest {
             onDismissConfirmation = { actions += "dismiss" },
             onReviewCurrent = { actions += "review" },
             onOpenInEditor = if (canOpenEditor) ({ actions += "editor" }) else null,
-            onSearchCurrentSong = if (canSearchCurrentSong) ({ actions += "current" }) else null
+            onSearchCurrentSong = if (canSearchCurrentSong) ({ actions += "current" }) else null,
+            onWriteToFile = { actions += "write" },
+            onConfirmFileWrite = { fileConfirmations += it },
+            onDismissFileWrite = { actions += "dismissWrite" },
+            onRemoveOverride = { removalOffers += it }
         )
         compose.setContent {
             MaterialTheme {
@@ -462,5 +477,135 @@ class OnlineLyricsSearchScreenTest {
         }
         compose.onNodeWithText(text(R.string.online_lyrics_save_offline)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.online_lyrics_open_in_editor)).assertIsDisplayed()
+        compose.runOnIdle { state.value = state.value.copy(fileWriteSupport = OnlineLyricsFileWriteSupport.SUPPORTED) }
+        compose.onNodeWithTag(OnlineLyricsWriteToFileTag).performScrollTo().assertIsDisplayed().assertIsEnabled()
+    }
+
+    // --- Writing to the music file ------------------------------------------------------------------
+
+    private fun fileWriteConfirmation(synthetic: Boolean, appManagedShown: Boolean, replacesEmbedded: Boolean) =
+        OnlineLyricsFileWriteConfirmation(
+            id = 5L, sessionId = 1L, selectionId = 7L, song = song,
+            provenance = OnlineLyricsProvenance("synthetic", "synthetic-1", OnlineLyricsFormat.SYNCED),
+            documentRevision = "revision", replacesEmbedded = replacesEmbedded, appManagedShown = appManagedShown,
+            synthetic = synthetic, revision = EmbeddedLyricsFileRevision(100L, 1L, "lyrics")
+        )
+
+    private fun ready(fileWrite: OnlineLyricsFileWriteStatus = OnlineLyricsFileWriteStatus.Idle,
+                      support: OnlineLyricsFileWriteSupport = OnlineLyricsFileWriteSupport.SUPPORTED) =
+        OnlineLyricsSessionState(target = target, search = results, selection = selection(exact, OnlineLyricsFormat.SYNCED),
+            existing = OnlineLyricsExistingLyrics.Unreadable, fileWriteSupport = support, fileWrite = fileWrite)
+
+    @Test fun writingToTheFileIsASeparateSecondaryAction() {
+        state.value = ready()
+        show()
+        compose.onNodeWithText(text(R.string.online_lyrics_save_offline)).assertIsEnabled()
+        compose.onNodeWithTag(OnlineLyricsWriteToFileTag).performScrollTo().assertIsEnabled()
+            .assertTextContains(text(R.string.online_lyrics_write_to_file)).performClick()
+        compose.runOnIdle { assertEquals("Writing only starts a check; nothing else happens", listOf("write"), actions) }
+    }
+
+    @Test fun unsupportedFilesExplainWhyTheyCannotBeWritten() {
+        state.value = ready(support = OnlineLyricsFileWriteSupport.UNSUPPORTED_FORMAT)
+        show()
+        compose.onNodeWithTag(OnlineLyricsWriteToFileTag).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.online_lyrics_write_unsupported_format)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun aFileInUseIsExplainedAndTheActionCannotBeUsed() {
+        state.value = ready(support = OnlineLyricsFileWriteSupport.IN_USE)
+        show()
+        compose.onNodeWithTag(OnlineLyricsWriteToFileTag).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.online_lyrics_write_in_use)).performScrollTo().assertIsDisplayed()
+        // Saving in Sazanami stays available for the loaded song.
+        compose.onNodeWithText(text(R.string.online_lyrics_save_offline)).performScrollTo().assertIsEnabled()
+        compose.runOnIdle { assertTrue(actions.none { it == "write" }) }
+    }
+
+    @Test fun theActionIsOmittedWithoutFileWritingOrAWritableDocument() {
+        state.value = ready(support = OnlineLyricsFileWriteSupport.UNAVAILABLE)
+        show()
+        compose.onNodeWithTag(OnlineLyricsWriteToFileTag).assertDoesNotExist()
+        compose.runOnIdle {
+            state.value = ready().copy(selection = selection(unsyncedTiming, OnlineLyricsFormat.SYNCED))
+        }
+        compose.onNodeWithTag(OnlineLyricsWriteToFileTag).assertDoesNotExist()
+    }
+
+    @Test fun writingAsksForConfirmationNamingTheSongTheFileAndWhatChanges() {
+        val confirmation = fileWriteConfirmation(synthetic = true, appManagedShown = true, replacesEmbedded = true)
+        state.value = ready(OnlineLyricsFileWriteStatus.ConfirmationRequired(confirmation))
+        show()
+        inDialog(R.string.online_lyrics_write_confirm_title).assertIsDisplayed()
+        compose.onNode(hasText(compose.activity.getString(R.string.online_lyrics_write_confirm_detail, "Tide", "01 Tide.flac"))
+            and hasAnyAncestor(isDialog())).assertExists()
+        inDialog(R.string.online_lyrics_write_confirm_replace).assertExists()
+        inDialog(R.string.online_lyrics_write_confirm_app_managed).assertExists()
+        inDialog(R.string.online_lyrics_write_confirm_synthetic).assertExists()
+        // While asking, nothing else can be started.
+        compose.onNodeWithTag(OnlineLyricsWriteToFileTag).assertIsNotEnabled()
+        inDialog(R.string.online_lyrics_cancel).performClick()
+        inDialog(R.string.online_lyrics_write_confirm).performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("dismissWrite"), actions)
+            assertTrue(fileConfirmations.single() === confirmation)
+        }
+    }
+
+    @Test fun addingLyricsToAFileWithoutThemIsWordedAsAnAddition() {
+        state.value = ready(OnlineLyricsFileWriteStatus.ConfirmationRequired(
+            fileWriteConfirmation(synthetic = false, appManagedShown = false, replacesEmbedded = false)))
+        show()
+        inDialog(R.string.online_lyrics_write_confirm_add).assertExists()
+        compose.onNode(hasText(text(R.string.online_lyrics_write_confirm_replace))).assertDoesNotExist()
+        compose.onNode(hasText(text(R.string.online_lyrics_write_confirm_synthetic))).assertDoesNotExist()
+    }
+
+    @Test fun progressBlocksDuplicateActionsAndOutcomesAreAnnounced() {
+        state.value = ready(OnlineLyricsFileWriteStatus.Writing)
+        show()
+        compose.onNodeWithTag(OnlineLyricsFileWriteStatusTag).assertTextContains(text(R.string.online_lyrics_write_writing))
+        compose.onNodeWithTag(OnlineLyricsWriteToFileTag).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.online_lyrics_save_offline)).assertIsNotEnabled()
+
+        compose.runOnIdle {
+            state.value = ready(OnlineLyricsFileWriteStatus.NotWritten(OnlineLyricsFileWriteProblem.PERMISSION_DENIED))
+        }
+        compose.onNodeWithTag(OnlineLyricsFileWriteStatusTag).assertTextContains(text(R.string.online_lyrics_write_permission_denied))
+        compose.onNodeWithTag(OnlineLyricsWriteToFileTag).performScrollTo().assertIsEnabled()
+
+        compose.runOnIdle { state.value = ready(OnlineLyricsFileWriteStatus.Restored(verificationFailed = true)) }
+        compose.onNodeWithTag(OnlineLyricsFileWriteStatusTag).assertTextContains(text(R.string.online_lyrics_write_restored_unverified))
+    }
+
+    @Test fun aWriteShadowedByAnOverrideSaysSoAndOffersRemovalSeparately() {
+        val offer = OnlineLyricsOverrideRemovalOffer(1L, "override", "revision", "epoch")
+        state.value = ready(OnlineLyricsFileWriteStatus.Written(OnlineLyricsFileWritten(
+            changed = true, replacedEmbedded = false, displayed = OnlineLyricsDisplayedSource.APP_MANAGED,
+            removal = OnlineLyricsOverrideRemoval.Offered(offer))))
+        show()
+        compose.onNodeWithTag(OnlineLyricsFileWriteStatusTag).assertTextContains(text(R.string.online_lyrics_write_done))
+        compose.onNodeWithTag(OnlineLyricsFileWriteStatusTag).assertTextContains(text(R.string.online_lyrics_write_shown_app_managed))
+        compose.onNodeWithText(text(R.string.online_lyrics_remove_override)).performScrollTo().performClick()
+        inDialog(R.string.online_lyrics_remove_override_detail).assertExists()
+        compose.runOnIdle { assertTrue("Removal needs its own approval", removalOffers.isEmpty()) }
+        inDialog(R.string.online_lyrics_remove).performClick()
+        compose.runOnIdle { assertTrue(removalOffers.single() === offer) }
+    }
+
+    @Test fun anExternalFileStillShownIsExplainedAndNothingIsOffered() {
+        state.value = ready(OnlineLyricsFileWriteStatus.Written(OnlineLyricsFileWritten(
+            changed = true, replacedEmbedded = true, displayed = OnlineLyricsDisplayedSource.EXTERNAL_FILE,
+            removal = OnlineLyricsOverrideRemoval.NotApplicable)))
+        show()
+        compose.onNodeWithTag(OnlineLyricsFileWriteStatusTag).assertTextContains(text(R.string.online_lyrics_write_shown_external))
+        compose.onNodeWithText(text(R.string.online_lyrics_remove_override)).assertDoesNotExist()
+    }
+
+    @Test fun theWriteActionStaysReachableOnExpandedLayouts() {
+        state.value = ready()
+        show(layout = OnlineLyricsSearchLayout.EXPANDED, width = 1280, height = 800)
+        compose.onNodeWithTag(OnlineLyricsWriteToFileTag).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.online_lyrics_save_offline)).assertIsDisplayed()
     }
 }

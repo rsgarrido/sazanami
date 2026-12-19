@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import io.github.rsgarrido.sazanami.BuildConfig
+import io.github.rsgarrido.sazanami.data.PlaybackFileUsage
 import io.github.rsgarrido.sazanami.data.preferences.AppPreferencesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -725,6 +726,8 @@ internal class UsbAudioController(context: Context,
             var prefixSource: UsbFlacPrefixSource? = null
             var originalFlacFd: ParcelFileDescriptor? = null
             var originalFlacFdClosed = false
+            // Held while the descriptor may be read, so in-app metadata writes never mutate this file.
+            var flacFileHold: PlaybackFileUsage.Holder? = null
             var connectionOpened = false
             var earlyConnectionClosed = false
             var endpointTransactionStarted = false
@@ -765,7 +768,12 @@ internal class UsbAudioController(context: Context,
                                     status = status, configuration = blocked, mode = mode, flacSource = prefixSource?.result, detail = detail)
                                 return blocked
                             }
-                            try { originalFlacFd = appContext.contentResolver.openFileDescriptor(requireNotNull(flacUri), "r") }
+                            try {
+                                val flacKeys = PlaybackFileUsage.keys(requireNotNull(flacUri).toString())
+                                flacFileHold = PlaybackFileUsage.shared.acquire(flacKeys)
+                                PlaybackFileUsage.shared.awaitUnfenced(flacKeys)
+                                originalFlacFd = appContext.contentResolver.openFileDescriptor(requireNotNull(flacUri), "r")
+                            }
                             catch (_: Exception) { return@withLock sourceBlocked(UsbSilentStatus.FLAC_INPUT_OPEN_FAILED, "Read-only SAF input could not be opened; no USB ownership attempted.") }
                             val input = originalFlacFd ?: return@withLock sourceBlocked(UsbSilentStatus.FLAC_INPUT_OPEN_FAILED, "SAF provider returned no descriptor; no USB ownership attempted.")
                             val source = UsbFlacPrefixSource(input.fd, token.generation, stream,mode==UsbPcmDiagnosticMode.FLAC_FULL,
@@ -872,6 +880,7 @@ internal class UsbAudioController(context: Context,
                         originalFlacFd?.let { input ->
                             originalFlacFdClosed = runCatching { input.close(); true }.getOrDefault(false)
                         }
+                        flacFileHold?.close()
                         synchronized(connectionLock) { if (inspectionToken == token) { endpointStop = null; fullStop=null } }
                         if(silentRun) runCatching { UsbTransportTelemetryBridge.store.finish(UsbTelemetrySession(token.generation, stream)) }
                     }

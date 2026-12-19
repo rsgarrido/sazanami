@@ -1,7 +1,15 @@
 package io.github.rsgarrido.sazanami.ui.lyrics
 
+import android.app.Activity
+import android.os.Build
+import android.provider.MediaStore
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,6 +43,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.SaveAs
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
@@ -52,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -99,6 +110,12 @@ import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsMatchLevel
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsPreparation
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsCandidateRef
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsExistingLyrics
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteConfirmation
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteProblem
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteStatus
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteSupport
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsOverrideRemoval
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsOverrideRemovalOffer
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsQuery
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsResult
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsSaveConfirmation
@@ -122,6 +139,8 @@ internal const val OnlineLyricsAlbumFieldTag = "online_lyrics_album_field"
 internal const val OnlineLyricsSearchFormTag = "online_lyrics_search_form"
 internal const val OnlineLyricsSearchSummaryTag = "online_lyrics_search_summary"
 internal const val OnlineLyricsSyntheticNoticeTag = "online_lyrics_synthetic_notice"
+internal const val OnlineLyricsWriteToFileTag = "online_lyrics_write_to_file"
+internal const val OnlineLyricsFileWriteStatusTag = "online_lyrics_file_write_status"
 internal fun onlineLyricsResultTag(recordId: String) = "online_lyrics_result_$recordId"
 
 /** Supplied by the music route; null where online lyrics are not composed. */
@@ -142,6 +161,20 @@ internal fun rememberOnlineLyricsSearchAction(song: Song): (() -> Unit)? {
     return action.takeIf { available }
 }
 
+/**
+ * The library song-menu action that opens online lyrics search bound to the chosen song, or null
+ * where it is not offered (same conditions as [rememberOnlineLyricsSearchAction]). Opening sends
+ * nothing and touches neither playback nor the queue.
+ */
+@Composable
+internal fun rememberLibraryLyricsSearchAction(): ((Song) -> Unit)? {
+    val host = LocalOnlineLyricsSearch.current ?: return null
+    if (host.source == null) return null
+    val available by host.entryAvailable.collectAsStateWithLifecycle()
+    val action = remember(host) { { song: Song -> host.openFromLibrary(song); Unit } }
+    return action.takeIf { available }
+}
+
 /** What the search interface can ask for; every action is checked again by the session. */
 internal class OnlineLyricsSearchActions(
     val onClose: () -> Unit,
@@ -156,17 +189,45 @@ internal class OnlineLyricsSearchActions(
     /** Null when the lyrics editor is not available. */
     val onOpenInEditor: (() -> Unit)?,
     /** Null when there is no current song to search for, or search is no longer offered. */
-    val onSearchCurrentSong: (() -> Unit)?
+    val onSearchCurrentSong: (() -> Unit)?,
+    /** Inspects the music file and asks for confirmation; writes nothing by itself. */
+    val onWriteToFile: () -> Unit = {},
+    /** Confirmed: requests the platform's permission for this confirmation's write only. */
+    val onConfirmFileWrite: (OnlineLyricsFileWriteConfirmation) -> Unit = {},
+    val onDismissFileWrite: () -> Unit = {},
+    /** Separately approved removal of the app-managed override the write made redundant. */
+    val onRemoveOverride: (OnlineLyricsOverrideRemovalOffer) -> Unit = {}
 )
+
+private const val NO_AUTHORIZATION = -1L
 
 /** Shows the search interface while the host has it open. */
 @Composable
 internal fun OnlineLyricsSearchDialogHost(currentSong: Song?) {
     val host = LocalOnlineLyricsSearch.current ?: return
+    // Before the feature check: a kept copy is offered even where online lyrics are now unavailable.
+    host.recovery?.let { OnlineLyricsRecoveryHost(it) }
     val source = host.source ?: return
     val visibility by host.visibility.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // Registered even while hidden, so a result delivered after recreation is still received.
+    // Only the authorization it was requested for is ever reported; the controller ignores
+    // the result of any request that is no longer the pending one.
+    var pendingAuthorization by rememberSaveable { mutableStateOf(NO_AUTHORIZATION) }
+    val writeRequestLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val authorization = pendingAuthorization
+        pendingAuthorization = NO_AUTHORIZATION
+        if (authorization != NO_AUTHORIZATION) {
+            host.onFileWritePermissionResult(authorization, result.resultCode == Activity.RESULT_OK)
+        }
+    }
     if (visibility == OnlineLyricsSearchVisibility.HIDDEN) return
     val state by host.session.collectAsStateWithLifecycle()
+    // A write that ended unresolved, or was refused because one is pending, is offered for recovery now.
+    val fileWrite = state.fileWrite
+    val needsRecovery = fileWrite is OnlineLyricsFileWriteStatus.RecoveryFailed ||
+        (fileWrite as? OnlineLyricsFileWriteStatus.NotWritten)?.problem == OnlineLyricsFileWriteProblem.RECOVERY_PENDING
+    LaunchedEffect(fileWrite) { if (needsRecovery) host.recovery?.refresh() }
     val entryAvailable by host.entryAvailable.collectAsStateWithLifecycle()
     val editor = LocalLyricsEditor.current
     val actions = OnlineLyricsSearchActions(
@@ -189,7 +250,28 @@ internal fun OnlineLyricsSearchDialogHost(currentSong: Song?) {
                 }
             }
         },
-        onSearchCurrentSong = currentSong?.takeIf { entryAvailable }?.let { song -> { host.open(song); Unit } }
+        onSearchCurrentSong = currentSong?.takeIf { entryAvailable }?.let { song -> { host.open(song); Unit } },
+        onWriteToFile = host::requestFileWrite,
+        onConfirmFileWrite = { confirmation ->
+            host.confirmFileWrite(confirmation)?.let { authorization ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        val request = MediaStore.createWriteRequest(context.contentResolver, listOf(authorization.song.uri))
+                        pendingAuthorization = authorization.id
+                        writeRequestLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                    } catch (exception: Exception) {
+                        Log.w("OnlineLyrics", "Could not request write permission", exception)
+                        pendingAuthorization = NO_AUTHORIZATION
+                        host.onFileWritePermissionResult(authorization.id, granted = false)
+                    }
+                } else {
+                    // Before Android 11 the app's storage access covers the file, as for tag edits.
+                    host.onFileWritePermissionResult(authorization.id, granted = true)
+                }
+            }
+        },
+        onDismissFileWrite = host::dismissFileWriteConfirmation,
+        onRemoveOverride = host::removeRedundantOverride
     )
     OnlineLyricsSearchDialog(
         state = state,
@@ -668,10 +750,15 @@ private fun PreviewPane(
     // Nothing to compare with: always the online preview.
     val side = if (current == null) PreviewSide.ONLINE else chosenSide
     val save = state.save
-    val busy = save is OnlineLyricsSaveStatus.Checking || save == OnlineLyricsSaveStatus.Saving
+    val fileWrite = state.fileWrite
+    val writing = fileWriteBusy(fileWrite)
+    val busy = save is OnlineLyricsSaveStatus.Checking || save == OnlineLyricsSaveStatus.Saving || writing
     val saved = save is OnlineLyricsSaveOutcome.Saved
     (save as? OnlineLyricsSaveOutcome.ConfirmationRequired)?.let { required ->
         ReplaceConfirmation(required.confirmation, actions)
+    }
+    (fileWrite as? OnlineLyricsFileWriteStatus.ConfirmationRequired)?.let { required ->
+        FileWriteConfirmation(required.confirmation, actions)
     }
     Column(Modifier.fillMaxSize().testTag(OnlineLyricsPreviewTag)) {
         Column(
@@ -748,23 +835,148 @@ private fun PreviewPane(
             }
         }
         HorizontalDivider()
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ExistingNote(existing)
-            SaveStatus(save, busy, actions) { chosenSide = PreviewSide.CURRENT }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                actions.onOpenInEditor?.let { open ->
-                    OutlinedButton(onClick = open, enabled = selection.isSaveable && !busy) {
-                        Text(stringResource(R.string.online_lyrics_open_in_editor))
+        // Bounded, so with large text the actions scroll instead of hiding the preview.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = maxOf(maxHeight * 0.5f, 160.dp)).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ExistingNote(existing)
+                SaveStatus(save, save is OnlineLyricsSaveStatus.Checking || save == OnlineLyricsSaveStatus.Saving, actions) {
+                    chosenSide = PreviewSide.CURRENT
+                }
+                FileWriteStatus(fileWrite, actions)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    actions.onOpenInEditor?.let { open ->
+                        OutlinedButton(onClick = open, enabled = selection.isSaveable && !busy) {
+                            Text(stringResource(R.string.online_lyrics_open_in_editor))
+                        }
+                    }
+                    Button(onClick = actions.onSave, enabled = selection.isSaveable && !busy && !saved) {
+                        Text(stringResource(if (saved) R.string.online_lyrics_saved_short else R.string.online_lyrics_save_offline))
                     }
                 }
-                Button(onClick = actions.onSave, enabled = selection.isSaveable && !busy && !saved) {
-                    Text(stringResource(if (saved) R.string.online_lyrics_saved_short else R.string.online_lyrics_save_offline))
-                }
+                WriteToFileAction(state.fileWriteSupport, selection, busy, actions)
+                Text(stringResource(R.string.online_lyrics_attribution, providerName), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(stringResource(R.string.online_lyrics_attribution, providerName), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/**
+ * The secondary "Write to music file" action. Omitted when file writing is unavailable or the
+ * selection can never be written (instrumental, unavailable or invalid); shown disabled, with
+ * the reason, for a file type that can't receive lyrics or a file playback is using.
+ */
+@Composable
+private fun WriteToFileAction(
+    support: OnlineLyricsFileWriteSupport,
+    selection: OnlineLyricsSelection,
+    busy: Boolean,
+    actions: OnlineLyricsSearchActions
+) {
+    if (support == OnlineLyricsFileWriteSupport.UNAVAILABLE || selection.preparation is OnlineLyricsPreparation.Rejected) return
+    val supported = support == OnlineLyricsFileWriteSupport.SUPPORTED
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        TextButton(
+            onClick = actions.onWriteToFile,
+            enabled = supported && selection.isSaveable && !busy,
+            modifier = Modifier.heightIn(min = 48.dp).testTag(OnlineLyricsWriteToFileTag)
+        ) {
+            Icon(Icons.Outlined.SaveAs, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.online_lyrics_write_to_file))
+        }
+        if (!supported) {
+            val reason = if (support == OnlineLyricsFileWriteSupport.IN_USE) R.string.online_lyrics_write_in_use
+            else R.string.online_lyrics_write_unsupported_format
+            Text(stringResource(reason), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
+        }
+    }
+}
+
+@Composable
+private fun FileWriteStatus(status: OnlineLyricsFileWriteStatus, actions: OnlineLyricsSearchActions) {
+    val modifier = Modifier.testTag(OnlineLyricsFileWriteStatusTag).semantics { liveRegion = LiveRegionMode.Polite }
+    fileWriteProgressMessage(status)?.let { progress ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(stringResource(progress), style = MaterialTheme.typography.bodyMedium, modifier = modifier)
+        }
+        return
+    }
+    val messages = fileWriteOutcomeMessages(status)
+    if (messages.isEmpty()) return
+    // One announcement: the outcome and which lyrics are shown are read together.
+    Column(
+        Modifier.testTag(OnlineLyricsFileWriteStatusTag).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        messages.forEach { message ->
+            Text(
+                message.text(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (message.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+    val offered = ((status as? OnlineLyricsFileWriteStatus.Written)?.written?.removal as? OnlineLyricsOverrideRemoval.Offered)?.offer
+    if (offered != null) {
+        var confirming by rememberSaveable(offered.toString()) { mutableStateOf(false) }
+        OutlinedButton(onClick = { confirming = true }) {
+            Text(stringResource(R.string.online_lyrics_remove_override))
+        }
+        if (confirming) {
+            AlertDialog(
+                onDismissRequest = { confirming = false },
+                title = { Text(stringResource(R.string.online_lyrics_remove_override_title)) },
+                text = { Text(stringResource(R.string.online_lyrics_remove_override_detail)) },
+                confirmButton = {
+                    TextButton(onClick = { confirming = false; actions.onRemoveOverride(offered) }) {
+                        Text(stringResource(R.string.online_lyrics_remove))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.online_lyrics_cancel)) }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FileWriteConfirmation(confirmation: OnlineLyricsFileWriteConfirmation, actions: OnlineLyricsSearchActions) {
+    val song = confirmation.song
+    val fileName = song.displayName.ifBlank { song.filePath.substringAfterLast('/') }
+    AlertDialog(
+        onDismissRequest = actions.onDismissFileWrite,
+        title = { Text(stringResource(R.string.online_lyrics_write_confirm_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.online_lyrics_write_confirm_detail, song.title, fileName))
+                Text(stringResource(
+                    if (confirmation.replacesEmbedded) R.string.online_lyrics_write_confirm_replace else R.string.online_lyrics_write_confirm_add
+                ))
+                if (confirmation.appManagedShown) Text(stringResource(R.string.online_lyrics_write_confirm_app_managed))
+                if (confirmation.synthetic) {
+                    Text(stringResource(R.string.online_lyrics_write_confirm_synthetic), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            // Bound to this confirmation only: its file revision, selection, document and session.
+            TextButton(onClick = { actions.onConfirmFileWrite(confirmation) }) {
+                Text(stringResource(R.string.online_lyrics_write_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = actions.onDismissFileWrite) { Text(stringResource(R.string.online_lyrics_cancel)) }
+        }
+    )
 }
 
 @Composable

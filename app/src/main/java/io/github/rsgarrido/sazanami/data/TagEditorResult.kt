@@ -20,5 +20,7 @@ enum class TagEditorOutcome(val successful: Boolean = false) {
     TAG_VERIFICATION_FAILED,
     ARTWORK_VERIFICATION_FAILED,
     PERMISSION_DENIED,
-    WRITE_FAILED
+    WRITE_FAILED,
+    /** An interrupted embedded lyrics write to the file is unresolved; nothing was written. */
+    RECOVERY_PENDING
 }

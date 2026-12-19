@@ -114,7 +114,10 @@ class OnlineNetworkingArchitectureTest {
         "viewmodel/MusicViewModel.kt",
         // The explicitly opened lyrics search interface and its pure presentation rules.
         "ui/lyrics/OnlineLyricsSearchScreen.kt",
-        "ui/lyrics/OnlineLyricsSearchPresentation.kt"
+        "ui/lyrics/OnlineLyricsSearchPresentation.kt",
+        // Local recovery of an interrupted lyrics write into a music file: it uses only the
+        // recovery controller and state in online/lyricsearch, never networking (asserted below).
+        "ui/lyrics/OnlineLyricsRecoveryDialog.kt"
     )
 
     @Test
@@ -242,10 +245,29 @@ class OnlineNetworkingArchitectureTest {
             // Lyrics display and editing reach online search only through the dedicated UI file.
             "ui/lyrics/LyricsScreen.kt",
             "lyrics/LyricsEditorController.kt",
-            "ui/MusicRoute.kt"
+            "ui/MusicRoute.kt",
+            // The library song menu reaches online search only through the dedicated UI file.
+            "ui/library/SongList.kt",
+            "ui/library/AlbumDetailScreen.kt",
+            "ui/library/LibraryGridViews.kt",
+            // Playback-file coordination and lyrics-write recovery are local file safety only.
+            "data/PlaybackFileUsage.kt",
+            "data/EmbeddedLyricsFileWriter.kt",
+            "data/EmbeddedLyricsRecovery.kt",
+            "data/TagEditorRepository.kt",
+            "localonly/PlaybackFileTrackingMediaSourceFactory.kt",
+            "localonly/LocalOnlyDataSource.kt"
         ).forEach { path ->
             assertTrue("Expected $path to exist", path in sources)
             assertFalse("$path must not depend on online code", path in dependents)
+        }
+        // The recovery interface and its controller are local: no request, transport or manager.
+        val networking = Regex(
+            """\b(LrclibClient|OnlineHttpTransport|OnlineHttpConnector|OnlineOperationManager|OnlineAccessPolicy|""" +
+                """HttpsURLConnection|HttpURLConnection|URLConnection|Socket|okhttp3|OkHttp\w*)\b"""
+        )
+        listOf("ui/lyrics/OnlineLyricsRecoveryDialog.kt", "online/lyricsearch/OnlineLyricsFileRecovery.kt").forEach { path ->
+            assertFalse("$path must stay local", networking.containsMatchIn(source(path).code))
         }
     }
 
@@ -293,11 +315,17 @@ class OnlineNetworkingArchitectureTest {
         assertTrue("Expected the app's players to be found", players.isNotEmpty())
         players.forEach { (path, source) ->
             val builders = Regex("""\bExoPlayer\s*\.\s*Builder\s*\(""").findAll(source.code).count()
+            // The playback-file tracking wrapper is the only wrapper allowed around the local factory.
             val localFactories = Regex(
-                """\.setMediaSourceFactory\s*\(\s*(localOnlyMediaSourceFactory\s*\(|\w+(\.\w+)*\s*\(\s*LocalOnlyDataSource\.Factory\s*\()"""
+                """\.setMediaSourceFactory\s*\(\s*(PlaybackFileTrackingMediaSourceFactory\s*\(\s*)?""" +
+                    """(localOnlyMediaSourceFactory\s*\(|\w+(\.\w+)*\s*\(\s*LocalOnlyDataSource\.Factory\s*\()"""
             ).findAll(source.code).count()
             assertEquals("Every player in $path must read through a local-only data source", builders, localFactories)
         }
+        // That wrapper only records holds and delegates: it creates no data source of its own.
+        val wrapper = source("localonly/PlaybackFileTrackingMediaSourceFactory.kt").code
+        assertFalse(Regex("""\b(DataSource|DefaultDataSource|HttpDataSource|OkHttp\w*|URLConnection|LocalOnlyDataSource)\b""").containsMatchIn(wrapper))
+        assertTrue(Regex("""\bdelegate\s*\.\s*createMediaSource\s*\(""").containsMatchIn(wrapper))
     }
 
     @Test

@@ -184,7 +184,15 @@ class LyricsOverrideStore(private val database: AppDatabase) : LyricsOverrideRea
           catch (_: Exception) { LyricsCommitResult.Failed(LyricsEditError.STORAGE) }
     }
 
-    override suspend fun remove(target: SongLyricsIdentity, baseline: LyricsDraftState): LyricsEditError? = withContext(Dispatchers.IO) {
+    override suspend fun remove(target: SongLyricsIdentity, baseline: LyricsDraftState): LyricsEditError? =
+        remove(target, baseline, retainDraft = false)
+
+    /**
+     * [remove] for callers other than the editor, with the same restore-epoch, target and
+     * identity/revision checks. [retainDraft] keeps an editor draft for the target; its baseline
+     * then no longer matches, so the editor reports a revision conflict instead of losing work.
+     */
+    internal suspend fun remove(target: SongLyricsIdentity, baseline: LyricsDraftState, retainDraft: Boolean): LyricsEditError? = withContext(Dispatchers.IO) {
         try {
             database.withTransaction {
                 if ((dao.epoch() ?: "initial") != baseline.epoch) throw LyricsEditException(LyricsEditError.RESTORE_CONFLICT)
@@ -193,12 +201,23 @@ class LyricsOverrideStore(private val database: AppDatabase) : LyricsOverrideRea
                 val row = rows.singleOrNull() ?: throw LyricsEditException(LyricsEditError.REVISION_CONFLICT)
                 if (row.id != baseline.overrideId || row.revision != baseline.overrideRevision) throw LyricsEditException(LyricsEditError.REVISION_CONFLICT)
                 dao.deleteOverride(row.id)
-                dao.deleteDraft(target.trackKey)
+                if (!retainDraft) dao.deleteDraft(target.trackKey)
             }
             null
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (failure: LyricsEditException) { failure.reason }
           catch (_: Exception) { LyricsEditError.STORAGE }
+    }
+
+    /**
+     * The library's current song for [target], resolved as a commit resolves it: null when the
+     * track is missing, ambiguous, only matched by metadata, or now a different track.
+     */
+    internal fun resolveCurrent(target: SongLyricsIdentity): Song? {
+        val reference = target.reference ?: return null
+        val resolved = runCatching { resolveLyricsReference(reference, catalog) }.getOrNull()
+            as? SongReferenceResolution.Resolved ?: return null
+        return resolved.song.takeIf { it.toLyricsIdentity().trackKey == target.trackKey }
     }
 
     override suspend fun loadDraft(target: SongLyricsIdentity): LyricsDraftEntity? = withContext(Dispatchers.IO) {

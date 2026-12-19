@@ -1,6 +1,8 @@
 package io.github.rsgarrido.sazanami.online.lyricsearch
 
 import android.net.Uri
+import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteProblem
+import io.github.rsgarrido.sazanami.data.PlaybackFileUsage
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.lyrics.DefaultLocalLyricsRepository
 import io.github.rsgarrido.sazanami.lyrics.EmbeddedLyricsCandidate
@@ -189,6 +191,7 @@ class OnlineLyricsSearchControllerTest {
     private fun sessionTest(
         record: OnlineConsentRecord = consented(),
         source: OnlineLyricsSource = LrclibLyricsSource,
+        fileWriting: OnlineLyricsFileWriting = OnlineLyricsFileWriting.Unavailable,
         block: suspend CoroutineScope.(Env) -> Unit
     ) = runBlocking {
         val job = SupervisorJob()
@@ -244,7 +247,8 @@ class OnlineLyricsSearchControllerTest {
                 repository = repository,
                 persistence = storage,
                 scope = CoroutineScope(controllerJob + Dispatchers.Default),
-                source = source
+                source = source,
+                fileWriting = fileWriting
             )
             withTimeout(20_000) {
                 block(Env(policy, manager, connector, clock, network, responses, storage, embedded, repository,
@@ -1019,7 +1023,7 @@ class OnlineLyricsSearchControllerTest {
         env.controllerJob.join()
     }
 
-    @Test fun revocationBeforeTheCommitBoundaryWritesNothing() = sessionTest { env ->
+    @Test fun revocationBeforeTheSaveCommitBoundarySavesNothing() = sessionTest { env ->
         env.prepared()
         val gate = CompletableDeferred<Unit>()
         env.storage.beforeTransaction = gate
@@ -1197,12 +1201,18 @@ class OnlineLyricsSearchControllerTest {
 
     // --- Search interface host ----------------------------------------------------------------------
 
-    private class HostEnv(val host: OnlineLyricsSearchHost, val playing: MutableStateFlow<String?>, var created: Int)
+    private class HostEnv(
+        val host: OnlineLyricsSearchHost,
+        val playing: MutableStateFlow<String?>,
+        var created: Int,
+        val usage: PlaybackFileUsage
+    )
 
     private suspend fun Env.withHost(
         availability: OnlineLyricsFeatureAvailability = OnlineLyricsFeatureAvailability.Available(LrclibLyricsSource),
         block: suspend (HostEnv) -> Unit
     ) {
+        val usage = PlaybackFileUsage()
         val hostJob = SupervisorJob()
         try {
             val playing = MutableStateFlow<String?>(null)
@@ -1212,9 +1222,10 @@ class OnlineLyricsSearchControllerTest {
                 policy = { policy },
                 createController = { hostEnv.created++; controller },
                 currentTrackKey = playing,
-                scope = CoroutineScope(hostJob + Dispatchers.Default)
+                scope = CoroutineScope(hostJob + Dispatchers.Default),
+                playbackUsage = usage
             )
-            hostEnv = HostEnv(host, playing, created = 0)
+            hostEnv = HostEnv(host, playing, created = 0, usage = usage)
             block(hostEnv)
         } finally {
             hostJob.cancelAndJoin()
@@ -1240,6 +1251,7 @@ class OnlineLyricsSearchControllerTest {
             assertNull(host.source)
             assertFalse(host.entryAvailable.value)
             assertFalse(host.open(song()))
+            assertFalse(host.openFromLibrary(song()))
             host.search(OnlineLyricsSearchParameters.from(song()).lookup())
             assertNull(host.takeEditorHandoff())
             assertEquals(OnlineLyricsSearchVisibility.HIDDEN, host.visibility.value)
@@ -1270,6 +1282,7 @@ class OnlineLyricsSearchControllerTest {
     @Test fun theInterfaceOpensOnlyWhileLyricsAreAuthorized() = sessionTest(consented(features = emptySet())) { env ->
         env.withHost { h ->
             assertFalse(h.host.open(song()))
+            assertFalse(h.host.openFromLibrary(song()))
             assertEquals(0, h.created)
             assertEquals(OnlineLyricsSearchVisibility.HIDDEN, h.host.visibility.value)
         }
@@ -1318,6 +1331,179 @@ class OnlineLyricsSearchControllerTest {
         }
     }
 
+    // --- Library-bound sessions --------------------------------------------------------------------
+
+    private fun playbackKeys(song: Song) = PlaybackFileUsage.keys(song.uri.toString())
+
+    /** Loads [song] (or nothing) in the fake player and waits until the host has handled it. */
+    private suspend fun HostEnv.load(song: Song?) {
+        val key = song?.toLyricsIdentity()?.trackKey
+        playing.value = key
+        withTimeout(5_000) { host.handledTrackKey.first { it == key } }
+    }
+
+    @Test fun aLibrarySessionTargetsTheChosenSongAndSendsNothing() = sessionTest { env ->
+        env.withHost { h ->
+            val playing = song(id = 1L, displayName = "01 Tide.flac")
+            val chosen = song(id = 2L, title = "Undertow", displayName = "02 Undertow.flac")
+            h.playing.value = playing.toLyricsIdentity().trackKey
+
+            assertTrue(h.host.openFromLibrary(chosen))
+
+            val target = env.awaitState { it.target != null }.target!!
+            assertEquals(chosen.toLyricsIdentity().trackKey, target.trackKey)
+            assertEquals("Undertow", target.suggestedParameters.title)
+            assertEquals(OnlineLyricsSearchVisibility.OPEN, h.host.visibility.value)
+            // Playback is only observed: the loaded track is unchanged, and nothing was requested.
+            assertEquals(playing.toLyricsIdentity().trackKey, h.playing.value)
+            env.joinControllerWork()
+            assertTrue(env.connector.requests.isEmpty())
+        }
+    }
+
+    @Test fun aLibrarySessionSurvivesUnrelatedTrackChanges() = sessionTest { env ->
+        env.withHost { h ->
+            val chosen = song(id = 2L, displayName = "02 Undertow.flac")
+            h.playing.value = song(id = 1L).toLyricsIdentity().trackKey
+            h.host.openFromLibrary(chosen)
+            env.awaitState { it.existing !is OnlineLyricsExistingLyrics.Loading }
+            env.respond(json(record().toString()))
+            env.clock.advance(120_000L)
+            h.host.search(env.state.target!!.suggestedParameters.lookup())
+            env.results()
+
+            h.load(song(id = 3L, displayName = "03 Other.flac"))
+            h.load(null)
+            h.load(chosen)
+            h.load(song(id = 4L, displayName = "04 Another.flac"))
+            env.joinControllerWork()
+
+            assertEquals(OnlineLyricsSearchVisibility.OPEN, h.host.visibility.value)
+            assertEquals(chosen.toLyricsIdentity().trackKey, env.state.target?.trackKey)
+            assertTrue("The results are kept", env.state.search is OnlineLyricsSearchStatus.Results)
+        }
+    }
+
+    @Test fun aNowPlayingSessionStillEndsWhenTheTrackChangesAfterALibrarySession() = sessionTest { env ->
+        env.withHost { h ->
+            h.host.openFromLibrary(song(id = 2L, displayName = "02 Undertow.flac"))
+            env.awaitState { it.target != null }
+            val track = song(id = 1L)
+            h.load(track)
+            h.host.open(track)
+            env.awaitState { it.target?.trackKey == track.toLyricsIdentity().trackKey }
+
+            h.load(song(id = 3L, displayName = "03 Other.flac"))
+
+            h.host.awaitVisibility(OnlineLyricsSearchVisibility.SONG_CHANGED)
+            assertEquals(OnlineLyricsSessionState(), env.state)
+        }
+    }
+
+    @Test fun aLibrarySessionSavesAndHandsOffItsOwnTarget() = sessionTest { env ->
+        env.withHost { h ->
+            val playing = song(id = 1L)
+            val chosen = song(id = 2L, displayName = "02 Undertow.flac")
+            h.playing.value = playing.toLyricsIdentity().trackKey
+            h.host.openFromLibrary(chosen)
+            env.awaitState { it.existing !is OnlineLyricsExistingLyrics.Loading }
+            env.respond(json(record().toString()))
+            env.clock.advance(120_000L)
+            h.host.search(env.state.target!!.suggestedParameters.lookup())
+            env.selectReady(env.results().results.single().ref, OnlineLyricsFormat.SYNCED)
+
+            // The chosen song has no lyrics yet, so nothing is replaced and no confirmation is asked.
+            env.controller.requestSave().saved()
+            assertEquals(1, env.storage.rowsFor(chosen.toLyricsIdentity().trackKey).size)
+            assertTrue(env.storage.rowsFor(playing.toLyricsIdentity().trackKey).isEmpty())
+
+            val handoff = h.host.takeEditorHandoff()!!
+            assertEquals(chosen.toLyricsIdentity().trackKey, handoff.song.toLyricsIdentity().trackKey)
+        }
+    }
+
+    @Test fun aNowPlayingSessionShowsWritingAsInUse() = fileWriteTest { env, files, track ->
+        env.withHost { h ->
+            h.playing.value = track.toLyricsIdentity().trackKey
+            h.host.open(track)
+            env.awaitState { it.target != null }
+            assertEquals(OnlineLyricsFileWriteSupport.IN_USE, env.state.fileWriteSupport)
+            h.host.close()
+
+            h.host.openFromLibrary(song(id = 2L, displayName = "02 Undertow.flac"))
+            env.awaitState { it.target != null }
+            assertEquals(OnlineLyricsFileWriteSupport.SUPPORTED, env.state.fileWriteSupport)
+            assertEquals(0, files.inspections.get())
+        }
+    }
+
+    /** A library session for [chosen] with a ready selection; [chosen] is not the loaded track. */
+    private suspend fun Env.libraryReady(h: HostEnv, chosen: Song) {
+        h.load(song(id = 9L, displayName = "09 Elsewhere.flac"))
+        h.host.openFromLibrary(chosen)
+        awaitState { it.existing !is OnlineLyricsExistingLyrics.Loading }
+        respond(json(record().toString()))
+        clock.advance(120_000L)
+        h.host.search(state.target!!.suggestedParameters.lookup())
+        selectReady(results().results.single().ref, OnlineLyricsFormat.SYNCED)
+    }
+
+    @Test fun anInactiveLibrarySongIsWrittenAfterConfirmationAndPermission() = fileWriteTest { env, files, track ->
+        env.withHost { h ->
+            env.libraryReady(h, track)
+            h.host.requestFileWrite()
+            val confirmation = (env.fileWrite { it is OnlineLyricsFileWriteStatus.ConfirmationRequired }
+                as OnlineLyricsFileWriteStatus.ConfirmationRequired).confirmation
+            assertEquals(track.toLyricsIdentity().trackKey, confirmation.song.toLyricsIdentity().trackKey)
+            h.host.onFileWritePermissionResult(h.host.confirmFileWrite(confirmation)!!.id, granted = true)
+            assertTrue(env.fileWritten().changed)
+            assertEquals(1, files.writes.get())
+        }
+    }
+
+    @Test fun aLibrarySongHeldByPlaybackIsNotWritten() = fileWriteTest { env, files, track ->
+        env.withHost { h ->
+            env.libraryReady(h, track)
+            // For example a paused, preloaded or crossfade-standby period of another player.
+            h.usage.acquire(playbackKeys(track)).use {
+                h.host.requestFileWrite()
+                assertEquals(OnlineLyricsFileWriteProblem.PLAYBACK_CONFLICT, env.fileNotWritten())
+            }
+            assertEquals(0, files.inspections.get())
+            assertEquals(0, files.writeCalls.get())
+        }
+    }
+
+    @Test fun aSongThatBecomesHeldBeforeThePermissionAnswerIsNotWritten() = fileWriteTest { env, files, track ->
+        env.withHost { h ->
+            env.libraryReady(h, track)
+            h.host.requestFileWrite()
+            val confirmation = (env.fileWrite { it is OnlineLyricsFileWriteStatus.ConfirmationRequired }
+                as OnlineLyricsFileWriteStatus.ConfirmationRequired).confirmation
+            val authorization = h.host.confirmFileWrite(confirmation)!!
+            h.usage.acquire(playbackKeys(track)).use {
+                h.host.onFileWritePermissionResult(authorization.id, granted = true)
+                assertEquals(OnlineLyricsFileWriteProblem.PLAYBACK_CONFLICT, env.fileNotWritten())
+            }
+            assertEquals(0, files.writeCalls.get())
+        }
+    }
+
+    @Test fun aLibrarySongThatBecomesTheLoadedTrackIsNotWritten() = fileWriteTest { env, files, track ->
+        env.withHost { h ->
+            env.libraryReady(h, track)
+            h.load(track)
+            // Still the same library session, with its target unchanged.
+            assertEquals(OnlineLyricsSearchVisibility.OPEN, h.host.visibility.value)
+            assertEquals(track.toLyricsIdentity().trackKey, env.state.target?.trackKey)
+
+            h.host.requestFileWrite()
+
+            assertEquals(OnlineLyricsFileWriteProblem.PLAYBACK_CONFLICT, env.fileNotWritten())
+            assertEquals(0, files.writeCalls.get())
+        }
+    }
+
     @Test fun revokingLyricsClosesTheInterface() = sessionTest { env ->
         env.withHost { h ->
             h.host.open(song())
@@ -1351,6 +1537,361 @@ class OnlineLyricsSearchControllerTest {
         env.open(song())
         assertEquals(OnlineLyricsSaveProblem.NO_SELECTION, env.controller.requestSave().notSaved().problem)
         assertEquals(0, env.storage.commits.get())
+    }
+
+    // --- Writing to the music file -------------------------------------------------------------
+
+    /** A session whose music file is [FakeOnlineLyricsFileWriting]; what it writes, the repository reads. */
+    private fun fileWriteTest(block: suspend CoroutineScope.(Env, FakeOnlineLyricsFileWriting, Song) -> Unit) {
+        val files = FakeOnlineLyricsFileWriting()
+        val track = song()
+        sessionTest(fileWriting = files) { env ->
+            files.onWritten = { text -> env.embedded.set(embeddedLyrics(track, text)) }
+            this.block(env, files, track)
+        }
+    }
+
+    private suspend fun Env.fileWrite(predicate: (OnlineLyricsFileWriteStatus) -> Boolean): OnlineLyricsFileWriteStatus =
+        awaitState { predicate(it.fileWrite) }.fileWrite
+
+    private suspend fun Env.fileWriteConfirmation(): OnlineLyricsFileWriteConfirmation {
+        controller.requestFileWrite()
+        val status = fileWrite { it !is OnlineLyricsFileWriteStatus.Checking && it != OnlineLyricsFileWriteStatus.Idle }
+        assertTrue("Expected a confirmation, got $status", status is OnlineLyricsFileWriteStatus.ConfirmationRequired)
+        return (status as OnlineLyricsFileWriteStatus.ConfirmationRequired).confirmation
+    }
+
+    private suspend fun Env.fileWriteAuthorization(): OnlineLyricsFileWriteAuthorization {
+        val authorization = controller.confirmFileWrite(fileWriteConfirmation())
+        assertNotNull(authorization)
+        return authorization!!
+    }
+
+    private fun OnlineLyricsFileWriteStatus.finished() = this is OnlineLyricsFileWriteStatus.Written ||
+        this is OnlineLyricsFileWriteStatus.NotWritten || this is OnlineLyricsFileWriteStatus.Restored ||
+        this == OnlineLyricsFileWriteStatus.RecoveryFailed
+
+    private suspend fun Env.fileWritten(): OnlineLyricsFileWritten {
+        val status = fileWrite { it.finished() }
+        assertTrue("Expected a verified write, got $status", status is OnlineLyricsFileWriteStatus.Written)
+        return (status as OnlineLyricsFileWriteStatus.Written).written
+    }
+
+    private suspend fun Env.fileNotWritten(): OnlineLyricsFileWriteProblem {
+        val status = fileWrite { it.finished() }
+        assertTrue("Expected nothing written, got $status", status is OnlineLyricsFileWriteStatus.NotWritten)
+        return (status as OnlineLyricsFileWriteStatus.NotWritten).problem
+    }
+
+    @Test fun writingToTheFileNeedsAnInspectedConfirmationAndThenPermission() = fileWriteTest { env, files, track ->
+        val prepared = env.prepared(track)
+        assertEquals(OnlineLyricsFileWriteSupport.SUPPORTED, env.state.fileWriteSupport)
+        assertEquals(OnlineLyricsFileWriteStatus.Idle, env.state.fileWrite)
+
+        val confirmation = env.fileWriteConfirmation()
+        assertEquals(track.id, confirmation.song.id)
+        assertEquals(prepared.provenance, confirmation.provenance)
+        assertEquals(prepared.source.revision, confirmation.documentRevision)
+        assertFalse(confirmation.replacesEmbedded)
+        assertFalse(confirmation.appManagedShown)
+        assertFalse(confirmation.synthetic)
+        assertEquals(1, files.inspections.get())
+
+        val authorization = env.controller.confirmFileWrite(confirmation)!!
+        assertTrue(env.state.fileWrite is OnlineLyricsFileWriteStatus.AwaitingPermission)
+        // One confirmation leads to one permission request.
+        assertNull(env.controller.confirmFileWrite(confirmation))
+        assertEquals(0, files.writeCalls.get())
+        val invalidationsBefore = env.invalidations.size
+
+        env.controller.onFileWritePermissionResult(authorization.id, granted = true, targetInUse = false)
+        val written = env.fileWritten()
+
+        assertTrue(written.changed)
+        assertEquals(prepared.source.originalText, files.writtenText)
+        assertEquals(1, files.published.get())
+        assertTrue(env.invalidations.drop(invalidationsBefore).any { it.trackKey == track.toLyricsIdentity().trackKey })
+        assertEquals(OnlineLyricsDisplayedSource.EMBEDDED, written.displayed)
+        assertEquals(OnlineLyricsOverrideRemoval.NotApplicable, written.removal)
+        // Nothing saved in the app and nothing more sent.
+        assertEquals(0, env.storage.commits.get())
+        assertEquals(1, env.connector.requests.size)
+    }
+
+    @Test fun replacingEmbeddedLyricsIsStatedInTheConfirmation() = fileWriteTest { env, files, track ->
+        files.embeddedText = "Embedded words"
+        env.embedded.set(embeddedLyrics(track, "Embedded words"))
+        env.prepared(track)
+        assertTrue(env.fileWriteConfirmation().replacesEmbedded)
+    }
+
+    @Test fun aWriteToTheTrackLoadedInThePlayerIsRefusedBeforeAnythingIsInspected() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        // Loaded, playing or paused: the player may hold the file open either way.
+        env.controller.requestFileWrite(targetInUse = true)
+        assertEquals(OnlineLyricsFileWriteProblem.PLAYBACK_CONFLICT, env.fileNotWritten())
+        assertEquals(0, files.inspections.get())
+        assertEquals(0, files.writeCalls.get())
+        // The selection is kept; once the track is no longer loaded, the write can be requested.
+        assertNotNull(env.state.selection)
+        env.fileWriteConfirmation()
+    }
+
+    @Test fun aTrackLoadedWhenPermissionIsAnsweredRefusesTheWrite() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        val authorization = env.fileWriteAuthorization()
+        env.controller.onFileWritePermissionResult(authorization.id, granted = true, targetInUse = true)
+        assertEquals(OnlineLyricsFileWriteProblem.PLAYBACK_CONFLICT, env.fileNotWritten())
+        assertEquals(0, files.writeCalls.get())
+        assertNull(files.writtenText)
+    }
+
+    @Test fun aWriteRefusedForAPendingRecoveryIsReportedAsSuch() = fileWriteTest { env, files, track ->
+        files.inspectionProblem = EmbeddedLyricsWriteProblem.RECOVERY_PENDING
+        env.prepared(track)
+        env.controller.requestFileWrite()
+        assertEquals(OnlineLyricsFileWriteProblem.RECOVERY_PENDING, env.fileNotWritten())
+        assertEquals(0, files.writeCalls.get())
+    }
+
+    @Test fun aDeniedPermissionWritesNothing() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        val authorization = env.fileWriteAuthorization()
+        env.controller.onFileWritePermissionResult(authorization.id, granted = false, targetInUse = false)
+        assertEquals(OnlineLyricsFileWriteProblem.PERMISSION_DENIED, env.fileNotWritten())
+        assertEquals(0, files.writeCalls.get())
+    }
+
+    @Test fun aLatePermissionResultNeverAuthorizesAnotherWrite() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        val first = env.fileWriteAuthorization()
+        env.controller.onFileWritePermissionResult(first.id, granted = false, targetInUse = false)
+        env.fileNotWritten()
+
+        val second = env.fileWriteAuthorization()
+        // The first request's result arriving again (e.g. after recreation) is ignored.
+        env.controller.onFileWritePermissionResult(first.id, granted = true, targetInUse = false)
+        assertTrue(env.state.fileWrite is OnlineLyricsFileWriteStatus.AwaitingPermission)
+        assertEquals(0, files.writeCalls.get())
+
+        env.controller.onFileWritePermissionResult(second.id, granted = true, targetInUse = false)
+        env.fileWritten()
+        assertEquals(1, files.writes.get())
+    }
+
+    @Test fun aConfirmationIsBoundToItsSelection() = fileWriteTest { env, files, track ->
+        env.prepared(track, OnlineLyricsFormat.SYNCED)
+        val confirmation = env.fileWriteConfirmation()
+        env.selectReady(env.state.selection!!.ref, OnlineLyricsFormat.PLAIN)
+        assertEquals(OnlineLyricsFileWriteStatus.Idle, env.state.fileWrite)
+
+        assertNull(env.controller.confirmFileWrite(confirmation))
+        assertEquals(OnlineLyricsFileWriteProblem.STALE_CONFIRMATION, env.fileNotWritten())
+        assertEquals(0, files.writeCalls.get())
+    }
+
+    @Test fun aFileChangedAfterConfirmationIsNotWritten() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        val authorization = env.fileWriteAuthorization()
+        files.revision = files.revision.copy(sizeBytes = 2000L)
+        env.controller.onFileWritePermissionResult(authorization.id, granted = true, targetInUse = false)
+        assertEquals(OnlineLyricsFileWriteProblem.FILE_CHANGED, env.fileNotWritten())
+        assertEquals(0, files.writes.get())
+    }
+
+    @Test fun cancellingBeforeTheCommitBoundaryWritesNothing() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        val gate = CompletableDeferred<Unit>()
+        files.beforeBoundary = gate
+        val authorization = env.fileWriteAuthorization()
+        env.controller.onFileWritePermissionResult(authorization.id, granted = true, targetInUse = false)
+        withTimeout(5_000) { files.writeStarted.await() }
+
+        env.controller.clearSelection()
+        assertEquals(OnlineLyricsFileWriteProblem.CANCELLED, env.fileNotWritten())
+        gate.complete(Unit)
+        assertFalse(withTimeout(5_000) { files.boundaryAnswered.await() })
+        env.joinControllerWork()
+        assertEquals(0, files.writes.get())
+        // The cancelled write's own late outcome does not replace what was reported.
+        assertEquals(OnlineLyricsFileWriteProblem.CANCELLED, env.fileNotWritten())
+    }
+
+    @Test fun aWriteCommittedBeforeCancellationIsReportedAsWritten() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        val gate = CompletableDeferred<Unit>()
+        files.afterBoundary = gate
+        val authorization = env.fileWriteAuthorization()
+        env.controller.onFileWritePermissionResult(authorization.id, granted = true, targetInUse = false)
+        assertTrue(withTimeout(5_000) { files.boundaryAnswered.await() })
+
+        // Past the boundary: changing the selection cannot undo or hide the write.
+        env.controller.clearSelection()
+        assertEquals(OnlineLyricsFileWriteStatus.Writing, env.state.fileWrite)
+        gate.complete(Unit)
+        assertTrue(env.fileWritten().changed)
+        assertEquals(1, files.writes.get())
+    }
+
+    @Test fun revocationBeforeTheFileWriteCommitBoundaryWritesNothingToTheFile() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        val gate = CompletableDeferred<Unit>()
+        files.beforeBoundary = gate
+        val authorization = env.fileWriteAuthorization()
+        env.controller.onFileWritePermissionResult(authorization.id, granted = true, targetInUse = false)
+        withTimeout(5_000) { files.writeStarted.await() }
+
+        env.policy.setFeatureEnabled(OnlineFeature.LYRICS, false)
+        assertEquals(OnlineLyricsFileWriteProblem.NOT_AUTHORIZED, env.fileNotWritten())
+        gate.complete(Unit)
+        assertFalse(withTimeout(5_000) { files.boundaryAnswered.await() })
+        assertEquals(0, files.writes.get())
+    }
+
+    @Test fun clearingTemporaryDataWhileAwaitingPermissionWritesNothing() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        val authorization = env.fileWriteAuthorization()
+        assertTrue(env.manager.clearTemporaryData())
+        assertEquals(OnlineLyricsFileWriteProblem.CANCELLED, env.fileNotWritten())
+
+        env.controller.onFileWritePermissionResult(authorization.id, granted = true, targetInUse = false)
+        env.joinControllerWork()
+        assertEquals(0, files.writeCalls.get())
+    }
+
+    @Test fun closingTheSessionWhileAwaitingPermissionWritesNothing() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        val authorization = env.fileWriteAuthorization()
+        env.controller.close()
+        env.controller.onFileWritePermissionResult(authorization.id, granted = true, targetInUse = false)
+        env.joinControllerWork()
+        assertEquals(0, files.writeCalls.get())
+        assertEquals(OnlineLyricsSessionState(), env.state)
+    }
+
+    @Test fun duplicateRequestsInspectAndWriteOnce() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        val gate = CompletableDeferred<Unit>()
+        files.afterBoundary = gate
+        val confirmation = env.fileWriteConfirmation()
+        env.controller.requestFileWrite()
+        val authorization = env.controller.confirmFileWrite(confirmation)!!
+        env.controller.onFileWritePermissionResult(authorization.id, granted = true, targetInUse = false)
+        env.controller.onFileWritePermissionResult(authorization.id, granted = true, targetInUse = false)
+        env.controller.requestFileWrite()
+        gate.complete(Unit)
+        env.fileWritten()
+        env.joinControllerWork()
+        assertEquals(1, files.inspections.get())
+        assertEquals(1, files.writeCalls.get())
+    }
+
+    @Test fun unsupportedFilesAndRefusedInspectionsAreExplained() = fileWriteTest { env, files, track ->
+        files.support = OnlineLyricsFileWriteSupport.UNSUPPORTED_FORMAT
+        env.prepared(track)
+        assertEquals(OnlineLyricsFileWriteSupport.UNSUPPORTED_FORMAT, env.state.fileWriteSupport)
+        env.controller.requestFileWrite()
+        assertEquals(OnlineLyricsFileWriteProblem.UNSUPPORTED_FORMAT, env.fileNotWritten())
+        assertEquals(0, files.inspections.get())
+
+        env.controller.close()
+        files.support = OnlineLyricsFileWriteSupport.SUPPORTED
+        files.inspectionProblem = io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteProblem.AMBIGUOUS_EXISTING_LYRICS
+        env.prepared(track)
+        env.controller.requestFileWrite()
+        assertEquals(OnlineLyricsFileWriteProblem.AMBIGUOUS_EXISTING_LYRICS, env.fileNotWritten())
+        assertEquals(0, files.writeCalls.get())
+    }
+
+    @Test fun lyricsAlreadyInTheFileNeedNoWrite() = fileWriteTest { env, files, track ->
+        val prepared = env.prepared(track)
+        files.embeddedText = prepared.source.originalText
+        env.controller.requestFileWrite()
+        assertFalse(env.fileWritten().changed)
+        assertEquals(0, files.writeCalls.get())
+        assertEquals(0, files.published.get())
+    }
+
+    @Test fun aRestoredOrUnrecoverableWriteIsNeverReportedAsWritten() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        files.outcome = io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteResult.Restored(verificationFailed = true)
+        env.controller.onFileWritePermissionResult(env.fileWriteAuthorization().id, granted = true, targetInUse = false)
+        val restored = env.fileWrite { it.finished() }
+        assertTrue((restored as OnlineLyricsFileWriteStatus.Restored).verificationFailed)
+
+        files.outcome = io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteResult.RecoveryFailed
+        env.controller.onFileWritePermissionResult(env.fileWriteAuthorization().id, granted = true, targetInUse = false)
+        assertEquals(OnlineLyricsFileWriteStatus.RecoveryFailed, env.fileWrite { it == OnlineLyricsFileWriteStatus.RecoveryFailed })
+        assertEquals(0, files.published.get())
+    }
+
+    @Test fun anIdenticalOverrideStillShownIsOfferedForRemovalOnRequest() = fileWriteTest { env, files, track ->
+        val prepared = env.prepared(track)
+        env.controller.requestSave().saved()
+        val confirmation = env.fileWriteConfirmation()
+        assertTrue(confirmation.appManagedShown)
+        env.controller.onFileWritePermissionResult(env.controller.confirmFileWrite(confirmation)!!.id, granted = true, targetInUse = false)
+
+        val written = env.fileWritten()
+        // The override keeps precedence over the embedded lyrics just written.
+        assertEquals(OnlineLyricsDisplayedSource.APP_MANAGED, written.displayed)
+        val offer = (written.removal as OnlineLyricsOverrideRemoval.Offered).offer
+        assertEquals(1, env.storage.allRows().size)
+        assertEquals(0, env.storage.removals.get())
+
+        env.controller.removeRedundantOverride(offer)
+        val removed = env.fileWrite { (it as? OnlineLyricsFileWriteStatus.Written)?.written?.removal is OnlineLyricsOverrideRemoval.Removed }
+        assertEquals(OnlineLyricsDisplayedSource.EMBEDDED,
+            ((removed as OnlineLyricsFileWriteStatus.Written).written.removal as OnlineLyricsOverrideRemoval.Removed).displayed)
+        assertTrue(env.storage.allRows().isEmpty())
+        val found = env.repository.findLyrics(track.toLyricsIdentity()) as LyricsLookupResult.Found
+        assertEquals(prepared.source.originalText, files.writtenText)
+        assertTrue(found.lyrics.source is LyricsSource.Embedded)
+    }
+
+    @Test fun aDifferentOverrideIsNeverOfferedForRemoval() = fileWriteTest { env, files, track ->
+        env.storage.put(track.toLyricsIdentity().trackKey, "Words the user edited")
+        env.prepared(track)
+        env.controller.onFileWritePermissionResult(env.fileWriteAuthorization().id, granted = true, targetInUse = false)
+        val written = env.fileWritten()
+        assertEquals(OnlineLyricsDisplayedSource.APP_MANAGED, written.displayed)
+        assertEquals(OnlineLyricsOverrideRemoval.Differs, written.removal)
+    }
+
+    @Test fun anOverrideChangedAfterTheOfferIsNotRemoved() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        env.controller.requestSave().saved()
+        env.controller.onFileWritePermissionResult(env.fileWriteAuthorization().id, granted = true, targetInUse = false)
+        val offer = (env.fileWritten().removal as OnlineLyricsOverrideRemoval.Offered).offer
+        val row = env.storage.allRows().single()
+        env.storage.put(track.toLyricsIdentity().trackKey, "Edited meanwhile", id = row.id)
+
+        env.controller.removeRedundantOverride(offer)
+        val status = env.fileWrite { (it as? OnlineLyricsFileWriteStatus.Written)?.written?.removal is OnlineLyricsOverrideRemoval.NotRemoved }
+        assertTrue(((status as OnlineLyricsFileWriteStatus.Written).written.removal as OnlineLyricsOverrideRemoval.NotRemoved).changed)
+        assertEquals("Edited meanwhile", env.storage.allRows().single().sourceBytes.toString(Charsets.UTF_8))
+    }
+
+    @Test fun theHostRefusesToWriteTheTrackLoadedInThePlayerEvenWhilePaused() = fileWriteTest { env, files, track ->
+        env.withHost { h ->
+            // Loaded (the host cannot tell playing from paused, and need not: both may hold the file open).
+            h.playing.value = track.toLyricsIdentity().trackKey
+            h.host.open(track)
+            env.awaitState { it.existing !is OnlineLyricsExistingLyrics.Loading }
+            env.respond(json(record().toString()))
+            env.clock.advance(120_000L)
+            h.host.search(env.state.target!!.suggestedParameters.lookup())
+            env.selectReady(env.results().results.single().ref, OnlineLyricsFormat.SYNCED)
+
+            h.host.requestFileWrite()
+
+            assertEquals(OnlineLyricsFileWriteProblem.PLAYBACK_CONFLICT, env.fileNotWritten())
+            assertEquals(0, files.inspections.get())
+            assertEquals(0, files.writeCalls.get())
+            // Nothing about playback was changed: the session (and the loaded track) remain.
+            assertEquals(track.toLyricsIdentity().trackKey, h.playing.value)
+            assertNotNull(env.state.selection)
+        }
     }
 
     private companion object {

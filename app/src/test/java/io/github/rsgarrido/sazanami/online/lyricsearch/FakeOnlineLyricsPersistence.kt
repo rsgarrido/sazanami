@@ -129,6 +129,28 @@ internal class FakeOnlineLyricsPersistence : OnlineLyricsPersistence, LyricsOver
         }
     }
 
+    val removals = AtomicInteger()
+
+    /** The store's removal checks: restore epoch, a single matching row, then identity and revision. */
+    override suspend fun removeOverride(
+        target: SongLyricsIdentity,
+        overrideId: String,
+        overrideRevision: String,
+        epoch: String
+    ): LyricsEditError? = transaction.withLock {
+        removals.incrementAndGet()
+        if (epochValue != epoch) return@withLock LyricsEditError.RESTORE_CONFLICT
+        if (failWrite) return@withLock LyricsEditError.STORAGE
+        synchronized(rows) {
+            val list = rows[target.trackKey].orEmpty()
+            if (list.size > 1) return@withLock LyricsEditError.TARGET_AMBIGUOUS
+            val row = list.singleOrNull() ?: return@withLock LyricsEditError.REVISION_CONFLICT
+            if (row.id != overrideId || row.revision != overrideRevision) return@withLock LyricsEditError.REVISION_CONFLICT
+            rows.remove(target.trackKey)
+        }
+        null
+    }
+
     private fun timing(source: LyricsSourceDocument): String =
         SourcedLyrics(parser.project(source), LyricsSource.LocalOverride("")).timing.name
 }

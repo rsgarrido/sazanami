@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.library
 
+import io.github.rsgarrido.sazanami.ui.lyrics.rememberLibraryLyricsSearchAction
 import io.github.rsgarrido.sazanami.ui.readableContentWidth
 
 import android.R
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.ListItem
@@ -97,6 +99,7 @@ fun SongList(
     }
     val ratingUi = LocalSongRatingUi.current
     val homePinUi = LocalHomePinUi.current
+    val libraryLyricsSearch = rememberLibraryLyricsSearchAction()
     val libraryQueueUi = LocalLibraryQueueUi.current
     val rateSongLabel = stringResource(AppR.string.rate_song)
     val rememberedListState = rememberLazyListState()
@@ -264,6 +267,7 @@ fun SongList(
                                 rateSongLabel = rateSongLabel,
                                 onRateSongClick = ratingUi.onOpen,
                                 homePinAction = homePinUi.actionForSong(song),
+                                onSearchLyricsOnlineClick = libraryLyricsSearch,
                                 resolveString = resources::getString,
                                 resolveArtworkDescription = { resources.getString(AppR.string.library_song_album_art_for, it) }
                             )
@@ -346,6 +350,7 @@ fun SongList(
                                 rateSongLabel = rateSongLabel,
                                 onRateSongClick = ratingUi.onOpen,
                                 homePinAction = homePinUi.actionForSong(song),
+                                onSearchLyricsOnlineClick = libraryLyricsSearch,
                                 resolveString = resources::getString,
                                 resolveArtworkDescription = { resources.getString(AppR.string.library_song_album_art_for, it) }
                             )
@@ -391,6 +396,8 @@ internal fun songActionSheetTarget(
     rateSongLabel: String,
     onRateSongClick: (Song) -> Unit,
     homePinAction: LibraryItemAction? = null,
+    /** Null where online lyrics search is not offered; never offered for a multi-selection. */
+    onSearchLyricsOnlineClick: ((Song) -> Unit)? = null,
     resolveString: (Int) -> String,
     resolveArtworkDescription: (String) -> String
 ): LibraryItemActionSheetTarget {
@@ -471,6 +478,16 @@ internal fun songActionSheetTarget(
                     onClick = { onEditSongTagsClick(song) }
                 )
             )
+            onSearchLyricsOnlineClick?.let { search ->
+                add(
+                    LibraryItemAction(
+                        label = resolveString(AppR.string.online_lyrics_search_from_library),
+                        icon = Icons.Filled.Search,
+                        id = LibraryActionId.SEARCH_LYRICS_ONLINE,
+                        onClick = { search(song) }
+                    )
+                )
+            }
         }
     )
 }

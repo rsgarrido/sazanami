@@ -26,9 +26,20 @@ import io.github.rsgarrido.sazanami.player.replaygain.parseReplayGainPeak
 import org.jaudiotagger.tag.TagField
 import org.jaudiotagger.tag.TagTextField
 
-class TagEditorRepository {
+/**
+ * [recoveryPending] answers whether an interrupted embedded lyrics write to a file is unresolved
+ * ([EmbeddedLyricsRecovery.isPending]); such a file is not modified until it is resolved, so the
+ * kept copy stays a faithful copy of the original.
+ */
+class TagEditorRepository internal constructor(
+    private val recoveryPending: (File) -> Boolean
+) {
+    constructor() : this({ false })
 
     private val metadataReader = EmbeddedMetadataReader()
+
+    /** Shared with embedded lyrics writes, so two writes to one file never interleave. */
+    private val writeLocks = MetadataFileWriteLocks.shared
 
     init {
         Logger.getLogger("org.jaudiotagger").level = Level.OFF
@@ -109,6 +120,17 @@ class TagEditorRepository {
             return TagEditorResult(TagEditorOutcome.FILE_MISSING)
         }
 
+        return writeLocks.acquire(file).use {
+            if (recoveryPending(file)) return@use TagEditorResult(TagEditorOutcome.RECOVERY_PENDING)
+            writeTagsLocked(file, song, editedTags)
+        }
+    }
+
+    private fun writeTagsLocked(
+        file: File,
+        song: Song,
+        editedTags: EditableSongTags
+    ): TagEditorResult {
         return try {
             val writeTarget = MetadataTagIO.openForWrite(file)
             val tag = writeTarget.tag
@@ -154,6 +176,19 @@ class TagEditorRepository {
             return TagEditorResult(TagEditorOutcome.FILE_MISSING)
         }
 
+        return writeLocks.acquire(audioFileOnDisk).use {
+            if (recoveryPending(audioFileOnDisk)) return@use TagEditorResult(TagEditorOutcome.RECOVERY_PENDING)
+            writeTagsAndArtworkLocked(context, audioFileOnDisk, song, editedTags, artworkUri)
+        }
+    }
+
+    private fun writeTagsAndArtworkLocked(
+        context: Context,
+        audioFileOnDisk: File,
+        song: Song,
+        editedTags: EditableSongTags,
+        artworkUri: Uri?
+    ): TagEditorResult {
         var temporaryArtworkFile: File? = null
         var selectedArtworkHash: String? = null
 
@@ -311,6 +346,24 @@ class TagEditorRepository {
                 ExplicitPatchFailureKind.WRITE
             )
         }
+        return writeLocks.acquire(file).use {
+            if (recoveryPending(file)) {
+                return@use ExplicitMetadataPatchResult(
+                    false,
+                    "An interrupted lyrics write to this file is not resolved yet.",
+                    ExplicitPatchFailureKind.RECOVERY_PENDING
+                )
+            }
+            writeExplicitMetadataPatchLocked(context, file, edits, artworkEdit)
+        }
+    }
+
+    private fun writeExplicitMetadataPatchLocked(
+        context: Context,
+        file: File,
+        edits: Map<FieldKey, MetadataTextEdit>,
+        artworkEdit: BatchArtworkExecutionEdit
+    ): ExplicitMetadataPatchResult {
         var temporaryArtworkFile: File? = null
         return try {
             metadataEditValidationMessage(edits)?.let { message ->

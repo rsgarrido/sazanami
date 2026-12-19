@@ -3,6 +3,7 @@ package io.github.rsgarrido.sazanami.online.lyricsearch
 import io.github.rsgarrido.sazanami.data.local.LyricsOverrideEntity
 import io.github.rsgarrido.sazanami.lyrics.LyricsCommitResult
 import io.github.rsgarrido.sazanami.lyrics.LyricsDraftState
+import io.github.rsgarrido.sazanami.lyrics.LyricsEditError
 import io.github.rsgarrido.sazanami.lyrics.LyricsOverrideStore
 import io.github.rsgarrido.sazanami.lyrics.LyricsSourceDocument
 import io.github.rsgarrido.sazanami.lyrics.LyricsTiming
@@ -34,9 +35,28 @@ internal interface OnlineLyricsPersistence {
         baseline: LyricsDraftState,
         guard: () -> Boolean
     ): LyricsCommitResult?
+
+    /**
+     * Removes [target]'s override through the store's own removal, only if it is still the row
+     * [overrideId] at [overrideRevision] and no backup was restored since [epoch]. An editor draft
+     * for the target is kept. Null when removed; otherwise the store's reason.
+     */
+    suspend fun removeOverride(target: SongLyricsIdentity, overrideId: String, overrideRevision: String, epoch: String): LyricsEditError?
 }
 
 internal class OverrideStoreOnlineLyricsPersistence(private val store: LyricsOverrideStore) : OnlineLyricsPersistence {
+    override suspend fun removeOverride(
+        target: SongLyricsIdentity,
+        overrideId: String,
+        overrideRevision: String,
+        epoch: String
+    ): LyricsEditError? = store.remove(
+        target,
+        LyricsDraftState(epoch = epoch, originId = "", originRevision = "", overrideId = overrideId,
+            overrideRevision = overrideRevision, baselineChecksum = ""),
+        retainDraft = true
+    )
+
     override suspend fun epoch(): String = store.epoch()
 
     override suspend fun associated(target: SongLyricsIdentity): List<LyricsOverrideEntity> = store.associated(target)

@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 
 @Immutable
 enum class LibraryActionId {
-    HOME_PIN, RATE_SONG, EDIT_TAGS, PLAY, SHUFFLE, EDIT_ALBUM_METADATA
+    HOME_PIN, RATE_SONG, EDIT_TAGS, PLAY, SHUFFLE, EDIT_ALBUM_METADATA, SEARCH_LYRICS_ONLINE
 }
 
 @Immutable

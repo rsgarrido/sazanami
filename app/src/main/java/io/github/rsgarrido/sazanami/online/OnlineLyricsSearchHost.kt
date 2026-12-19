@@ -1,13 +1,20 @@
 package io.github.rsgarrido.sazanami.online
 
 import android.content.Context
+import io.github.rsgarrido.sazanami.data.PlaybackFileUsage
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.lyrics.LocalLyricsRepository
 import io.github.rsgarrido.sazanami.lyrics.LyricsOverrideStore
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsFormat
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFeatureAvailability
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsCandidateRef
+import io.github.rsgarrido.sazanami.online.lyricsearch.AndroidOnlineLyricsFileRecovering
+import io.github.rsgarrido.sazanami.online.lyricsearch.AndroidOnlineLyricsFileWriting
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileRecoveryController
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsEditorHandoff
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteAuthorization
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteConfirmation
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsOverrideRemovalOffer
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsQuery
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsSaveConfirmation
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsSearchController
@@ -62,7 +69,15 @@ internal class OnlineLyricsSearchHost(
     private val policy: () -> OnlineAccessPolicy,
     private val createController: (OnlineLyricsSource) -> OnlineLyricsSearchController,
     currentTrackKey: Flow<String?>,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    /**
+     * Resolves embedded lyrics writes that ended unresolved (for example when the process died
+     * while writing). Independent of online access: a kept copy is offered even if the feature
+     * is later turned off. Null where file writing is not composed.
+     */
+    val recovery: OnlineLyricsFileRecoveryController? = null,
+    /** Which files playback sources hold; a held target is never written. */
+    private val playbackUsage: PlaybackFileUsage = PlaybackFileUsage.shared
 ) {
     /** The source results come from, or null when online lyrics do not exist in this build. */
     val source: OnlineLyricsSource? = availability.sourceOrNull
@@ -71,8 +86,14 @@ internal class OnlineLyricsSearchHost(
     // Guarded by [lock].
     private var accessWatch: Job? = null
     private var trackKey: String? = null
+    // Whether the open session was started from the library for an explicitly chosen song.
+    private var libraryBound = false
 
     private val controller = MutableStateFlow<OnlineLyricsSearchController?>(null)
+    private val _handledTrackKey = MutableStateFlow<String?>(null)
+
+    /** The loaded track key whose change has been fully handled; lets tests synchronize with it. */
+    internal val handledTrackKey: StateFlow<String?> = _handledTrackKey.asStateFlow()
     private val _visibility = MutableStateFlow(OnlineLyricsSearchVisibility.HIDDEN)
 
     val visibility: StateFlow<OnlineLyricsSearchVisibility> = _visibility.asStateFlow()
@@ -98,13 +119,26 @@ internal class OnlineLyricsSearchHost(
         if (source != null) {
             scope.launch { currentTrackKey.distinctUntilChanged().collect(::onCurrentTrackChanged) }
         }
+        // The later lifecycle point at which an interrupted commit is detected: every app start.
+        recovery?.refresh()
     }
 
     /**
-     * Opens the interface for [song] with a new session. Ignored unless the feature is available
-     * and authorized. Reads local lyrics only; never sends a request.
+     * Opens the interface for [song], the loaded track (Now Playing), with a new session that
+     * follows playback: it ends when the loaded track changes, and writing to the file is not
+     * offered. Ignored unless the feature is available and authorized. Reads local lyrics only;
+     * never sends a request.
      */
-    fun open(song: Song): Boolean {
+    fun open(song: Song): Boolean = open(song, fromLibrary = false)
+
+    /**
+     * Opens the interface for [song], chosen in the library, with a new session bound to that
+     * song: playback changes neither retarget nor end it, and nothing about playback, the queue
+     * or shuffle is touched. Writing to the file is offered while no playback source holds it.
+     */
+    fun openFromLibrary(song: Song): Boolean = open(song, fromLibrary = true)
+
+    private fun open(song: Song, fromLibrary: Boolean): Boolean {
         val source = source ?: return false
         val access = policy()
         if (!access.isAuthorized(OnlineFeature.LYRICS)) return false
@@ -118,7 +152,8 @@ internal class OnlineLyricsSearchHost(
         }
         // A new session each time the interface opens: nothing from an earlier one is shown.
         current.close()
-        current.open(song)
+        synchronized(lock) { libraryBound = fromLibrary }
+        current.open(song, playbackBound = !fromLibrary)
         _visibility.value = OnlineLyricsSearchVisibility.OPEN
         return true
     }
@@ -162,6 +197,46 @@ internal class OnlineLyricsSearchHost(
         controller.value?.refreshExisting()
     }
 
+    /** Inspects the target's music file and asks for confirmation; writes nothing yet. */
+    fun requestFileWrite() {
+        if (_visibility.value != OnlineLyricsSearchVisibility.OPEN) return
+        val current = controller.value ?: return
+        current.requestFileWrite(targetInUse = isInUse(current))
+    }
+
+    /** The authorization to request the platform's write permission with, or null if stale. */
+    fun confirmFileWrite(confirmation: OnlineLyricsFileWriteConfirmation): OnlineLyricsFileWriteAuthorization? =
+        controller.value?.confirmFileWrite(confirmation)
+
+    /** Reports the permission answer for [authorizationId]; the player is checked again first. */
+    fun onFileWritePermissionResult(authorizationId: Long, granted: Boolean) {
+        val current = controller.value ?: return
+        current.onFileWritePermissionResult(authorizationId, granted, targetInUse = isInUse(current))
+    }
+
+    /**
+     * Whether the session's target is the loaded track, or any playback source holds its file
+     * (a paused, preloaded or crossfade-standby period, or USB Direct input). Checked when a write
+     * is requested and when permission is answered; the writer checks again and fences the file
+     * immediately before modifying it.
+     */
+    private fun isInUse(current: OnlineLyricsSearchController): Boolean {
+        val target = current.state.value.target ?: return true
+        val loaded = synchronized(lock) { trackKey }
+        if (loaded != null && loaded == target.trackKey) return true
+        // URI names only: no file system access on the main thread. The writer checks again with
+        // the file's canonical path, off the main thread, before fencing it.
+        return playbackUsage.isHeld(PlaybackFileUsage.keys(target.song.uri.toString()))
+    }
+
+    fun dismissFileWriteConfirmation() {
+        controller.value?.dismissFileWriteConfirmation()
+    }
+
+    fun removeRedundantOverride(offer: OnlineLyricsOverrideRemovalOffer) {
+        controller.value?.removeRedundantOverride(offer)
+    }
+
     /**
      * Takes the current selection for the lyrics editor and closes the interface, or returns null
      * (leaving it open) if the selection cannot be handed over.
@@ -173,8 +248,18 @@ internal class OnlineLyricsSearchHost(
     }
 
     private fun onCurrentTrackChanged(key: String?) {
-        val previous = synchronized(lock) { trackKey.also { trackKey = key } }
+        try {
+            handleTrackChange(key)
+        } finally {
+            _handledTrackKey.value = key
+        }
+    }
+
+    private fun handleTrackChange(key: String?) {
+        val (previous, bound) = synchronized(lock) { trackKey.also { trackKey = key } to libraryBound }
         if (previous == key) return
+        // A library session keeps its explicitly chosen target while unrelated playback continues.
+        if (bound) return
         val target = controller.value?.state?.value?.target
         if (_visibility.value == OnlineLyricsSearchVisibility.OPEN && target != null && target.trackKey != key) {
             controller.value?.close()
@@ -194,6 +279,7 @@ internal class OnlineLyricsSearchHost(
             availability: OnlineLyricsFeatureAvailability = OnlineLyricsFeatureAvailability.current
         ): OnlineLyricsSearchHost {
             val appContext = context.applicationContext
+            val recovery = OnlineLyricsFileRecoveryController(scope, AndroidOnlineLyricsFileRecovering(appContext, repository))
             return OnlineLyricsSearchHost(
                 availability = availability,
                 policy = { OnlineAccessPolicy.getInstance(appContext) },
@@ -204,11 +290,13 @@ internal class OnlineLyricsSearchHost(
                         repository = repository,
                         persistence = OverrideStoreOnlineLyricsPersistence(overrides),
                         scope = scope,
-                        source = source
+                        source = source,
+                        fileWriting = AndroidOnlineLyricsFileWriting(appContext, overrides)
                     )
                 },
                 currentTrackKey = currentTrackKey,
-                scope = scope
+                scope = scope,
+                recovery = recovery
             )
         }
     }

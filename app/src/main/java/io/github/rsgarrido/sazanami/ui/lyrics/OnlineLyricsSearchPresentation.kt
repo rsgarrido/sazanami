@@ -17,7 +17,11 @@ import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsMatchLevel
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsMatchNote
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsPreparationProblem
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsRecordingVersion
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsDisplayedSource
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsExistingLyrics
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteProblem
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteStatus
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsOverrideRemoval
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsOrigin
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsQuery
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsSaveOutcome
@@ -329,3 +333,80 @@ internal fun saveOutcomeMessage(outcome: OnlineLyricsSaveOutcome): OnlineLyricsM
 /** The save failed because local lyrics changed: the user reviews them instead of overwriting. */
 internal fun saveNeedsReview(outcome: OnlineLyricsSaveOutcome?): Boolean =
     outcome is OnlineLyricsSaveOutcome.NotSaved && outcome.problem == OnlineLyricsSaveProblem.LOCAL_LYRICS_CHANGED
+
+/** A file write is being checked, authorized or written: no second request, no format change. */
+internal fun fileWriteBusy(status: OnlineLyricsFileWriteStatus): Boolean =
+    status == OnlineLyricsFileWriteStatus.Checking || status == OnlineLyricsFileWriteStatus.Writing ||
+        status is OnlineLyricsFileWriteStatus.AwaitingPermission ||
+        status is OnlineLyricsFileWriteStatus.ConfirmationRequired
+
+/** The progress text while [fileWriteBusy] (but not while the confirmation is shown). */
+internal fun fileWriteProgressMessage(status: OnlineLyricsFileWriteStatus): Int? = when (status) {
+    OnlineLyricsFileWriteStatus.Checking -> R.string.online_lyrics_write_checking
+    is OnlineLyricsFileWriteStatus.AwaitingPermission -> R.string.online_lyrics_write_waiting_permission
+    OnlineLyricsFileWriteStatus.Writing -> R.string.online_lyrics_write_writing
+    else -> null
+}
+
+/**
+ * The outcome of a file write. After a verified write, the message also says which lyrics the
+ * app shows, so a write is never presented as making the embedded lyrics active when a saved
+ * override or external lyrics file still takes precedence.
+ */
+internal fun fileWriteOutcomeMessages(status: OnlineLyricsFileWriteStatus): List<OnlineLyricsMessage> = when (status) {
+    is OnlineLyricsFileWriteStatus.Written -> {
+        val written = status.written
+        listOfNotNull(
+            OnlineLyricsMessage(if (written.changed) R.string.online_lyrics_write_done else R.string.online_lyrics_write_already),
+            displayedAfterWrite(written.displayed)?.let(::OnlineLyricsMessage),
+            overrideRemovalMessage(written.removal)
+        )
+    }
+    is OnlineLyricsFileWriteStatus.NotWritten -> listOf(
+        OnlineLyricsMessage(fileWriteProblemMessage(status.problem), error = status.problem != OnlineLyricsFileWriteProblem.CANCELLED)
+    )
+    is OnlineLyricsFileWriteStatus.Restored -> listOf(
+        OnlineLyricsMessage(
+            if (status.verificationFailed) R.string.online_lyrics_write_restored_unverified else R.string.online_lyrics_write_restored,
+            error = true
+        )
+    )
+    OnlineLyricsFileWriteStatus.RecoveryFailed -> listOf(OnlineLyricsMessage(R.string.online_lyrics_write_recovery_failed, error = true))
+    else -> emptyList()
+}
+
+internal fun displayedAfterWrite(displayed: OnlineLyricsDisplayedSource): Int? = when (displayed) {
+    OnlineLyricsDisplayedSource.APP_MANAGED -> R.string.online_lyrics_write_shown_app_managed
+    OnlineLyricsDisplayedSource.EXTERNAL_FILE -> R.string.online_lyrics_write_shown_external
+    OnlineLyricsDisplayedSource.EMBEDDED -> R.string.online_lyrics_write_shown_embedded
+    OnlineLyricsDisplayedSource.UNKNOWN -> null
+}
+
+private fun overrideRemovalMessage(removal: OnlineLyricsOverrideRemoval): OnlineLyricsMessage? = when (removal) {
+    OnlineLyricsOverrideRemoval.Removing -> OnlineLyricsMessage(R.string.online_lyrics_remove_override_removing)
+    is OnlineLyricsOverrideRemoval.Removed -> OnlineLyricsMessage(R.string.online_lyrics_remove_override_done)
+    is OnlineLyricsOverrideRemoval.NotRemoved -> OnlineLyricsMessage(
+        if (removal.changed) R.string.online_lyrics_remove_override_changed else R.string.online_lyrics_remove_override_failed,
+        error = true
+    )
+    else -> null
+}
+
+internal fun fileWriteProblemMessage(problem: OnlineLyricsFileWriteProblem): Int = when (problem) {
+    OnlineLyricsFileWriteProblem.NOT_WRITABLE -> R.string.online_lyrics_write_not_writable
+    OnlineLyricsFileWriteProblem.STALE_CONFIRMATION -> R.string.online_lyrics_write_stale
+    OnlineLyricsFileWriteProblem.NOT_AUTHORIZED -> R.string.online_lyrics_write_not_authorized
+    OnlineLyricsFileWriteProblem.PERMISSION_DENIED -> R.string.online_lyrics_write_permission_denied
+    OnlineLyricsFileWriteProblem.UNSUPPORTED_FORMAT -> R.string.online_lyrics_write_unsupported
+    OnlineLyricsFileWriteProblem.UNREADABLE_METADATA -> R.string.online_lyrics_write_unreadable
+    OnlineLyricsFileWriteProblem.UNSUPPORTED_EXISTING_LYRICS -> R.string.online_lyrics_write_unsupported_existing
+    OnlineLyricsFileWriteProblem.AMBIGUOUS_EXISTING_LYRICS -> R.string.online_lyrics_write_ambiguous
+    OnlineLyricsFileWriteProblem.FILE_UNAVAILABLE -> R.string.online_lyrics_write_unavailable
+    OnlineLyricsFileWriteProblem.FILE_CHANGED -> R.string.online_lyrics_write_changed
+    OnlineLyricsFileWriteProblem.PLAYBACK_CONFLICT -> R.string.online_lyrics_write_playback
+    OnlineLyricsFileWriteProblem.RECOVERY_PENDING -> R.string.online_lyrics_write_recovery_pending
+    OnlineLyricsFileWriteProblem.WRITE_IN_PROGRESS -> R.string.online_lyrics_write_in_progress
+    OnlineLyricsFileWriteProblem.CANCELLED -> R.string.online_lyrics_write_cancelled
+    OnlineLyricsFileWriteProblem.WRITE_FAILED -> R.string.online_lyrics_write_failed
+    OnlineLyricsFileWriteProblem.VERIFICATION_FAILED -> R.string.online_lyrics_write_verification_failed
+}

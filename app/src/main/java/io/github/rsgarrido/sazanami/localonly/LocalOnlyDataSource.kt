@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.session.MediaSession
+import io.github.rsgarrido.sazanami.data.PlaybackFileUsage
 
 /**
  * Media3 [DataSource] that only opens local resources.
@@ -48,6 +49,8 @@ class LocalOnlyDataSource internal constructor(
 
     override fun open(dataSpec: DataSpec): Long {
         LocalResourcePolicy.requireLocalScheme(dataSpec.uri.scheme)
+        // On a loading thread: an in-app write committing this file finishes before any read.
+        PlaybackFileUsage.shared.awaitUnfenced(PlaybackFileUsage.keys(dataSpec.uri.toString()))
         return delegate.open(dataSpec)
     }
 
@@ -68,15 +71,16 @@ class LocalOnlyDataSource internal constructor(
  * (media and any subtitle sidecars), with DRM disabled. Sazanami plays no DRM content, and DRM
  * license requests use Media3's own HTTP data source rather than the player's DataSource.
  * Items without a DRM configuration already resolve to DRM_UNSUPPORTED, so local playback is
- * unchanged.
+ * unchanged. Every player built with it records the files it holds ([PlaybackFileTrackingMediaSourceFactory]).
  */
 @OptIn(UnstableApi::class)
 fun localOnlyMediaSourceFactory(
     context: Context,
     extractorsFactory: ExtractorsFactory
-): MediaSource.Factory =
+): MediaSource.Factory = PlaybackFileTrackingMediaSourceFactory(
     DefaultMediaSourceFactory(LocalOnlyDataSource.Factory(context), extractorsFactory)
         .setDrmSessionManagerProvider { DrmSessionManager.DRM_UNSUPPORTED }
+)
 
 /** Stand-in for DefaultDataSource's network source: refuses every request before any I/O. */
 @OptIn(UnstableApi::class)

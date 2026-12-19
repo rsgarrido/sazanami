@@ -142,6 +142,7 @@
     <string name="metadata_status_changed">Arquivo alterado · sem nova tentativa</string>
     <string name="metadata_status_unsupported">Incompatível · sem nova tentativa</string>
     <string name="metadata_status_write_failed">Falha na gravação · pode tentar de novo</string>
+    <string name="metadata_status_recovery_pending">Gravação de letra interrompida pendente — resolva-a primeiro</string>
     <string name="metadata_status_verify_failed">Falha na verificação · pode tentar de novo</string>
     <string name="metadata_status_permission_denied">Permissão negada · pode tentar de novo</string>
     <string name="metadata_status_not_processed">Não processado</string>
@@ -206,4 +207,5 @@
     <string name="metadata_tags_unverified">As tags foram gravadas, mas não foi possível verificar os valores salvos.</string>
     <string name="metadata_artwork_unverified">Não foi possível verificar a capa salva.</string>
     <string name="metadata_tag_write_failed">Não foi possível salvar as alterações neste arquivo de áudio.</string>
+    <string name="metadata_recovery_pending">Uma gravação de letra anterior neste arquivo de áudio foi interrompida e ainda não foi resolvida. Restaure, exporte ou descarte a cópia guardada antes de editar este arquivo.</string>
 </resources>

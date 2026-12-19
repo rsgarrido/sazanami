@@ -21,6 +21,7 @@ internal fun TagEditorResult.localizedMessage(resources: Resources): String {
         TagEditorOutcome.ARTWORK_VERIFICATION_FAILED -> R.string.metadata_artwork_unverified
         TagEditorOutcome.PERMISSION_DENIED -> R.string.metadata_write_permission_denied
         TagEditorOutcome.WRITE_FAILED -> R.string.metadata_tag_write_failed
+        TagEditorOutcome.RECOVERY_PENDING -> R.string.metadata_recovery_pending
     }
     return resources.getString(message)
 }

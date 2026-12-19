@@ -460,5 +460,8 @@ data class OnlineLyricsSessionState(
     val search: OnlineLyricsSearchStatus = OnlineLyricsSearchStatus.Idle,
     val selection: OnlineLyricsSelection? = null,
     val existing: OnlineLyricsExistingLyrics = OnlineLyricsExistingLyrics.NotLoaded,
-    val save: OnlineLyricsSaveStatus = OnlineLyricsSaveStatus.Idle
+    val save: OnlineLyricsSaveStatus = OnlineLyricsSaveStatus.Idle,
+    /** Whether the target's file type can receive lyrics; the file itself is inspected on request. */
+    val fileWriteSupport: OnlineLyricsFileWriteSupport = OnlineLyricsFileWriteSupport.UNAVAILABLE,
+    val fileWrite: OnlineLyricsFileWriteStatus = OnlineLyricsFileWriteStatus.Idle
 )

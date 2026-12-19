@@ -167,6 +167,31 @@ class BatchMetadataExecutorTest {
     }
 
     @Test
+    fun `a file with pending lyrics recovery has a distinct status and the others are written`() {
+        val executor = executor(writer = { song, _, _ ->
+            if (song.displayName == "two") {
+                ExplicitMetadataPatchResult(false, "pending recovery", ExplicitPatchFailureKind.RECOVERY_PENDING)
+            } else {
+                success()
+            }
+        })
+
+        val result = executor.execute(
+            plan(target("one"), target("two"), changes = mapOf(BatchMetadataField.ALBUM to set(text("New")))),
+            listOf(song("one"), song("two")),
+            null,
+            BatchCancellationSignal()
+        )
+
+        assertEquals(
+            listOf(BatchTargetStatus.SUCCESS, BatchTargetStatus.RECOVERY_PENDING),
+            result.targetResults.map(BatchTargetResult::status)
+        )
+        // Retrying cannot help until the recovery is resolved.
+        assertFalse(result.targetResults[1].isRetryableFailure())
+    }
+
+    @Test
     fun `verification failure has a distinct per-file status`() {
         val executor = executor(writer = { _, _, _ ->
             ExplicitMetadataPatchResult(
