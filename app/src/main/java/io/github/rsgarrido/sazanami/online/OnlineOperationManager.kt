@@ -182,7 +182,7 @@ class OnlineOperationManager internal constructor(
             is OnlineProviderThrottle.Decision.Granted -> decision.permit
         }
         val result = try {
-            transport.execute(ticket, request, reader)
+            transport.execute(ticket, request, reader, permit::markConnectionAttempted)
         } finally {
             permit.release()
         }

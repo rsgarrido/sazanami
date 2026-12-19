@@ -47,6 +47,18 @@ class OnlineHttpTransport internal constructor(
         ticket: OnlineAuthorizationTicket,
         request: OnlineHttpRequest,
         reader: OnlineBodyReader<T>
+    ): OnlineHttpResult<T> = execute(ticket, request, reader, onConnectionAttempt = {})
+
+    /**
+     * [onConnectionAttempt] runs on the I/O thread just before each connection (including
+     * redirect hops) is opened, so the throttle can tell requests that reached the network from
+     * those refused before connecting.
+     */
+    internal suspend fun <T> execute(
+        ticket: OnlineAuthorizationTicket,
+        request: OnlineHttpRequest,
+        reader: OnlineBodyReader<T>,
+        onConnectionAttempt: () -> Unit
     ): OnlineHttpResult<T> {
         if (ticket.feature != request.feature || !policy.isValid(ticket)) {
             return OnlineHttpResult.Failure(OnlineFailureReason.NOT_AUTHORIZED)
@@ -71,7 +83,7 @@ class OnlineHttpTransport internal constructor(
                         }
                     }
                     try {
-                        withContext(ioDispatcher) { perform(ticket, request, endpoint, reader, call) }
+                        withContext(ioDispatcher) { perform(ticket, request, endpoint, reader, call, onConnectionAttempt) }
                     } finally {
                         call.finish()
                         watchdog.cancel()
@@ -102,7 +114,8 @@ class OnlineHttpTransport internal constructor(
         request: OnlineHttpRequest,
         initial: OnlineEndpoint,
         reader: OnlineBodyReader<T>,
-        call: OnlineCall
+        call: OnlineCall,
+        onConnectionAttempt: () -> Unit
     ): OnlineHttpResult<T> {
         var endpoint = initial
         val visited = mutableSetOf(endpoint.uri.toString())
@@ -136,6 +149,7 @@ class OnlineHttpTransport internal constructor(
             }
             var bounded: BoundedInputStream? = null
             try {
+                onConnectionAttempt()
                 exchange.connect()
                 call.abortedResult()?.let { return it }
                 val status = exchange.statusCode

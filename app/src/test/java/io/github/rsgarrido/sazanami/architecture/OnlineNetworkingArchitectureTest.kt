@@ -93,9 +93,10 @@ class OnlineNetworkingArchitectureTest {
             nowhere
         ),
         Rule(
-            "No concrete online provider exists yet",
+            // Each provider is described once, in a file reviewed against its published terms.
+            "Online providers are defined only in their approved descriptor files",
             Regex("""(?<!class )\bOnlineProviderDescriptor\s*\("""),
-            nowhere
+            only(LRCLIB_PROVIDER)
         )
     )
 
@@ -130,6 +131,27 @@ class OnlineNetworkingArchitectureTest {
         assertTrue(matches("localonly/LocalOnlyDataSource.kt", """\bDefaultDataSource\b"""))
         assertTrue(matches("localonly/LocalOnlyImageLoader.kt", """\bImageLoader\.Builder\b"""))
         assertTrue(matches("localonly/LocalOnlyImageLoader.kt", """\bokhttp3\b"""))
+        assertTrue(matches(LRCLIB_PROVIDER, """\bOnlineProviderDescriptor\s*\("""))
+        assertTrue(matches("online/lyrics/LrclibClient.kt", """\bscope\s*\.\s*request\s*\("""))
+    }
+
+    @Test
+    fun lyricsProvidersReachTheNetworkOnlyThroughAuthorizedOperations() {
+        val lyricsSources = sources.filterKeys { it.startsWith("online/lyrics/") }
+        assertTrue("Expected the lyrics provider sources to be found", LRCLIB_PROVIDER in lyricsSources)
+        // Requests go through OnlineOperationScope, which holds the feature's ticket and uses the
+        // shared throttle and transport. Nothing here starts work, keeps its own client or logs.
+        val bypass = Regex(
+            """\b(OnlineHttpTransport|OnlineHttpConnector|OnlineProviderThrottle|OnlineSearchCache|""" +
+                """OnlineDownloadStaging|OnlineOperationManager|OnlineAccessPolicy|CoroutineScope|GlobalScope|""" +
+                """launch|async|Log|println|printStackTrace)\b"""
+        )
+        val violations = lyricsSources.filter { (_, source) -> bypass.containsMatchIn(source.code) }.keys
+        assertEquals(emptySet<String>(), violations)
+        assertTrue(
+            "Provider requests require an operation scope",
+            Regex("""\bscope\s*:\s*OnlineOperationScope\b""").findAll(source("online/lyrics/LrclibClient.kt").code).count() == 2
+        )
     }
 
     @Test
@@ -145,7 +167,14 @@ class OnlineNetworkingArchitectureTest {
             !onlinePackage(path) && Regex("""\bio\.github\.rsgarrido\.sazanami\.online\b""").containsMatchIn(source.code)
         }.keys
         assertEquals(emptySet<String>(), dependents - onlineDependents)
-        listOf("SazanamiApplication.kt", "MainActivity.kt", "player/PlaybackService.kt").forEach { path ->
+        listOf(
+            "SazanamiApplication.kt",
+            "MainActivity.kt",
+            "player/PlaybackService.kt",
+            "lyrics/LyricsPlaybackController.kt",
+            "lyrics/DefaultLocalLyricsRepository.kt"
+        ).forEach { path ->
+            assertTrue("Expected $path to exist", path in sources)
             assertFalse("$path must not depend on online code", path in dependents)
         }
     }
@@ -169,9 +198,16 @@ class OnlineNetworkingArchitectureTest {
                 // Opened in the user's browser.
                 "ui/settings/SettingsExternalLinks.kt",
                 // License provenance text in a copied verification report; never fetched.
-                "player/bitperfect/flac/FlacVerificationReport.kt"
+                "player/bitperfect/flac/FlacVerificationReport.kt",
+                // The approved LRCLIB endpoint base, also its attribution link.
+                LRCLIB_PROVIDER
             ),
             withAddresses
+        )
+        assertEquals(
+            "Only the fixed LRCLIB base address may appear in its descriptor",
+            listOf("https://${'$'}HOST"),
+            source(LRCLIB_PROVIDER).strings.filter(webAddress::containsMatchIn)
         )
         // Those links are handed to the user's browser, never fetched by the app.
         assertTrue(source("ui/settings/SettingsExternalLinks.kt").code.contains("Intent.ACTION_VIEW"))
@@ -213,6 +249,10 @@ class OnlineNetworkingArchitectureTest {
     }
 
     private fun source(path: String): KotlinSource = sources[path] ?: error("Missing source $path")
+
+    private companion object {
+        const val LRCLIB_PROVIDER = "online/lyrics/LrclibProvider.kt"
+    }
 
     /** Kotlin source split into code (comments and literals removed) and string literal contents. */
     private class KotlinSource(val code: String, val strings: List<String>) {

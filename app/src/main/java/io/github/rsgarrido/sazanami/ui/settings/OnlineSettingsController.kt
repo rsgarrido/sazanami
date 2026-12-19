@@ -117,7 +117,12 @@ internal class OnlineSettingsController(
         val masterChange: OnlineMasterChange? = null,
         val masterRequest: Long = 0L,
         val savingUnmetered: Boolean = false,
-        val savingFeatures: Set<OnlineFeature> = emptySet(),
+        /**
+         * The latest request for each feature that is still saving, by request id. Like
+         * [masterRequest], only that request may clear its saving state or report its outcome.
+         */
+        val featureRequests: Map<OnlineFeature, Long> = emptyMap(),
+        val lastFeatureRequest: Long = 0L,
         val failure: OnlineSettingsFailure? = null,
         val hasTemporaryData: Boolean = false,
         val clearingTemporaryData: Boolean = false,
@@ -215,23 +220,34 @@ internal class OnlineSettingsController(
         }
     }
 
+    /**
+     * Disabling revokes the feature before returning, even while another request for it is
+     * saving, and supersedes that request. Enabling is ignored while any request for the feature
+     * is saving. Requests for different features are independent.
+     */
     fun setFeatureEnabled(feature: OnlineFeature, enabled: Boolean) {
         if (availableFeatures.none { it.feature == feature }) return
         if (enabled && !policy.access.value.isMasterAuthorized) return
-        synchronized(lock) {
+        val request = synchronized(lock) {
             val current = requests.value
-            if (enabled && feature in current.savingFeatures) return
-            requests.value = current.copy(savingFeatures = current.savingFeatures + feature, failure = null)
+            if (enabled && feature in current.featureRequests) return
+            (current.lastFeatureRequest + 1L).also { id ->
+                requests.value = current.copy(
+                    featureRequests = current.featureRequests + (feature to id),
+                    lastFeatureRequest = id,
+                    failure = null
+                )
+            }
         }
+        // Undispatched for a revocation: the policy revokes synchronously before this call returns.
         val start = if (enabled) CoroutineStart.DEFAULT else CoroutineStart.UNDISPATCHED
         scope.launch(start = start) {
             val result = runUpdate { policy.setFeatureEnabled(feature, enabled) }
-            mutate {
-                it.copy(
-                    savingFeatures = it.savingFeatures - feature,
-                    failure = if (result is OnlineConsentUpdateResult.Failed) OnlineSettingsFailure.FEATURE_NOT_SAVED else it.failure
-                )
-            }
+            finishFeature(
+                feature,
+                request,
+                if (result is OnlineConsentUpdateResult.Failed) OnlineSettingsFailure.FEATURE_NOT_SAVED else null
+            )
         }
     }
 
@@ -270,6 +286,15 @@ internal class OnlineSettingsController(
         if (it.masterRequest != request) it else it.copy(masterChange = null, failure = failure ?: it.failure)
     }
 
+    private fun finishFeature(feature: OnlineFeature, request: Long, failure: OnlineSettingsFailure?) = mutate {
+        // A newer request for this feature owns its saving state and its outcome.
+        if (it.featureRequests[feature] != request) {
+            it
+        } else {
+            it.copy(featureRequests = it.featureRequests - feature, failure = failure ?: it.failure)
+        }
+    }
+
     private inline fun mutate(transform: (Requests) -> Requests) = synchronized(lock) {
         requests.value = transform(requests.value)
     }
@@ -303,7 +328,7 @@ internal class OnlineSettingsController(
                 OnlineFeatureSettingState(
                     setting = setting,
                     enabled = access.isAuthorized(setting.feature),
-                    saving = setting.feature in requests.savingFeatures
+                    saving = setting.feature in requests.featureRequests
                 )
             },
             failure = requests.failure,
