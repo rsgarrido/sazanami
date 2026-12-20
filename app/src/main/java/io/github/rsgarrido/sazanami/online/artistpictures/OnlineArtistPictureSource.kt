@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.online.artistpictures
 
+import androidx.annotation.StringRes
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineOperationScope
 import io.github.rsgarrido.sazanami.online.OnlineStagedFile
@@ -39,6 +40,11 @@ internal interface OnlineArtistPictureSource {
 
     /** True only for a debug-build source that returns made-up results without any request. */
     val isSynthetic: Boolean
+
+    /** Shown wherever its results appear when non-null; identifies synthetic results. */
+    @get:StringRes
+    val developmentNoticeRes: Int?
+        get() = null
 
     suspend fun searchArtists(
         operation: OnlineOperationScope,
@@ -158,9 +164,10 @@ internal sealed class OnlineArtistPicturesFeatureAvailability {
 
         /**
          * Public-release checkpoint: discovery, the license policy, verified downloads, the
-         * visual asset import, provenance storage and guarded picture assignment exist, but
-         * attribution display and the user interface do not yet, so the real providers are not
-         * offered in any build. Set to true only once they are complete and reviewed.
+         * visual asset import, provenance storage, guarded picture assignment, attribution
+         * display and the user interface exist, but the providers' terms, attribution wording and
+         * the complete flow have not been reviewed against real records, so the real providers
+         * are not offered in any build. Set to true only once that review is complete.
          */
         internal const val PROVIDER_APPROVED_FOR_RELEASE = false
 

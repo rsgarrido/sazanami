@@ -60,6 +60,8 @@ import io.github.rsgarrido.sazanami.ui.home.LocalHomePinUi
 import io.github.rsgarrido.sazanami.ui.home.rememberResolvedHomePins
 import io.github.rsgarrido.sazanami.ui.library.ArtistPictureUiEnvironment
 import io.github.rsgarrido.sazanami.ui.library.LocalArtistPictureUi
+import io.github.rsgarrido.sazanami.ui.library.LocalOnlineArtistPictureSearch
+import io.github.rsgarrido.sazanami.ui.library.OnlineArtistPictureSearchDialogHost
 import io.github.rsgarrido.sazanami.ui.library.OnboardingFolderSelectionScreen
 import io.github.rsgarrido.sazanami.ui.library.AddToAnotherQueueDialog
 import io.github.rsgarrido.sazanami.ui.library.LibraryQueueUiEnvironment
@@ -322,6 +324,7 @@ internal fun MusicRoute(
     CompositionLocalProvider(
         LocalPlaylistAdditions provides musicViewModel.playlistAdditions,
         LocalOnlineLyricsSearch provides musicViewModel.onlineLyricsSearch,
+        LocalOnlineArtistPictureSearch provides musicViewModel.onlineArtistPictureSearch,
         LocalDefaultPlayerPresetSettings provides DefaultPlayerPresetSettings(
             storage = defaultPlayerPresetStorage,
             onOperation = musicViewModel::changeDefaultPlayerPreset,
@@ -969,5 +972,6 @@ internal fun MusicRoute(
         }
         // Shown only while the user has explicitly opened it from the lyrics screen.
         OnlineLyricsSearchDialogHost(currentSong = playbackUiState.currentSong)
+        OnlineArtistPictureSearchDialogHost()
     }
 }

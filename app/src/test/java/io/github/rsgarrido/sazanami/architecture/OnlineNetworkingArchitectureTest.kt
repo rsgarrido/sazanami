@@ -88,10 +88,11 @@ class OnlineNetworkingArchitectureTest {
             onlinePackage
         ),
         Rule(
-            // The one user-initiated entry point: created when the user opens a lyrics search.
-            "Only the lyrics search composition point obtains the operation manager",
+            // The user-initiated entry points: created when the user opens a lyrics search or an
+            // artist picture search.
+            "Only the explicit search composition points obtain the operation manager",
             Regex("""\bOnlineOperationManager\s*\.\s*getInstance\b"""),
-            only(LYRICS_SEARCH_HOST)
+            only(LYRICS_SEARCH_HOST, ARTIST_PICTURE_SEARCH_HOST)
         ),
         Rule(
             // Each provider is described once, in a file reviewed against its published terms.
@@ -117,7 +118,12 @@ class OnlineNetworkingArchitectureTest {
         "ui/lyrics/OnlineLyricsSearchPresentation.kt",
         // Local recovery of an interrupted lyrics write into a music file: it uses only the
         // recovery controller and state in online/lyricsearch, never networking (asserted below).
-        "ui/lyrics/OnlineLyricsRecoveryDialog.kt"
+        "ui/lyrics/OnlineLyricsRecoveryDialog.kt",
+        // The explicitly opened artist picture search, its pure presentation rules, and Picture
+        // info with the picture menu that opens the search; no networking (asserted below).
+        ARTIST_PICTURE_SEARCH_SCREEN,
+        ARTIST_PICTURE_SEARCH_PRESENTATION,
+        ARTIST_PICTURE_INFO
     )
 
     @Test
@@ -260,13 +266,56 @@ class OnlineNetworkingArchitectureTest {
             "The assigner never writes unguarded",
             Regex("""\b(repository|assignments)\s*\.\s*(upsert|replace|replaceAll|delete|remove)\s*\(""").containsMatchIn(assigner)
         )
-        // Nothing outside the online package composes it yet.
+        // Composed only by the artist picture search composition point and used only by its session.
         assertEquals(
-            emptySet<String>(),
+            setOf(ARTIST_PICTURE_SEARCH_HOST, ARTIST_PICTURE_SEARCH_CONTROLLER),
             sources.filter { (path, source) ->
-                !onlinePackage(path) && Regex("""\bOnlineArtistPictureAssigner\b""").containsMatchIn(source.code)
+                path != ARTIST_PICTURE_ASSIGNER && Regex("""\bOnlineArtistPictureAssigner\b""").containsMatchIn(source.code)
             }.keys
         )
+        assertEquals(1, Regex("""\bOnlineArtistPictureAssigner\s*\(""").findAll(source(ARTIST_PICTURE_SEARCH_HOST).code).count())
+    }
+
+    @Test
+    fun artistPictureSearchSessionsReachProvidersOnlyThroughExplicitOperations() {
+        val sessionSources = sources.filterKeys { it.startsWith(ARTIST_PICTURE_SEARCH_PACKAGE) }
+        assertTrue("Expected the artist picture session sources", ARTIST_PICTURE_SEARCH_CONTROLLER in sessionSources)
+        // Sessions orchestrate explicit operations only: no transport, throttle, cache, staging,
+        // policy, shared instances, database, backups or logs of their own.
+        val bypass = Regex(
+            """\b(OnlineHttpTransport|OnlineHttpConnector|OnlineProviderThrottle|OnlineSearchCache|""" +
+                """OnlineDownloadStaging|OnlineAccessPolicy|GlobalScope|getInstance|peekInstance|MusicBrainzClient|""" +
+                """WikimediaClient|ArtistPictureRepository|ArtistPictureAssignmentDao|AppDatabase|BackupRepository|""" +
+                """LibraryController|VisualAssetStore|contentResolver|Log|println|printStackTrace)\b"""
+        )
+        assertEquals(emptySet<String>(), sessionSources.filter { (_, source) -> bypass.containsMatchIn(source.code) }.keys)
+        val controller = source(ARTIST_PICTURE_SEARCH_CONTROLLER).code
+        // Search, discovery for the chosen artist, and the preview download: three explicit
+        // operations for the artist pictures feature, and nothing else reaches the source.
+        assertEquals(3, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*ARTIST_PICTURES\b""").findAll(controller).count())
+        assertEquals(1, Regex("""\bsource\s*\.\s*searchArtists\s*\(\s*this\b""").findAll(controller).count())
+        assertEquals(1, Regex("""\bArtistPictureDiscoverer\s*\.\s*discover\s*\(""").findAll(controller).count())
+        assertEquals(1, Regex("""\bArtistPictureDownloader\s*\.\s*download\s*\(""").findAll(controller).count())
+        assertFalse(Regex("""\bsource\s*\.\s*(artistDetails|imageFiles|downloadThumbnail)\s*\(""").containsMatchIn(controller))
+        // Saving goes through the guarded assigner only.
+        assertTrue(Regex("""\bassigner\s*\.\s*assign\s*\(""").containsMatchIn(controller))
+        assertTrue(Regex("""\bassigner\s*\.\s*confirm\s*\(""").containsMatchIn(controller))
+    }
+
+    @Test
+    fun theArtistPictureSearchCompositionPointCreatesOnlineInfrastructureOnlyOnExplicitOpen() {
+        val host = source(ARTIST_PICTURE_SEARCH_HOST).code
+        val factory = Regex("""createController\s*=\s*\{[^}]*OnlineOperationManager\s*\.\s*getInstance""")
+        assertTrue(factory.containsMatchIn(host))
+        assertEquals(1, Regex("""\bOnlineOperationManager\s*\.\s*getInstance\b""").findAll(host).count())
+        assertTrue(Regex("""policy\s*=\s*\{\s*OnlineAccessPolicy\s*\.\s*getInstance""").containsMatchIn(host))
+        val composers = sources.filter { (_, s) ->
+            Regex("""\bOnlineArtistPictureSearchHost\s*\.\s*forApplication\b""").containsMatchIn(s.code)
+        }.keys
+        assertEquals(setOf("viewmodel/MusicViewModel.kt"), composers)
+        // The folder artwork token is local metadata only.
+        val token = source("data/ArtistFolderArtworkToken.kt").code
+        assertFalse(Regex("""\bio\.github\.rsgarrido\.sazanami\.online\b|\bopenInputStream\b""").containsMatchIn(token))
     }
 
     @Test
@@ -404,6 +453,13 @@ class OnlineNetworkingArchitectureTest {
             "ui/library/SongList.kt",
             "ui/library/AlbumDetailScreen.kt",
             "ui/library/LibraryGridViews.kt",
+            // The artist page and picture display reach online search only through the dedicated
+            // UI files; the folder artwork token and backup messages are local.
+            "ui/library/ArtistDetailScreen.kt",
+            "ui/library/ArtistPicture.kt",
+            "ui/library/ArtistListScreen.kt",
+            "data/ArtistFolderArtworkToken.kt",
+            "ui/settings/BackupPresentation.kt",
             // Playback-file coordination and lyrics-write recovery are local file safety only.
             "data/PlaybackFileUsage.kt",
             "data/EmbeddedLyricsFileWriter.kt",
@@ -425,7 +481,13 @@ class OnlineNetworkingArchitectureTest {
             """\b(LrclibClient|OnlineHttpTransport|OnlineHttpConnector|OnlineOperationManager|OnlineAccessPolicy|""" +
                 """HttpsURLConnection|HttpURLConnection|URLConnection|Socket|okhttp3|OkHttp\w*)\b"""
         )
-        listOf("ui/lyrics/OnlineLyricsRecoveryDialog.kt", "online/lyricsearch/OnlineLyricsFileRecovery.kt").forEach { path ->
+        listOf(
+            "ui/lyrics/OnlineLyricsRecoveryDialog.kt",
+            "online/lyricsearch/OnlineLyricsFileRecovery.kt",
+            ARTIST_PICTURE_SEARCH_SCREEN,
+            ARTIST_PICTURE_SEARCH_PRESENTATION,
+            ARTIST_PICTURE_INFO
+        ).forEach { path ->
             assertFalse("$path must stay local", networking.containsMatchIn(source(path).code))
         }
     }
@@ -554,6 +616,12 @@ class OnlineNetworkingArchitectureTest {
         const val ARTIST_PICTURE_IMPORT = "online/artistpictures/ArtistPictureImport.kt"
         const val ARTIST_PICTURE_ASSIGNMENT_PACKAGE = "online/artistpictureassignment/"
         const val ARTIST_PICTURE_ASSIGNER = "online/artistpictureassignment/OnlineArtistPictureAssigner.kt"
+        const val ARTIST_PICTURE_SEARCH_HOST = "online/OnlineArtistPictureSearchHost.kt"
+        const val ARTIST_PICTURE_SEARCH_PACKAGE = "online/artistpicturesearch/"
+        const val ARTIST_PICTURE_SEARCH_CONTROLLER = "online/artistpicturesearch/OnlineArtistPictureSearchController.kt"
+        const val ARTIST_PICTURE_SEARCH_SCREEN = "ui/library/OnlineArtistPictureSearchScreen.kt"
+        const val ARTIST_PICTURE_SEARCH_PRESENTATION = "ui/library/OnlineArtistPicturePresentation.kt"
+        const val ARTIST_PICTURE_INFO = "ui/library/ArtistPictureInfo.kt"
         val CATALOG_PACKAGES = listOf("online/catalog/", "online/musicbrainz/", "online/wikimedia/", "online/artistpictures/")
     }
 

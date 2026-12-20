@@ -14,6 +14,10 @@ internal object SettingsLinks {
 
     /** LRCLIB's own privacy policy, opened in the user's browser only when they ask for it. */
     const val LRCLIB_PRIVACY = "https://lrclib.net/privacy"
+
+    /** MetaBrainz's (MusicBrainz's) and Wikimedia's privacy policies, opened only on request. */
+    const val METABRAINZ_PRIVACY = "https://metabrainz.org/privacy"
+    const val WIKIMEDIA_PRIVACY = "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy"
 }
 
 internal fun openSettingsUrl(context: Context, url: String) {

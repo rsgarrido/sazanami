@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.online.artistpictures
 
+import android.content.Context
 import io.github.rsgarrido.sazanami.data.visual.ImportedVisualAsset
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetOwnerType
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetStore
@@ -25,6 +26,9 @@ internal interface ArtistPictureAssetStore {
 
 /** The artist picture namespace of [VisualAssetStore]. */
 internal class VisualAssetArtistPictureStore(private val store: VisualAssetStore) : ArtistPictureAssetStore {
+    /** The app's own store, where manual artist pictures are kept too. */
+    constructor(context: Context) : this(VisualAssetStore(context))
+
     override fun importFile(ownerKey: String, source: File): ImportedVisualAsset =
         store.importFile(VisualAssetOwnerType.ARTIST_IMAGE, ownerKey, source)
 

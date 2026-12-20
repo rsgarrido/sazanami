@@ -114,6 +114,33 @@ class ArtistPictureProvenanceBackupTest {
         }
     }
 
+    @Test fun theRestoreSummaryCountsPicturesWhoseProvenanceWillNotBeRestored() {
+        val complete = ArtistPictureProvenanceBackup.fromSaved(provenance())
+        val assets = listOf(
+            asset(reference = "artist-${identity.key}-1.image"),
+            asset(provenance = complete.copy(author = null), reference = "artist-${identity.key}-2.image"),
+            asset(provenance = complete.copy(licenseFamily = "GFDL"), reference = "artist-${identity.key}-3.image"),
+            // A manual picture has no provenance and is restored as manual.
+            asset(provenance = null, reference = "artist-${identity.key}-4.image")
+        )
+        val withPayloads = backup(20, *assets.toTypedArray()).copy(
+            visualAssetPayloads = assets.map { BackupVisualAssetPayload(it, ByteArray(1), ByteArray(1)) }
+        )
+        assertEquals(2, withPayloads.toBackupRestoreSummary().artistPicturesWithoutProvenanceCount)
+        assertEquals(0, backup(20, asset()).copy(
+            visualAssetPayloads = listOf(BackupVisualAssetPayload(asset(), ByteArray(1), ByteArray(1)))
+        ).toBackupRestoreSummary().artistPicturesWithoutProvenanceCount)
+    }
+
+    @Test fun theExportResultReportsPicturesLeftOutWithoutChangingTheArchive() {
+        val backup = backup(20, asset()).copy(artistPicturesWithoutProvenance = 3)
+        assertEquals(3, backup.toBackupExportResult().artistPicturesWithoutProvenanceCount)
+        // The count is not part of the archive: schema 20 is unchanged.
+        val decoded = AppBackupJson.decodeBackup(AppBackupJson.encodeBackup(backup))
+        assertEquals(0, decoded.artistPicturesWithoutProvenance)
+        assertTrue(!AppBackupJson.encodeBackup(backup).contains("artistPicturesWithoutProvenance"))
+    }
+
     private fun assertNotNullAndGet(value: BackupArtistPictureProvenance?): BackupArtistPictureProvenance {
         assertNotNull(value)
         return value!!

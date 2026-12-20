@@ -177,13 +177,15 @@ class BackupRepository(
                 defaultPlayerPresets = BackupDefaultPlayerPresets.Present(presetPayload)
             ).withMyPlayerAppearance(appPreferences)
         )
+        val artistAssignments = artistPictureRepository.getAll()
         val payloads = collectVisualAssetPayloads(
             playlists = backup.playlists,
-            artistAssignments = artistPictureRepository.getAll()
+            artistAssignments = artistAssignments
         )
         backup.copy(
             visualAssets = payloads.map(BackupVisualAssetPayload::metadata),
-            visualAssetPayloads = payloads
+            visualAssetPayloads = payloads,
+            artistPicturesWithoutProvenance = artistAssignments.count { it.hasUnreadableProvenance }
         )
     }
 
@@ -795,7 +797,9 @@ data class BackupExportResult(
     val playlistSongCount: Int,
     val listeningHistoryCount: Int,
     val visualAssetCount: Int = 0,
-    val lyricsOverrideCount: Int = 0
+    val lyricsOverrideCount: Int = 0,
+    /** Online artist pictures left out because their recorded provenance could not be read. */
+    val artistPicturesWithoutProvenanceCount: Int = 0
 )
 
 data class BackupRestoreSummary(
@@ -805,7 +809,9 @@ data class BackupRestoreSummary(
     val listeningHistoryCount: Int,
     val selectedFolderCount: Int,
     val visualAssetCount: Int = 0,
-    val lyricsOverrideCount: Int = 0
+    val lyricsOverrideCount: Int = 0,
+    /** Online artist pictures in the backup whose provenance is incomplete or invalid; they won't be restored. */
+    val artistPicturesWithoutProvenanceCount: Int = 0
 )
 
 data class BackupRestoreResult(
@@ -841,7 +847,8 @@ internal fun AppBackup.toBackupExportResult(): BackupExportResult {
         listeningHistoryCount = requiredCanonicalListeningHistory()
             .summary.identityCount.toDisplayCount(),
         visualAssetCount = visualAssetPayloads.size,
-        lyricsOverrideCount = lyricsOverrides.size
+        lyricsOverrideCount = lyricsOverrides.size,
+        artistPicturesWithoutProvenanceCount = artistPicturesWithoutProvenance
     )
 }
 
@@ -854,7 +861,11 @@ internal fun AppBackup.toBackupRestoreSummary(): BackupRestoreSummary {
             .summary.identityCount.toDisplayCount(),
         selectedFolderCount = preferences.selectedLibraryFolders.size,
         visualAssetCount = visualAssetPayloads.size,
-        lyricsOverrideCount = lyricsOverrides.size
+        lyricsOverrideCount = lyricsOverrides.size,
+        // Checked as the restore checks them; nothing is restored or requested here.
+        artistPicturesWithoutProvenanceCount = visualAssetPayloads.count { payload ->
+            payload.metadata.artistPictureProvenance?.let { ArtistPictureProvenanceBackup.toSaved(it) == null } == true
+        }
     )
 }
 

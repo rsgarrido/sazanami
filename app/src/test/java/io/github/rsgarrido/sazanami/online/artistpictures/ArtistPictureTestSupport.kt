@@ -187,6 +187,11 @@ internal class FakeArtistPictureSource(
     var files: OnlineCatalogResult<WikidataImageFiles> = OnlineCatalogResult.NotFound
     var infos: List<CommonsImageInfo> = emptyList()
     var download: suspend (OnlineOperationScope, CommonsThumbnail) -> OnlineCatalogResult<OnlineStagedFile> = { _, _ -> OnlineCatalogResult.NotFound }
+    /** Runs inside the operation before the artist details are answered, e.g. to hold the lookup. */
+    var beforeDetails: suspend () -> Unit = {}
+    val searchQueries = CopyOnWriteArrayList<String>()
+    var search: suspend (OnlineOperationScope, MusicBrainzArtistSearchQuery) -> OnlineCatalogResult<MusicBrainzArtistSearchPage> =
+        { _, _ -> OnlineCatalogResult.NotFound }
 
     fun statesFiles(vararg names: String, truncated: Boolean = false): List<CommonsFileName> {
         val parsed = names.map(ArtistPictureFixtures::file)
@@ -197,12 +202,14 @@ internal class FakeArtistPictureSource(
     override suspend fun searchArtists(operation: OnlineOperationScope, query: MusicBrainzArtistSearchQuery):
         OnlineCatalogResult<MusicBrainzArtistSearchPage> {
         calls += "search"
-        return OnlineCatalogResult.NotFound
+        searchQueries += query.text
+        return search(operation, query)
     }
 
     override suspend fun artistDetails(operation: OnlineOperationScope, artist: MusicBrainzId):
         OnlineCatalogResult<MusicBrainzArtistDetails> {
         calls += "details"
+        beforeDetails()
         return details
     }
 

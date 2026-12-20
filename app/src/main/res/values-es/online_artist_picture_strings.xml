@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Online features settings: artist pictures category and its provider disclosure. -->
+    <string name="online_settings_artist_pictures">Imágenes de artistas</string>
+    <string name="online_settings_artist_pictures_summary">Busca imágenes de artistas en MusicBrainz y Wikimedia Commons desde la página de un artista. Las búsquedas solo se hacen cuando las inicias.</string>
+    <string name="online_artist_pictures_disclosure_title">¿Activar la búsqueda de imágenes de artistas?</string>
+    <string name="online_artist_pictures_disclosure_providers">Los artistas se buscan en MusicBrainz (musicbrainz.org). Sus imágenes provienen de Wikidata y Wikimedia Commons (wikimedia.org). Son bases de datos en línea de terceros.</string>
+    <string name="online_artist_pictures_disclosure_user_initiated">Solo se busca cuando inicias una búsqueda desde la página de un artista. Activar esta opción no busca nada.</string>
+    <string name="online_artist_pictures_disclosure_sent">Cada búsqueda envía a MusicBrainz el nombre del artista que aparece en el campo de búsqueda, que puedes editar antes. Cuando eliges un artista o una imagen, se envía su identificador para buscar o descargar esa imagen.</string>
+    <string name="online_artist_pictures_disclosure_connection">Como cualquier sitio web, estos servicios también reciben información normal de la conexión, como tu dirección IP y que la solicitud procede de Sazanami.</string>
+    <string name="online_artist_pictures_disclosure_not_uploaded">No se suben tus archivos de música, rutas de archivos, imágenes existentes, historial de reproducción ni identificadores del dispositivo.</string>
+    <string name="online_artist_pictures_disclosure_provider_policies">Lo que MusicBrainz y Wikimedia registren o conserven de las solicitudes que reciben depende de ellos, no de Sazanami.</string>
+    <string name="online_artist_pictures_disclosure_licenses">Solo se ofrecen imágenes cuya licencia permite reutilizarlas. Su autor, licencia y origen se guardan con ellas y se muestran en Información de la imagen.</string>
+    <string name="online_artist_pictures_disclosure_offline">Las imágenes que decidas guardar siguen disponibles sin conexión, aunque desactives esta opción más adelante.</string>
+    <string name="online_artist_pictures_musicbrainz_privacy_link">Abrir la política de privacidad de MusicBrainz en el navegador</string>
+    <string name="online_artist_pictures_wikimedia_privacy_link">Abrir la política de privacidad de Wikimedia en el navegador</string>
+
+    <!-- Entry points on the artist page. -->
+    <string name="artist_picture_options">Opciones de imagen del artista</string>
+    <string name="artist_picture_find_online">Buscar imagen en línea</string>
+    <string name="artist_picture_info">Información de la imagen</string>
+
+    <!-- Search interface: artists. -->
+    <string name="online_artist_picture_title">Buscar imagen del artista</string>
+    <string name="online_artist_picture_close">Cerrar la búsqueda de imágenes de artistas</string>
+    <string name="online_artist_picture_for_artist">Imagen para</string>
+    <string name="online_artist_picture_field_name">Nombre del artista</string>
+    <string name="online_artist_picture_search_action">Buscar</string>
+    <string name="online_artist_picture_cancel_search">Cancelar búsqueda</string>
+    <string name="online_artist_picture_idle">Revisa el nombre del artista y luego busca. No se envía nada hasta que lo hagas.</string>
+    <string name="online_artist_picture_searching">Buscando en MusicBrainz…</string>
+    <string name="online_artist_picture_cancelled">Búsqueda cancelada.</string>
+    <string name="online_artist_picture_no_results">No se encontraron artistas. Prueba con otra forma de escribirlo o con un nombre más corto.</string>
+    <string name="online_artist_picture_truncated">Solo se muestran los primeros resultados. Añade detalles al nombre para acotar la búsqueda.</string>
+    <string name="online_artist_picture_skipped">Algunos resultados no se pudieron leer y se omitieron.</string>
+    <string name="online_artist_picture_not_authorized">La búsqueda de imágenes de artistas está desactivada. Actívala en la configuración de Funciones en línea.</string>
+    <string name="online_artist_picture_offline">No tienes conexión. Conéctate a internet y vuelve a intentarlo.</string>
+    <string name="online_artist_picture_metered">Las búsquedas en línea están limitadas a redes sin límite de datos. Conéctate a una o cambia esta opción en la configuración de Funciones en línea.</string>
+    <string name="online_artist_picture_cooldown">El servicio está limitando las solicitudes en este momento. Vuelve a intentarlo en unos minutos.</string>
+    <string name="online_artist_picture_provider_failure">No se pudo conectar con el servicio. Vuelve a intentarlo más tarde.</string>
+    <string name="online_artist_picture_provider_rejected">El servicio no pudo procesar esta solicitud. Edita el nombre y vuelve a intentarlo.</string>
+    <string name="online_artist_picture_response_failure">El servicio envió una respuesta que Sazanami no pudo leer. Vuelve a intentarlo más tarde.</string>
+    <string name="online_artist_picture_storage_limit">Ahora no hay espacio para descargas temporales. Vuelve a intentarlo más tarde.</string>
+    <string name="online_artist_picture_internal_failure">Algo salió mal. Vuelve a intentarlo.</string>
+    <string name="online_artist_picture_problem_text">Escribe el nombre de un artista para buscar.</string>
+    <string name="online_artist_picture_problem_too_long">El nombre del artista es demasiado largo.</string>
+    <string name="online_artist_picture_problem_characters">El nombre del artista contiene caracteres que no se pueden buscar.</string>
+    <string name="online_artist_picture_problem_other">Esta búsqueda no se puede enviar.</string>
+    <string name="online_artist_picture_artist_attribution">Datos de artistas: MusicBrainz</string>
+    <string name="online_artist_picture_choose_artist_hint">Elige el artista que corresponda para ver sus imágenes. No se busca nada hasta que lo hagas.</string>
+    <string name="online_artist_picture_type_person">Persona</string>
+    <string name="online_artist_picture_type_group">Grupo</string>
+    <string name="online_artist_picture_type_orchestra">Orquesta</string>
+    <string name="online_artist_picture_type_choir">Coro</string>
+    <string name="online_artist_picture_type_character">Personaje</string>
+    <string name="online_artist_picture_type_other">Otro</string>
+    <string name="online_artist_picture_life_span">%1$s – %2$s</string>
+    <string name="online_artist_picture_life_since">Desde %1$s</string>
+    <string name="online_artist_picture_life_until">Hasta %1$s</string>
+    <string name="online_artist_picture_life_ended">Finalizado</string>
+
+    <!-- Search interface: pictures of the chosen artist. -->
+    <string name="online_artist_picture_back_to_artists">Volver a los artistas</string>
+    <string name="online_artist_picture_pictures_loading">Buscando imágenes…</string>
+    <string name="online_artist_picture_pictures_cancelled">Búsqueda de imágenes cancelada.</string>
+    <string name="online_artist_picture_pictures_truncated">Este artista tiene más imágenes de las que se muestran.</string>
+    <string name="online_artist_picture_unavailable_artist">Este artista ya no está en MusicBrainz.</string>
+    <string name="online_artist_picture_unavailable_no_link">MusicBrainz no vincula a este artista con Wikidata, así que no se pueden encontrar imágenes.</string>
+    <string name="online_artist_picture_unavailable_ambiguous">MusicBrainz vincula a este artista con más de un elemento de Wikidata, así que no está claro qué imágenes le corresponden.</string>
+    <string name="online_artist_picture_unavailable_item">El elemento de Wikidata de este artista ya no existe.</string>
+    <string name="online_artist_picture_unavailable_conflict">El elemento de Wikidata de este artista hace referencia a otro artista de MusicBrainz, así que no se ofrecen sus imágenes.</string>
+    <string name="online_artist_picture_unavailable_none">Wikidata no tiene ninguna imagen de este artista.</string>
+    <string name="online_artist_picture_unavailable_ineligible">Las imágenes de este artista no se pueden ofrecer por su licencia, su formato o la falta de créditos.</string>
+    <string name="online_artist_picture_candidate">Imagen %1$d de %2$d</string>
+    <string name="online_artist_picture_candidate_size">%1$d × %2$d</string>
+
+    <!-- Search interface: preview, credits and saving. -->
+    <string name="online_artist_picture_back_to_pictures">Volver a las imágenes</string>
+    <string name="online_artist_picture_preview_loading">Descargando vista previa…</string>
+    <string name="online_artist_picture_preview_description">Vista previa de la imagen seleccionada</string>
+    <string name="online_artist_picture_preview_rejected">Esta imagen no se puede usar porque su archivo no es una imagen válida.</string>
+    <string name="online_artist_picture_preview_not_found">Esta imagen ya no está disponible.</string>
+    <string name="online_artist_picture_preview_cancelled">Vista previa cancelada.</string>
+    <string name="online_artist_picture_preview_retry">Volver a intentarlo</string>
+    <string name="online_artist_picture_credits">Créditos</string>
+    <string name="online_artist_picture_author">Autor: %1$s</string>
+    <string name="online_artist_picture_author_unknown">Autor: no indicado</string>
+    <string name="online_artist_picture_credit">Crédito: %1$s</string>
+    <string name="online_artist_picture_license">Licencia: %1$s</string>
+    <string name="online_artist_picture_public_domain">Dominio público</string>
+    <string name="online_artist_picture_attribution_required">Hay que mencionar al autor siempre que se comparta esta imagen.</string>
+    <string name="online_artist_picture_restrictions">Otras restricciones: %1$s</string>
+    <string name="online_artist_picture_restriction_personality">derechos de imagen</string>
+    <string name="online_artist_picture_restriction_trademarked">marca registrada</string>
+    <string name="online_artist_picture_file">Archivo: %1$s</string>
+    <string name="online_artist_picture_open_source">Ver la página de origen en el navegador</string>
+    <string name="online_artist_picture_open_license">Ver la licencia en el navegador</string>
+    <string name="online_artist_picture_changes">Cambios: %1$s</string>
+    <string name="online_artist_picture_change_scaled_provider">redimensionada por Wikimedia Commons</string>
+    <string name="online_artist_picture_change_converted_provider">convertida a otro formato por Wikimedia Commons</string>
+    <string name="online_artist_picture_change_scaled_app">redimensionada por Sazanami</string>
+    <string name="online_artist_picture_change_reencoded_app">recodificada por Sazanami</string>
+    <string name="online_artist_picture_saved_copy_note">Sazanami guarda una copia redimensionada y recodificada, y conserva estos créditos con ella.</string>
+    <string name="online_artist_picture_synthetic_picture">Imagen de prueba sintética. No procede de Wikimedia Commons, y sus créditos y licencia son inventados.</string>
+    <string name="online_artist_picture_save">Guardar imagen</string>
+    <string name="online_artist_picture_saving">Guardando…</string>
+    <string name="online_artist_picture_saved">Guardada. Ahora es la imagen del artista, también sin conexión.</string>
+    <string name="online_artist_picture_done">Listo</string>
+    <string name="online_artist_picture_not_saved_unsupported">Este artista no puede tener una imagen propia.</string>
+    <string name="online_artist_picture_not_saved_stale">Esta selección cambió. Revísala y vuelve a intentarlo.</string>
+    <string name="online_artist_picture_not_saved_busy">Todavía se está guardando otra imagen. Vuelve a intentarlo en un momento.</string>
+    <string name="online_artist_picture_not_saved_changed">La imagen actual del artista cambió. No se guardó nada. Vuelve a intentarlo para revisarla.</string>
+    <string name="online_artist_picture_not_saved_concurrent">La imagen del artista se cambió mientras tanto. No se guardó nada.</string>
+    <string name="online_artist_picture_not_saved_restored">Se restauró una copia de seguridad mientras tanto. No se guardó nada.</string>
+    <string name="online_artist_picture_not_saved_not_authorized">Se desactivó la búsqueda de imágenes de artistas. No se guardó nada.</string>
+    <string name="online_artist_picture_not_saved_cancelled">Se canceló el guardado. No se guardó nada.</string>
+    <string name="online_artist_picture_not_saved_not_found">Esta imagen ya no está disponible. No se guardó nada.</string>
+    <string name="online_artist_picture_not_saved_rejected">El archivo descargado no es una imagen válida. No se guardó nada.</string>
+    <string name="online_artist_picture_not_saved_download">No se pudo descargar la imagen. No se guardó nada. Vuelve a intentarlo.</string>
+    <string name="online_artist_picture_not_saved_storage">No se pudo guardar la imagen. Vuelve a intentarlo.</string>
+    <string name="online_artist_picture_replace_title">¿Reemplazar la imagen del artista?</string>
+    <string name="online_artist_picture_replace_manual">La imagen que elegiste de tus archivos se reemplazará y se quitará de Sazanami. Tu archivo original no se modifica.</string>
+    <string name="online_artist_picture_replace_online">La imagen guardada antes desde una fuente en línea se reemplazará, junto con sus créditos.</string>
+    <string name="online_artist_picture_replace_folder">La imagen de la carpeta de música del artista dejará de mostrarse. El archivo no se modifica ni se elimina.</string>
+    <string name="online_artist_picture_replace_download">La nueva imagen solo se descarga después de que confirmes.</string>
+    <string name="online_artist_picture_replace">Reemplazar</string>
+    <string name="online_artist_picture_cancel">Cancelar</string>
+
+    <!-- Picture info. -->
+    <string name="artist_picture_info_title">Información de la imagen</string>
+    <string name="artist_picture_info_manual">Elegida de tus archivos.</string>
+    <string name="artist_picture_info_folder">Imagen de la carpeta de música del artista.</string>
+    <string name="artist_picture_info_none">No hay ninguna imagen de artista. Se muestra la portada de un álbum.</string>
+    <string name="artist_picture_info_online">Guardada desde Wikimedia Commons.</string>
+    <string name="artist_picture_info_synthetic">Guardada desde resultados de prueba sintéticos en una compilación de depuración. No procede de Wikimedia Commons, y sus créditos y licencia son inventados.</string>
+    <string name="artist_picture_info_unreadable">Esta imagen se guardó desde una fuente en línea, pero sus créditos no se pueden leer. Se sigue mostrando, pero no se incluye en las copias de seguridad. Quítala o reemplázala por otra imagen.</string>
+    <string name="artist_picture_info_retrieved">Descargada: %1$s</string>
+
+    <plurals name="online_artist_picture_results">
+        <item quantity="one">Se encontró %1$d artista. Elige el que corresponda.</item>
+        <item quantity="many">Se encontraron %1$d artistas. Elige el que corresponda.</item>
+        <item quantity="other">Se encontraron %1$d artistas. Elige el que corresponda.</item>
+    </plurals>
+    <plurals name="online_artist_picture_cooldown_minutes">
+        <item quantity="one">El servicio está limitando las solicitudes en este momento. Vuelve a intentarlo en aproximadamente %1$d minuto.</item>
+        <item quantity="many">El servicio está limitando las solicitudes en este momento. Vuelve a intentarlo en aproximadamente %1$d minutos.</item>
+        <item quantity="other">El servicio está limitando las solicitudes en este momento. Vuelve a intentarlo en aproximadamente %1$d minutos.</item>
+    </plurals>
+    <plurals name="online_artist_picture_pictures_found">
+        <item quantity="one">%1$d imagen disponible. Elígela para ver una vista previa y sus créditos.</item>
+        <item quantity="many">%1$d imágenes disponibles. Elige una para ver una vista previa y sus créditos.</item>
+        <item quantity="other">%1$d imágenes disponibles. Elige una para ver una vista previa y sus créditos.</item>
+    </plurals>
+    <plurals name="online_artist_picture_pictures_rejected">
+        <item quantity="one">%1$d imagen más no se puede ofrecer por su licencia, su formato o la falta de créditos.</item>
+        <item quantity="many">%1$d imágenes más no se pueden ofrecer por su licencia, su formato o la falta de créditos.</item>
+        <item quantity="other">%1$d imágenes más no se pueden ofrecer por su licencia, su formato o la falta de créditos.</item>
+    </plurals>
+    <plurals name="backup_artist_pictures_not_exported">
+        <item quantity="one">Se omitió %1$d imagen de artista en línea porque sus créditos no se pudieron leer.</item>
+        <item quantity="many">Se omitieron %1$d imágenes de artistas en línea porque sus créditos no se pudieron leer.</item>
+        <item quantity="other">Se omitieron %1$d imágenes de artistas en línea porque sus créditos no se pudieron leer.</item>
+    </plurals>
+    <plurals name="backup_artist_pictures_not_restored">
+        <item quantity="one">No se restauró %1$d imagen de artista en línea porque sus créditos estaban incompletos o no eran válidos.</item>
+        <item quantity="many">No se restauraron %1$d imágenes de artistas en línea porque sus créditos estaban incompletos o no eran válidos.</item>
+        <item quantity="other">No se restauraron %1$d imágenes de artistas en línea porque sus créditos estaban incompletos o no eran válidos.</item>
+    </plurals>
+    <plurals name="backup_artist_pictures_will_not_restore">
+        <item quantity="one">%1$d imagen de artista en línea de esta copia no se restaurará porque sus créditos están incompletos o no son válidos.</item>
+        <item quantity="many">%1$d imágenes de artistas en línea de esta copia no se restaurarán porque sus créditos están incompletos o no son válidos.</item>
+        <item quantity="other">%1$d imágenes de artistas en línea de esta copia no se restaurarán porque sus créditos están incompletos o no son válidos.</item>
+    </plurals>
+</resources>

@@ -1,10 +1,14 @@
 package io.github.rsgarrido.sazanami.online.artistpictures
 
+import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment.Companion.completed
+import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResult
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFeatureAvailability
 import io.github.rsgarrido.sazanami.online.onlineClientTest
 import io.github.rsgarrido.sazanami.online.wikimedia.WikimediaUrls
+import io.github.rsgarrido.sazanami.ui.settings.OnlineFeatureSettingsCatalog
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +40,13 @@ class SyntheticOnlineArtistPictureSourceTest {
         assertTrue(OnlineArtistPicturesDevelopment.source === source)
         assertTrue(source.isSynthetic)
         assertTrue(OnlineArtistPicturesFeatureAvailability.current.sourceOrNull === source)
+    }
+
+    @Test fun syntheticResultsAreAlwaysMarkedAndListedInSettingsAsSuch() {
+        assertEquals(R.string.online_artist_pictures_synthetic_notice, source.developmentNoticeRes)
+        val listed = OnlineFeatureSettingsCatalog.available(OnlineLyricsFeatureAvailability.Unavailable)
+            .single { it.feature == OnlineFeature.ARTIST_PICTURES }
+        assertEquals(R.string.online_artist_pictures_synthetic_notice, listed.developmentNoticeRes)
     }
 
     @Test fun theFirstArtistHasThreeAcceptablePictures() = onlineClientTest(folder.root) { env ->

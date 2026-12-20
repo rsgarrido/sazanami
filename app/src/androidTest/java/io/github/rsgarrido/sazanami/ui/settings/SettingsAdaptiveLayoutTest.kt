@@ -199,6 +199,7 @@ class SettingsAdaptiveLayoutTest {
         } else {
             compose.onNodeWithText(text(R.string.online_settings_no_features)).assertDoesNotExist()
             compose.onNodeWithText(text(R.string.online_settings_lyrics)).assertDoesNotExist()
+            compose.onNodeWithText(text(R.string.online_settings_artist_pictures)).assertDoesNotExist()
         }
 
         compose.onNodeWithContentDescription(text(R.string.settings_help_back)).performClick()

@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.online.artistpictures
 
+import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.online.OnlineOperationScope
 import io.github.rsgarrido.sazanami.online.OnlineRetryAfter
 import io.github.rsgarrido.sazanami.online.OnlineStagedFile
@@ -63,6 +64,7 @@ internal object OnlineArtistPicturesDevelopment {
 internal object SyntheticOnlineArtistPictureSource : OnlineArtistPictureSource {
     override val sourceId: String = OnlineArtistPicturesFeatureAvailability.SYNTHETIC_SOURCE_ID
     override val isSynthetic: Boolean = true
+    override val developmentNoticeRes: Int = R.string.online_artist_pictures_synthetic_notice
 
     private const val LATENCY_MILLIS = 700L
     private const val SLOW_LATENCY_MILLIS = 8_000L
