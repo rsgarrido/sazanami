@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.toArgb
 import io.github.rsgarrido.sazanami.data.FavoritesRepository
 import io.github.rsgarrido.sazanami.data.ArtistPictureAssignment
 import io.github.rsgarrido.sazanami.data.ArtistPictureRepository
+import io.github.rsgarrido.sazanami.data.ArtistPictureWriteResult
 import io.github.rsgarrido.sazanami.data.artistIdentity
 import io.github.rsgarrido.sazanami.data.FolderSelection
 import io.github.rsgarrido.sazanami.data.ListeningHistoryRepository
@@ -85,7 +86,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
-private data class RestoredVisualAssets(val count: Int)
+private data class RestoredVisualAssets(
+    val count: Int,
+    /** Online artist pictures left out because their provenance was incomplete or invalid. */
+    val artistPicturesWithoutProvenance: Int
+)
 internal const val BACKUP_RESTORE_LOG_TAG = "SazanamiBackupRestore"
 
 class BackupRepository(
@@ -100,9 +105,7 @@ class BackupRepository(
     private val context = context.applicationContext ?: context
     private val canonicalHistoryRepository = ListeningHistoryBackupRepository(appDatabase)
     private val smartPlaylistBackupRepository = SmartPlaylistBackupRepository(appDatabase)
-    private val artistPictureRepository = ArtistPictureRepository(
-        appDatabase.artistPictureAssignmentDao()
-    )
+    private val artistPictureRepository = ArtistPictureRepository(appDatabase)
     private val visualAssetStore = VisualAssetStore(this.context)
 
     suspend fun createBackup(): AppBackup = withContext(Dispatchers.IO) {
@@ -226,9 +229,13 @@ class BackupRepository(
                     validatedHistory
                 )
 
-                val previousArtistPictures = artistPictureRepository.getAll()
                 val validatedLyrics = LyricsBackup.validate(backup.lyricsOverrides)
+                lateinit var previousArtistPictures: List<ArtistPictureAssignment>
                 val restoredPlaylistIds = appDatabase.withTransaction {
+                    // Read with the deletion below: a picture assigned just before the restore
+                    // is either in this list (its asset is deleted afterwards) or refused by the
+                    // restore epoch that changes here, so no asset is left behind unassigned.
+                    previousArtistPictures = artistPictureRepository.getAll()
                     LyricsBackup.restoreWithinTransaction(appDatabase, validatedLyrics)
                     appDatabase.playbackQueueDao().deleteQueueStateForBackupRestore()
                     appDatabase.playbackQueueDao().deleteAllQueuesForBackupRestore()
@@ -271,7 +278,8 @@ class BackupRepository(
                     listeningHistoryCount = summary.listeningHistoryCount,
                     selectedFolderCount = summary.selectedFolderCount,
                     visualAssetCount = restoredVisualAssets.count,
-                    lyricsOverrideCount = validatedLyrics.size
+                    lyricsOverrideCount = validatedLyrics.size,
+                    artistPicturesWithoutProvenanceCount = restoredVisualAssets.artistPicturesWithoutProvenance
                 )
         }
 
@@ -280,12 +288,19 @@ class BackupRepository(
         artistAssignments: List<ArtistPictureAssignment>
     ): List<BackupVisualAssetPayload> = buildList {
         artistAssignments.forEach { assignment ->
+            // A picture whose recorded online provenance cannot be read is not exported: it would
+            // otherwise come back as a manual picture without its required attribution.
+            if (assignment.hasUnreadableProvenance) {
+                Log.w(BACKUP_RESTORE_LOG_TAG, "Artist picture with unreadable provenance left out of backup")
+                return@forEach
+            }
             collectVisualAssetPayload(
                 ownerType = VisualAssetOwnerType.ARTIST_IMAGE,
                 ownerKey = assignment.artistKey,
                 reference = assignment.assetReference,
                 normalizedArtistName = assignment.normalizedArtistName,
-                archiveOwnerDirectory = "artists/${assignment.artistKey}"
+                archiveOwnerDirectory = "artists/${assignment.artistKey}",
+                artistPictureProvenance = assignment.provenance?.let(ArtistPictureProvenanceBackup::fromSaved)
             )?.let(::add)
         }
         playlists.forEach { playlist ->
@@ -308,7 +323,8 @@ class BackupRepository(
         ownerKey: String,
         reference: String,
         normalizedArtistName: String?,
-        archiveOwnerDirectory: String
+        archiveOwnerDirectory: String,
+        artistPictureProvenance: BackupArtistPictureProvenance? = null
     ): BackupVisualAssetPayload? {
         val thumbnail = visualAssetStore.file(
             ownerType, ownerKey, reference, VisualAssetVariant.THUMBNAIL
@@ -324,7 +340,8 @@ class BackupRepository(
                 assetReference = reference,
                 normalizedArtistName = normalizedArtistName,
                 thumbnailEntry = "$root/${VisualAssetVariant.THUMBNAIL.fileName}",
-                displayEntry = "$root/${VisualAssetVariant.DISPLAY.fileName}"
+                displayEntry = "$root/${VisualAssetVariant.DISPLAY.fileName}",
+                artistPictureProvenance = artistPictureProvenance
             )
             BackupVisualAssetPayload(metadata, thumbnail.readBytes(), display.readBytes())
         }.getOrNull()
@@ -335,6 +352,7 @@ class BackupRepository(
         restoredPlaylistIds: Map<Long, Long>
     ): RestoredVisualAssets {
         var restoredCount = 0
+        var withoutProvenanceCount = 0
         val restoredPlaylistBackupIds = mutableSetOf<Long>()
         backup.visualAssetPayloads.forEach { payload ->
             val restored = runCatching {
@@ -346,19 +364,29 @@ class BackupRepository(
                         if (!identity.supportsCustomPicture ||
                             identity.key != payload.metadata.ownerKey
                         ) return@runCatching false
+                        // An online picture is restored only with its complete attribution,
+                        // never as a manual one. Restoring it is local: no request, no consent.
+                        val provenance = payload.metadata.artistPictureProvenance?.let { recorded ->
+                            ArtistPictureProvenanceBackup.toSaved(recorded) ?: run {
+                                withoutProvenanceCount += 1
+                                Log.w(BACKUP_RESTORE_LOG_TAG, "Artist picture with invalid provenance not restored")
+                                return@runCatching false
+                            }
+                        }
                         val imported = visualAssetStore.restoreVariants(
                             ownerType = VisualAssetOwnerType.ARTIST_IMAGE,
                             ownerKey = payload.metadata.ownerKey,
                             thumbnailBytes = payload.thumbnailBytes,
                             displayBytes = payload.displayBytes
                         )
-                        try {
-                            artistPictureRepository.upsert(
+                        val written = try {
+                            artistPictureRepository.replace(
                                 ArtistPictureAssignment(
                                     artistKey = payload.metadata.ownerKey,
                                     normalizedArtistName = normalizedName,
                                     assetReference = imported.reference,
-                                    updatedAt = System.currentTimeMillis()
+                                    updatedAt = System.currentTimeMillis(),
+                                    provenance = provenance
                                 )
                             )
                         } catch (failure: Throwable) {
@@ -369,6 +397,16 @@ class BackupRepository(
                             )
                             throw failure
                         }
+                        // Duplicate entries for one artist: the replaced asset is no longer used.
+                        (written as? ArtistPictureWriteResult.Written)?.previous?.assetReference
+                            ?.takeIf { it != imported.reference }
+                            ?.let { replaced ->
+                                visualAssetStore.delete(
+                                    VisualAssetOwnerType.ARTIST_IMAGE,
+                                    payload.metadata.ownerKey,
+                                    replaced
+                                )
+                            }
                         true
                     }
                     VisualAssetOwnerType.PLAYLIST_IMAGE.name -> {
@@ -417,7 +455,7 @@ class BackupRepository(
             .mapNotNull(restoredPlaylistIds::get)
             .distinct()
             .forEach { playlistId -> playlistsRepository.resetArtwork(playlistId) }
-        return RestoredVisualAssets(restoredCount)
+        return RestoredVisualAssets(restoredCount, withoutProvenanceCount)
     }
 
     private fun createThemeTokenBackup(
@@ -777,7 +815,12 @@ data class BackupRestoreResult(
     val listeningHistoryCount: Int,
     val selectedFolderCount: Int,
     val visualAssetCount: Int = 0,
-    val lyricsOverrideCount: Int = 0
+    val lyricsOverrideCount: Int = 0,
+    /**
+     * Online artist pictures in the backup that were not restored because their attribution or
+     * other provenance was incomplete or invalid; never restored as manual pictures instead.
+     */
+    val artistPicturesWithoutProvenanceCount: Int = 0
 )
 
 /**

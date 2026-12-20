@@ -157,10 +157,10 @@ internal sealed class OnlineArtistPicturesFeatureAvailability {
         const val SYNTHETIC_SOURCE_ID = "synthetic"
 
         /**
-         * Public-release checkpoint: discovery, the license policy, verified downloads and the
-         * visual asset import exist, but provenance storage, picture assignment, attribution
-         * display and the user interface do not yet, so the real providers are not offered in any
-         * build. Set to true only once they are complete and reviewed.
+         * Public-release checkpoint: discovery, the license policy, verified downloads, the
+         * visual asset import, provenance storage and guarded picture assignment exist, but
+         * attribution display and the user interface do not yet, so the real providers are not
+         * offered in any build. Set to true only once they are complete and reviewed.
          */
         internal const val PROVIDER_APPROVED_FOR_RELEASE = false
 

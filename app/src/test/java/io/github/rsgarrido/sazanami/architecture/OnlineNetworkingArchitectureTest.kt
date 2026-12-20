@@ -205,11 +205,12 @@ class OnlineNetworkingArchitectureTest {
         listOf(ARTIST_PICTURE_DISCOVERY, ARTIST_PICTURE_DOWNLOAD, ARTIST_PICTURE_IMPORT, ARTIST_PICTURE_LICENSE).forEach { path ->
             assertTrue("Expected $path to be found", path in pictureSources)
         }
-        // Assignments, the database and backups belong to later sessions; user-chosen content
-        // (content URIs, the manual picker) is never read by online code.
+        // Assignments are made only by the assigner in its own package; the database and backups
+        // are never reached, and user-chosen content (content URIs, the manual picker) is never
+        // read by online code.
         val outOfScope = Regex(
-            """\b(ArtistPictureRepository|ArtistPictureAssignment|ArtistPictureDao|SazanamiDatabase|BackupRepository|""" +
-                """LibraryController|contentResolver|ContentResolver|Uri)\b"""
+            """\b(ArtistPictureRepository|ArtistPictureAssignment|ArtistPictureDao|ArtistPictureAssignmentDao|AppDatabase|""" +
+                """SazanamiDatabase|BackupRepository|LibraryController|contentResolver|ContentResolver|Uri)\b"""
         )
         assertEquals(emptySet<String>(), pictureSources.filter { (_, source) -> outOfScope.containsMatchIn(source.code) }.keys)
         // Only the importer writes to the visual asset store, through its file entry point.
@@ -232,6 +233,39 @@ class OnlineNetworkingArchitectureTest {
         // Every downloaded file is verified by its bytes before it can be imported.
         assertTrue(
             Regex("""\bArtistPictureImageInspector\s*\.\s*inspect\s*\(""").containsMatchIn(source(ARTIST_PICTURE_DOWNLOAD).code)
+        )
+    }
+
+    @Test
+    fun onlineArtistPicturesAreAssignedOnlyThroughTheGuardedCommit() {
+        val assignmentSources = sources.filterKeys { it.startsWith(ARTIST_PICTURE_ASSIGNMENT_PACKAGE) }
+        assertEquals(setOf(ARTIST_PICTURE_ASSIGNER), assignmentSources.keys)
+        val assigner = source(ARTIST_PICTURE_ASSIGNER).code
+        // No database, backup, library controller or user-chosen content; no networking of its own.
+        assertFalse(
+            Regex(
+                """\b(ArtistPictureAssignmentDao|AppDatabase|SazanamiDatabase|BackupRepository|LibraryController|""" +
+                    """contentResolver|ContentResolver|Uri|VisualAssetStore|OnlineHttpTransport|OnlineHttpConnector|""" +
+                    """OnlineAccessPolicy|MusicBrainzClient|WikimediaClient|GlobalScope)\b|\.\s*(request|stage|fetchBytes)\s*\("""
+            ).containsMatchIn(assigner)
+        )
+        // Pictures are downloaded and verified by the downloader and stored by the importer, inside
+        // an operation the manager authorizes.
+        assertTrue(Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*ARTIST_PICTURES\b""").containsMatchIn(assigner))
+        assertTrue(Regex("""\bArtistPictureDownloader\s*\.\s*download\s*\(""").containsMatchIn(assigner))
+        assertTrue(Regex("""\bArtistPictureImporter\s*\.\s*import\s*\(""").containsMatchIn(assigner))
+        // Assignments are written only through the repository's guarded commit.
+        assertTrue(Regex("""\brepository\s*\.\s*replaceIfUnchanged\s*\(""").containsMatchIn(assigner))
+        assertFalse(
+            "The assigner never writes unguarded",
+            Regex("""\b(repository|assignments)\s*\.\s*(upsert|replace|replaceAll|delete|remove)\s*\(""").containsMatchIn(assigner)
+        )
+        // Nothing outside the online package composes it yet.
+        assertEquals(
+            emptySet<String>(),
+            sources.filter { (path, source) ->
+                !onlinePackage(path) && Regex("""\bOnlineArtistPictureAssigner\b""").containsMatchIn(source.code)
+            }.keys
         )
     }
 
@@ -375,6 +409,11 @@ class OnlineNetworkingArchitectureTest {
             "data/EmbeddedLyricsFileWriter.kt",
             "data/EmbeddedLyricsRecovery.kt",
             "data/TagEditorRepository.kt",
+            // Saved artist pictures and their provenance, and their backups, are local data.
+            "data/ArtistPictureRepository.kt",
+            "data/SavedArtistPictureProvenance.kt",
+            "data/backup/BackupRepository.kt",
+            "data/backup/ArtistPictureProvenanceBackup.kt",
             "localonly/PlaybackFileTrackingMediaSourceFactory.kt",
             "localonly/LocalOnlyDataSource.kt"
         ).forEach { path ->
@@ -513,6 +552,8 @@ class OnlineNetworkingArchitectureTest {
         const val ARTIST_PICTURE_DISCOVERY = "online/artistpictures/ArtistPictureDiscovery.kt"
         const val ARTIST_PICTURE_DOWNLOAD = "online/artistpictures/ArtistPictureDownload.kt"
         const val ARTIST_PICTURE_IMPORT = "online/artistpictures/ArtistPictureImport.kt"
+        const val ARTIST_PICTURE_ASSIGNMENT_PACKAGE = "online/artistpictureassignment/"
+        const val ARTIST_PICTURE_ASSIGNER = "online/artistpictureassignment/OnlineArtistPictureAssigner.kt"
         val CATALOG_PACKAGES = listOf("online/catalog/", "online/musicbrainz/", "online/wikimedia/", "online/artistpictures/")
     }
 

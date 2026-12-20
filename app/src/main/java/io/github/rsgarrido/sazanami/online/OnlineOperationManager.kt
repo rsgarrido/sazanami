@@ -181,6 +181,13 @@ class OnlineOperationManager internal constructor(
 
     internal fun ticketIsValid(ticket: OnlineAuthorizationTicket): Boolean = policy.isValid(ticket)
 
+    /**
+     * The feature's current authorization, without starting anything: binds a pending user
+     * decision (e.g. a replacement confirmation) to the authorization it was made under, so a
+     * later revocation makes it stale even if access is granted again.
+     */
+    internal fun authorize(feature: OnlineFeature): OnlineAuthorizationTicket? = policy.authorize(feature)
+
     internal suspend fun <T> request(
         ticket: OnlineAuthorizationTicket,
         provider: OnlineProviderDescriptor,

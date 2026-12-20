@@ -33,7 +33,9 @@ data class BackupVisualAsset(
     val assetReference: String,
     val normalizedArtistName: String? = null,
     val thumbnailEntry: String,
-    val displayEntry: String
+    val displayEntry: String,
+    /** Schema 20: set for an artist picture saved from an online source; null for a manual one. */
+    val artistPictureProvenance: BackupArtistPictureProvenance? = null
 )
 
 data class BackupVisualAssetPayload(

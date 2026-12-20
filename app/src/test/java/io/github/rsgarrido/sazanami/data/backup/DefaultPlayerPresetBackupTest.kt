@@ -68,7 +68,7 @@ class DefaultPlayerPresetBackupTest {
 
     @Test fun historicalBackupsRestorePersonalizationAndTreatSynthesizedDefaultSelectionAsDefaults() {
         val prior = historicalBackup(15, """{"modernBackgroundStyle":"pure_black"}""")
-        assertEquals(19, prior.schemaVersion)
+        assertEquals(AppBackupJson.CURRENT_SCHEMA_VERSION, prior.schemaVersion)
         val migrated = prior.preferences.requirePresetCatalog(allowLegacy = false)
         val legacyId = User("legacy-my-player")
         assertEquals(legacyId, migrated.state.selectedIdentity)
@@ -129,7 +129,7 @@ class DefaultPlayerPresetBackupTest {
     }
 
     @Test fun currentSchemaRequiresCatalogAndMalformedSuppliedPayloadNeverBecomesLegacy() {
-        for (schema in listOf(18, 19)) {
+        for (schema in listOf(18, 19, AppBackupJson.CURRENT_SCHEMA_VERSION)) {
             for (invalid in listOf(JsonNull, JsonPrimitive("invalid"), Json.parseToJsonElement(
                 """{"formatVersion":2,"customPresets":[]}"""
             ))) {
@@ -138,8 +138,10 @@ class DefaultPlayerPresetBackupTest {
                 }
             }
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            AppBackupJson.decodeBackup(rawBackup(19, emptyMap()))
+        for (schema in listOf(19, AppBackupJson.CURRENT_SCHEMA_VERSION)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                AppBackupJson.decodeBackup(rawBackup(schema, emptyMap()))
+            }
         }
         assertTrue(AppBackupJson.decodeBackup(rawBackup(18, emptyMap())).preferences
             .requirePresetCatalog(allowLegacy = false).state.customPresets.isEmpty())

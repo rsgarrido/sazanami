@@ -11,7 +11,9 @@ import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.ArtworkResolutionCache
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.ArtistPictureAssignment
+import io.github.rsgarrido.sazanami.data.ArtistPictureReplacements
 import io.github.rsgarrido.sazanami.data.ArtistPictureRepository
+import io.github.rsgarrido.sazanami.data.ArtistPictureWriteResult
 import io.github.rsgarrido.sazanami.data.DuplicateListeningHistoryResolution
 import io.github.rsgarrido.sazanami.data.CURRENT_EMBEDDED_METADATA_ENRICHMENT_VERSION
 import io.github.rsgarrido.sazanami.data.FavoritesRepository
@@ -163,11 +165,9 @@ class LibraryController(
     private val playlistArtworkStore = PlaylistArtworkStore(applicationContext)
     private val playlistArtworkReplacements = VisualAssetReplacementCoordinator()
     private val playlistCollageStore = PlaylistCollageStore(applicationContext)
-    private val artistPictureRepository = ArtistPictureRepository(
-        appDatabase.artistPictureAssignmentDao()
-    )
+    private val artistPictureRepository = ArtistPictureRepository(appDatabase)
     private val artistVisualAssetStore = VisualAssetStore(applicationContext)
-    private val artistPictureReplacements = VisualAssetReplacementCoordinator()
+    private val artistPictureReplacements = ArtistPictureReplacements.coordinator
     private val localArtistArtworkStore = LocalArtistArtworkStore(applicationContext)
     private var refreshJob: Job? = null
     private var progressiveEnrichmentJob: Job? = null
@@ -1093,7 +1093,6 @@ class LibraryController(
         val generation = artistPictureReplacements.begin(identity.key)
         coroutineScope.launch {
             val result = runCatching {
-                val previous = artistPictureRepository.get(identity.key)
                 val imported = withContext(Dispatchers.IO) {
                     artistVisualAssetStore.import(
                         ownerType = VisualAssetOwnerType.ARTIST_IMAGE,
@@ -1101,25 +1100,18 @@ class LibraryController(
                         source = source
                     )
                 }
-                if (!artistPictureReplacements.isCurrent(identity.key, generation)) {
-                    withContext(Dispatchers.IO) {
-                        artistVisualAssetStore.delete(
-                            VisualAssetOwnerType.ARTIST_IMAGE,
-                            identity.key,
-                            imported.reference
-                        )
-                    }
-                    return@runCatching
-                }
-                try {
-                    artistPictureRepository.upsert(
+                // A manual picture carries no provenance, so replacing an online picture clears
+                // its attribution together with its asset. The generation is checked inside the
+                // write transaction, and the asset deleted afterwards is exactly the one replaced.
+                val written = try {
+                    artistPictureRepository.replace(
                         ArtistPictureAssignment(
                             artistKey = identity.key,
                             normalizedArtistName = identity.normalizedName,
                             assetReference = imported.reference,
                             updatedAt = System.currentTimeMillis()
                         )
-                    )
+                    ) { artistPictureReplacements.isCurrent(identity.key, generation) }
                 } catch (failure: Throwable) {
                     withContext(Dispatchers.IO) {
                         artistVisualAssetStore.delete(
@@ -1130,11 +1122,17 @@ class LibraryController(
                     }
                     throw failure
                 }
+                val superseded = when (written) {
+                    is ArtistPictureWriteResult.Written ->
+                        written.previous?.assetReference?.takeIf { it != imported.reference }
+                    // Not current any more: only the asset this change imported is removed.
+                    else -> imported.reference
+                }
                 withContext(Dispatchers.IO) {
                     artistVisualAssetStore.delete(
                         VisualAssetOwnerType.ARTIST_IMAGE,
                         identity.key,
-                        previous?.assetReference
+                        superseded
                     )
                 }
             }.onFailure { failure ->
@@ -1151,8 +1149,9 @@ class LibraryController(
         artistPictureReplacements.invalidate(identity.key)
         coroutineScope.launch {
             val result = runCatching {
-                val previous = artistPictureRepository.get(identity.key)
-                artistPictureRepository.delete(identity.key)
+                // Removes the assignment together with any provenance, and then exactly the
+                // asset that was removed, even if another writer replaced it meanwhile.
+                val previous = artistPictureRepository.remove(identity.key)
                 withContext(Dispatchers.IO) {
                     artistVisualAssetStore.delete(
                         VisualAssetOwnerType.ARTIST_IMAGE,

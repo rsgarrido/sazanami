@@ -37,7 +37,7 @@ import androidx.room.TypeConverters
         LyricsDraftEntity::class,
         LyricsStorageEpochEntity::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = true
 )
 @TypeConverters(ListeningHistoryTypeConverters::class, PlaybackQueueTypeConverters::class)
