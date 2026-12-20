@@ -148,7 +148,7 @@
     <string name="online_lyrics_write_stale">La selección o el archivo de música cambiaron. No se escribió nada. Vuelve a intentarlo.</string>
     <string name="online_lyrics_write_not_authorized">La búsqueda de letras en línea ya no está permitida. No se escribió nada.</string>
     <string name="online_lyrics_write_permission_denied">No se concedió permiso para modificar el archivo de música. No se escribió nada.</string>
-    <string name="online_lyrics_write_unsupported">No se admite escribir letras en este tipo de archivo. No se escribió nada.</string>
+    <string name="online_lyrics_write_unsupported">No se admite escribir letras en el formato o la estructura interna de este archivo. No se escribió nada.</string>
     <string name="online_lyrics_write_unreadable">No se pudieron leer con seguridad los metadatos del archivo de música. No se escribió nada.</string>
     <string name="online_lyrics_write_unsupported_existing">El archivo de música contiene letras que Sazanami no puede reemplazar con seguridad, como letras ID3 sincronizadas. No se escribió nada.</string>
     <string name="online_lyrics_write_ambiguous">El archivo de música contiene varias entradas de letras y no está claro cuál reemplazar. No se escribió nada.</string>
@@ -175,6 +175,7 @@
     <string name="online_lyrics_recovery_restore_title">¿Restaurar el archivo original?</string>
     <string name="online_lyrics_recovery_restore_detail">El archivo de música se reemplazará por la copia del original que guardó Sazanami. Se quitarán las letras escritas por la escritura interrumpida.</string>
     <string name="online_lyrics_recovery_not_restored_in_use">La reproducción está usando el archivo de música, así que no se restauró nada. Inténtalo de nuevo cuando ya no se esté reproduciendo ni esté en pausa. Se conservó la copia.</string>
+    <string name="online_lyrics_recovery_not_restored_not_recorded">Sazanami no pudo registrar antes la restauración en su propio almacenamiento, así que no se restauró nada. Se conservó la copia.</string>
     <string name="online_lyrics_write_recovery_pending">Una escritura de letras anterior en este archivo de música se interrumpió y aún no está resuelta. No se escribió nada.</string>
     <string name="online_lyrics_recovery_title">Escritura de letras interrumpida</string>
     <string name="online_lyrics_recovery_file">Archivo de música: %1$s</string>
@@ -182,6 +183,7 @@
     <string name="online_lyrics_recovery_changed">Este archivo de música cambió después de la escritura interrumpida, así que Sazanami no lo sobrescribirá. Puedes exportar la copia guardada del archivo original y compararla tú mismo.</string>
     <string name="online_lyrics_recovery_unavailable">No se puede encontrar ni leer este archivo de música. Puedes exportar la copia guardada del archivo original.</string>
     <string name="online_lyrics_recovery_damaged">La copia del archivo original que guardó Sazanami está dañada y no se puede usar.</string>
+    <string name="online_lyrics_recovery_unconfirmed">Este archivo de música se lee correctamente, pero Sazanami no pudo confirmar que su último cambio se guardara en el almacenamiento. Nada indica que el archivo esté dañado. Al restaurar, la copia guardada del original se vuelve a escribir y se confirma que se guardó. Si descartas la copia, el archivo se queda como está ahora.</string>
     <string name="online_lyrics_recovery_restore">Restaurar original</string>
     <string name="online_lyrics_recovery_export">Exportar copia</string>
     <string name="online_lyrics_recovery_later">Más tarde</string>

@@ -189,9 +189,17 @@ class SettingsAdaptiveLayoutTest {
         compose.onNodeWithText(text(R.string.online_settings_access_section)).assertIsDisplayed()
         compose.onNodeWithContentDescription(text(R.string.online_settings_master)).assertExists()
         compose.onNodeWithText(text(R.string.settings_export_backup)).assertDoesNotExist()
-        // Nothing is offered that does not work yet.
+        // Nothing is offered that does not work yet, and no feature switch appears while online is
+        // off. The page uses this build's real catalog: empty in release builds, the synthetic
+        // lyrics source in debug builds (the empty catalog's own message is covered statelessly in
+        // OnlineFeaturesSettingsTest.defaultOffShowsNoNetworkOrFeatureControls).
         compose.onNodeWithText(text(R.string.online_settings_features_section)).assertDoesNotExist()
-        compose.onNodeWithText(text(R.string.online_settings_no_features)).performScrollTo().assertIsDisplayed()
+        if (OnlineFeatureSettingsCatalog.available().isEmpty()) {
+            compose.onNodeWithText(text(R.string.online_settings_no_features)).performScrollTo().assertIsDisplayed()
+        } else {
+            compose.onNodeWithText(text(R.string.online_settings_no_features)).assertDoesNotExist()
+            compose.onNodeWithText(text(R.string.online_settings_lyrics)).assertDoesNotExist()
+        }
 
         compose.onNodeWithContentDescription(text(R.string.settings_help_back)).performClick()
         compose.onNodeWithText(text(R.string.online_settings_access_section)).assertDoesNotExist()

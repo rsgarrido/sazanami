@@ -35,8 +35,11 @@ class OnlineLyricsRecoveryPresentationTest {
         EmbeddedLyricsRecoveryProblem.entries.forEach { assertTrue(recoveryOutcomeIsProblem(OnlineLyricsRecoveryOutcome.NotRestored(it))) }
     }
 
-    @Test fun onlyAnInterruptedWriteIsRestorableAndADamagedCopyIsNotExported() {
-        assertEquals(setOf(EmbeddedLyricsRecoveryState.INTERRUPTED), EmbeddedLyricsRecoveryState.entries.filter { it.restorable() }.toSet())
+    @Test fun onlyAnInterruptedOrUnconfirmedWriteIsRestorableAndADamagedCopyIsNotExported() {
+        assertEquals(
+            setOf(EmbeddedLyricsRecoveryState.INTERRUPTED, EmbeddedLyricsRecoveryState.UNCONFIRMED),
+            EmbeddedLyricsRecoveryState.entries.filter { it.restorable() }.toSet()
+        )
         assertEquals(setOf(EmbeddedLyricsRecoveryState.BACKUP_DAMAGED), EmbeddedLyricsRecoveryState.entries.filterNot { it.exportable() }.toSet())
         val messages = EmbeddedLyricsRecoveryState.entries.map(::recoveryStateMessage)
         assertEquals(messages.size, messages.toSet().size)

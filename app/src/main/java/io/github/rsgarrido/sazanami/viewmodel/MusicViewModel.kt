@@ -727,7 +727,12 @@ class MusicViewModel(
         scope = viewModelScope,
         repository = lyricsRepository,
         overrides = LocalLyricsServices.shared(appContext).overrides,
-        currentTrackKey = playbackController.uiState.map { it.currentSong?.toLyricsIdentity()?.trackKey }
+        currentTrackKey = playbackController.uiState.map { it.currentSong?.toLyricsIdentity()?.trackKey },
+        // After a verified lyrics write (MediaStore already rescanned the file): the library's
+        // protected refresh, as after any change to a music file. Only the lyrics changed, so no
+        // title, artist or album reference is rewritten; publishing the refreshed library
+        // reconciles favorites, playlists and history through their usual path.
+        refreshLibrary = { libraryController.scanLibrary() }
     )
     val librarySelectionUiState = librarySelectionController.uiState
 

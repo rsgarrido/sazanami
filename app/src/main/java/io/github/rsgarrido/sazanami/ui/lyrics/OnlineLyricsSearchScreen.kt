@@ -223,10 +223,10 @@ internal fun OnlineLyricsSearchDialogHost(currentSong: Song?) {
     }
     if (visibility == OnlineLyricsSearchVisibility.HIDDEN) return
     val state by host.session.collectAsStateWithLifecycle()
-    // A write that ended unresolved, or was refused because one is pending, is offered for recovery now.
+    // A write refused because one is pending is offered for recovery now. A write that ended
+    // unresolved is offered by the host itself, even if this dialog was closed meanwhile.
     val fileWrite = state.fileWrite
-    val needsRecovery = fileWrite is OnlineLyricsFileWriteStatus.RecoveryFailed ||
-        (fileWrite as? OnlineLyricsFileWriteStatus.NotWritten)?.problem == OnlineLyricsFileWriteProblem.RECOVERY_PENDING
+    val needsRecovery = (fileWrite as? OnlineLyricsFileWriteStatus.NotWritten)?.problem == OnlineLyricsFileWriteProblem.RECOVERY_PENDING
     LaunchedEffect(fileWrite) { if (needsRecovery) host.recovery?.refresh() }
     val entryAvailable by host.entryAvailable.collectAsStateWithLifecycle()
     val editor = LocalLyricsEditor.current

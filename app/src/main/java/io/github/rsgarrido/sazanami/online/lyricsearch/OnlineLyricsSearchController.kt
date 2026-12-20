@@ -92,7 +92,9 @@ import kotlinx.coroutines.withContext
  * authorization cancels the write with the file untouched; after it, the write runs to a
  * verified, restored or failed outcome and is reported as such. A verified write invalidates the
  * track's lyrics and asks MediaStore to rescan; an app-managed override is only removed when the
- * user asks ([removeRedundantOverride]).
+ * user asks ([removeRedundantOverride]). The outcome is shown only in the session that started
+ * the write, but every write that changed (or may have changed) the file is also handed to
+ * [fileWriteFollowUp], even after that session was closed or retargeted.
  */
 internal class OnlineLyricsSearchController(
     private val manager: OnlineOperationManager,
@@ -102,7 +104,8 @@ internal class OnlineLyricsSearchController(
     private val worker: CoroutineDispatcher = Dispatchers.Default,
     private val preparer: () -> OnlineLyricsDocumentPreparer = ::OnlineLyricsDocumentPreparer,
     private val source: OnlineLyricsSource = LrclibLyricsSource,
-    private val fileWriting: OnlineLyricsFileWriting = OnlineLyricsFileWriting.Unavailable
+    private val fileWriting: OnlineLyricsFileWriting = OnlineLyricsFileWriting.Unavailable,
+    private val fileWriteFollowUp: OnlineLyricsFileWriteFollowUp = OnlineLyricsFileWriteFollowUp.NONE
 ) {
     private val lock = Any()
     private val commitMutex = Mutex()
@@ -685,6 +688,23 @@ internal class OnlineLyricsSearchController(
     }
 
     private suspend fun inspectForConfirmation(attempt: FileWriteAttempt) {
+        var completed = false
+        try {
+            inspectAndConfirm(attempt)
+            completed = true
+        } finally {
+            // If a Throwable escaped (never caught here; it keeps propagating), the attempt is
+            // released instead of leaving the session checking forever and ignoring every later
+            // write request. A cancelled attempt was already released by whoever cancelled it.
+            if (!completed) synchronized(lock) {
+                if (fileWrite === attempt && attempt.confirmation == null) {
+                    finishFileWriteLocked(attempt, notWritten(OnlineLyricsFileWriteProblem.UNREADABLE_METADATA))
+                }
+            }
+        }
+    }
+
+    private suspend fun inspectAndConfirm(attempt: FileWriteAttempt) {
         val target = attempt.session
         val lyrics = attempt.lyrics
         val text = lyrics.source.originalText
@@ -800,41 +820,81 @@ internal class OnlineLyricsSearchController(
         val lyrics = attempt.lyrics
         // The writer itself honors the guard; past its commit boundary the outcome is reported here.
         withContext(NonCancellable) {
-            val result = try {
-                fileWriting.write(target.identity, target.song, lyrics.source.originalText, lyrics.isSynchronized,
-                    confirmation.revision, guard)
-            } catch (_: Exception) {
-                if (synchronized(lock) { attempt.committing }) EmbeddedLyricsWriteResult.RecoveryFailed
-                else EmbeddedLyricsWriteResult.NotWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
-            }
-            val status = when (result) {
-                is EmbeddedLyricsWriteResult.Written -> {
-                    if (result.changed) {
-                        try {
-                            fileWriting.publish(target.song)
-                        } catch (_: Exception) {
-                            // The rescan is best effort; the write itself is verified.
+            var result: EmbeddedLyricsWriteResult? = null
+            var status: OnlineLyricsFileWriteStatus? = null
+            try {
+                val returned = try {
+                    fileWriting.write(target.identity, target.song, lyrics.source.originalText, lyrics.isSynchronized,
+                        confirmation.revision, guard)
+                } catch (_: Exception) {
+                    if (synchronized(lock) { attempt.committing }) EmbeddedLyricsWriteResult.RecoveryFailed
+                    else EmbeddedLyricsWriteResult.NotWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
+                }
+                result = returned
+                status = when (returned) {
+                    is EmbeddedLyricsWriteResult.Written -> {
+                        if (returned.changed) {
+                            try {
+                                fileWriting.publish(target.song)
+                            } catch (_: Exception) {
+                                // The rescan is best effort; the write itself is verified.
+                            }
                         }
+                        OnlineLyricsFileWriteStatus.Written(writtenOutcome(target, lyrics, returned.changed, returned.replacedExisting))
                     }
-                    OnlineLyricsFileWriteStatus.Written(writtenOutcome(target, lyrics, result.changed, result.replacedExisting))
-                }
-                is EmbeddedLyricsWriteResult.NotWritten -> notWritten(
-                    if (result.problem == EmbeddedLyricsWriteProblem.CANCELLED && !manager.ticketIsValid(attempt.selection.results.ticket)) {
-                        OnlineLyricsFileWriteProblem.NOT_AUTHORIZED
-                    } else {
-                        OnlineLyricsFileWriteProblem.of(result.problem)
+                    is EmbeddedLyricsWriteResult.NotWritten -> notWritten(
+                        if (returned.problem == EmbeddedLyricsWriteProblem.CANCELLED && !manager.ticketIsValid(attempt.selection.results.ticket)) {
+                            OnlineLyricsFileWriteProblem.NOT_AUTHORIZED
+                        } else {
+                            OnlineLyricsFileWriteProblem.of(returned.problem)
+                        }
+                    )
+                    is EmbeddedLyricsWriteResult.Restored -> {
+                        invalidateLyrics(target.identity)
+                        OnlineLyricsFileWriteStatus.Restored(returned.verificationFailed)
                     }
-                )
-                is EmbeddedLyricsWriteResult.Restored -> {
-                    invalidateLyrics(target.identity)
-                    OnlineLyricsFileWriteStatus.Restored(result.verificationFailed)
+                    EmbeddedLyricsWriteResult.RecoveryFailed -> {
+                        invalidateLyrics(target.identity)
+                        OnlineLyricsFileWriteStatus.RecoveryFailed
+                    }
                 }
-                EmbeddedLyricsWriteResult.RecoveryFailed -> {
-                    invalidateLyrics(target.identity)
-                    OnlineLyricsFileWriteStatus.RecoveryFailed
-                }
+            } finally {
+                // Without a status only when a Throwable escaped (it is never caught here and keeps
+                // propagating): the attempt is still released, so the session is not left writing
+                // forever, and a write that reached its commit boundary is still followed up.
+                val reported = status ?: fallbackFileWriteStatus(attempt, result)
+                synchronized(lock) { finishFileWriteLocked(attempt, reported) }
+                followUpFileWrite(target.song, reported)
             }
-            synchronized(lock) { finishFileWriteLocked(attempt, status) }
+        }
+    }
+
+    /** The outcome to report when computing it failed: what the writer returned, or the worst case past the boundary. */
+    private fun fallbackFileWriteStatus(attempt: FileWriteAttempt, result: EmbeddedLyricsWriteResult?): OnlineLyricsFileWriteStatus =
+        when (result) {
+            is EmbeddedLyricsWriteResult.Written -> OnlineLyricsFileWriteStatus.Written(
+                OnlineLyricsFileWritten(result.changed, result.replacedExisting, OnlineLyricsDisplayedSource.UNKNOWN,
+                    OnlineLyricsOverrideRemoval.NotApplicable)
+            )
+            is EmbeddedLyricsWriteResult.Restored -> OnlineLyricsFileWriteStatus.Restored(result.verificationFailed)
+            is EmbeddedLyricsWriteResult.NotWritten -> notWritten(OnlineLyricsFileWriteProblem.of(result.problem))
+            EmbeddedLyricsWriteResult.RecoveryFailed, null ->
+                if (synchronized(lock) { attempt.committing }) OnlineLyricsFileWriteStatus.RecoveryFailed
+                else notWritten(OnlineLyricsFileWriteProblem.WRITE_FAILED)
+        }
+
+    /** Hands a write that changed, or may have changed, the file to [fileWriteFollowUp], whatever session is shown now. */
+    private fun followUpFileWrite(song: Song, status: OnlineLyricsFileWriteStatus) {
+        val settled = when (status) {
+            is OnlineLyricsFileWriteStatus.Written -> status.written.changed
+            is OnlineLyricsFileWriteStatus.Restored, OnlineLyricsFileWriteStatus.RecoveryFailed -> true
+            else -> false
+        }
+        if (!settled) return
+        try {
+            fileWriteFollowUp.onFileWriteSettled(song, status)
+        } catch (_: Exception) {
+            // Follow-ups are best effort; the outcome itself is already reported.
         }
     }
 

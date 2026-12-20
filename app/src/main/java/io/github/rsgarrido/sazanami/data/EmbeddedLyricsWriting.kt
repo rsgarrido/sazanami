@@ -245,7 +245,9 @@ internal object EmbeddedLyricsFields {
     /**
      * Every metadata item of [tag] except the designated lyrics field, as comparable entries:
      * raw field bytes (frames, comments, atoms, other lyrics fields), artwork digests, the Vorbis
-     * vendor string, and for MP3 the ID3v1 fields. Equal fingerprints before and after a write
+     * vendor string, and for MP3 the ID3v1 fields (the only entries for an MP3 that has just an
+     * ID3v1 tag; an ID3v2 tag created by the write then contributes any frame besides the
+     * lyrics, so it must hold nothing else). Equal fingerprints before and after a write
      * mean nothing but the lyrics field changed. Order is not significant.
      */
     fun fingerprint(file: java.io.File, format: EmbeddedLyricsFileFormat, excluding: EmbeddedLyricsField): List<String> {
@@ -263,6 +265,9 @@ internal object EmbeddedLyricsFields {
                 tag.images.forEach { picture -> add("picture", picture.rawContent) }
             }
             null -> Unit
+            // ID3v1 has no generic field list (jaudiotagger refuses to enumerate it); its fields
+            // are compared one by one below, so an MP3 with only a v1 tag is still fully covered.
+            is ID3v1Tag -> check(format == EmbeddedLyricsFileFormat.MP3) { "ID3v1 tag outside an MP3 file" }
             else -> tag.fields.forEach { field ->
                 if (!matches(field, excluding)) add("field:" + field.id, raw(field))
             }

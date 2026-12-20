@@ -6,6 +6,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -145,6 +146,85 @@ class PlaybackFileUsageTest {
 
         usage.clearUnresolved(track)
         usage.awaitUnfenced(track)
+    }
+
+    /** Whether a source may open [keys] in [usage]. */
+    private fun readable(keys: Set<String>, usage: PlaybackFileUsage = this.usage): Boolean = try {
+        usage.awaitUnfenced(keys)
+        true
+    } catch (_: PlaybackFileUsage.UnresolvedFileWriteException) {
+        false
+    }
+
+    @Test fun journalTargetsOfAnEarlierProcessAreRefusedUntilClassified() {
+        var loads = 0
+        usage.installInterruptedWrites { loads++; listOf(track) }
+        assertEquals("Installing reads nothing", 0, loads)
+
+        // A source opening any file loads the targets once, then refuses only theirs, by every name.
+        assertTrue(readable(PlaybackFileUsage.keys("content://media/external/audio/media/43")))
+        assertEquals(1, loads)
+        assertFalse(readable(track))
+        assertFalse(readable(PlaybackFileUsage.keys("content://media/external_primary/audio/media/42")))
+        // Holding and fencing are unaffected: a restoration may still fence it.
+        usage.tryFence(track)!!.close()
+        assertEquals(1, loads)
+
+        // Recovery found it changed by something else: playback goes on as before the journal.
+        usage.settleInterruptedWrite(track)
+        assertTrue(readable(track))
+        assertEquals(1, loads)
+    }
+
+    @Test fun aJournalTargetFoundPartlyWrittenStaysRefusedUntilRestored() {
+        usage.installInterruptedWrites { listOf(track) }
+        assertFalse(readable(track))
+
+        usage.markUnresolved(track)
+        assertFalse(readable(track))
+        usage.clearUnresolved(track)
+
+        assertTrue(readable(track))
+    }
+
+    @Test fun aClassificationBeforeTheTargetsAreLoadedIsNotUndone() {
+        usage.installInterruptedWrites { listOf(track) }
+        // Recovery resolved the journal (the file was intact) before any source opened a file.
+        usage.clearUnresolved(track)
+
+        assertTrue(readable(track))
+        assertFalse(usage.isInterrupted(track))
+    }
+
+    @Test fun targetsAreLoadedBeforeTheFirstFenceSoThisProcessJournalsAreNeverRefused() {
+        var journalExists = false
+        usage.installInterruptedWrites { if (journalExists) listOf(track) else emptyList() }
+
+        // A write in this process: the fence comes first, then its journal, which it removes when verified.
+        val fence = usage.tryFence(track)!!
+        journalExists = true
+        fence.close()
+        journalExists = false
+
+        assertTrue("Only journals of earlier processes are refused", readable(track))
+    }
+
+    @Test fun journalsThatCannotBeListedRefuseNothing() {
+        usage.installInterruptedWrites { throw java.io.IOException("Synthetic failure") }
+        assertTrue(readable(track))
+    }
+
+    @Test fun otherProvidersUrisAreNotRelatedToLibraryFiles() {
+        // A documented limitation: a picked document cannot be related to its library file without
+        // asking its provider, so its hold does not prevent a write to that file.
+        val file = temporary.newFile("01 Tide.flac")
+        val writerKeys = PlaybackFileUsage.keys("content://media/external/audio/media/42", file)
+        for (uri in listOf(
+            "content://com.android.externalstorage.documents/document/primary%3AMusic%2F01%20Tide.flac",
+            "content://io.github.rsgarrido.sazanami.fileprovider/music/01%20Tide.flac"
+        )) {
+            usage.acquire(PlaybackFileUsage.keys(uri)).use { assertFalse(uri, usage.isHeld(writerKeys)) }
+        }
     }
 
     @Test fun anUnfencedFileIsReadWithoutWaiting() {

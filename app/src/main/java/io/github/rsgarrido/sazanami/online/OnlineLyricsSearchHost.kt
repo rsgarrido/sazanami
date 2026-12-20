@@ -14,6 +14,8 @@ import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileRecoveryC
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsEditorHandoff
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteAuthorization
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteConfirmation
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteFollowUp
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteStatus
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsOverrideRemovalOffer
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsQuery
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsSaveConfirmation
@@ -60,6 +62,8 @@ internal enum class OnlineLyricsSearchVisibility {
  *   previews and confirmations are discarded. Reopening starts a new session.
  * - A change of the playing song ends the session ([OnlineLyricsSearchVisibility.SONG_CHANGED]);
  *   losing the lyrics authorization (settings, backup restore) closes the interface.
+ * - A write to a music file that passed its commit boundary is not undone by any of these: it
+ *   finishes, and is followed up ([fileWriteFollowUp]) even if its session is no longer shown.
  *
  * Authorization, staleness and persistence are the controller's: every action is delegated to it,
  * and nothing here adds a separate authorization or persistence path.
@@ -270,16 +274,40 @@ internal class OnlineLyricsSearchHost(
     companion object {
         private const val STOP_TIMEOUT_MILLIS = 5_000L
 
+        /**
+         * What follows a settled write, whichever session (if any) is shown when it settles: a
+         * verified change refreshes the in-app library through [refreshLibrary] (MediaStore was
+         * already asked to rescan the file), and a write that could not be restored is offered
+         * for recovery at once through [recovery], whose dialog does not depend on the search.
+         */
+        internal fun fileWriteFollowUp(
+            recovery: OnlineLyricsFileRecoveryController?,
+            refreshLibrary: (Song) -> Unit
+        ): OnlineLyricsFileWriteFollowUp = OnlineLyricsFileWriteFollowUp { song, outcome ->
+            when (outcome) {
+                is OnlineLyricsFileWriteStatus.Written -> refreshLibrary(song)
+                OnlineLyricsFileWriteStatus.RecoveryFailed -> recovery?.refresh()
+                // The original is back, verified; nothing is pending and nothing changed.
+                else -> Unit
+            }
+        }
+
+        /**
+         * [refreshLibrary] is the library's established refresh, run after a verified write to a
+         * music file so the library shows the file as it now is (size, modification time).
+         */
         fun forApplication(
             context: Context,
             scope: CoroutineScope,
             repository: LocalLyricsRepository,
             overrides: LyricsOverrideStore,
             currentTrackKey: Flow<String?>,
-            availability: OnlineLyricsFeatureAvailability = OnlineLyricsFeatureAvailability.current
+            availability: OnlineLyricsFeatureAvailability = OnlineLyricsFeatureAvailability.current,
+            refreshLibrary: (Song) -> Unit = {}
         ): OnlineLyricsSearchHost {
             val appContext = context.applicationContext
             val recovery = OnlineLyricsFileRecoveryController(scope, AndroidOnlineLyricsFileRecovering(appContext, repository))
+            val followUp = fileWriteFollowUp(recovery, refreshLibrary)
             return OnlineLyricsSearchHost(
                 availability = availability,
                 policy = { OnlineAccessPolicy.getInstance(appContext) },
@@ -291,7 +319,8 @@ internal class OnlineLyricsSearchHost(
                         persistence = OverrideStoreOnlineLyricsPersistence(overrides),
                         scope = scope,
                         source = source,
-                        fileWriting = AndroidOnlineLyricsFileWriting(appContext, overrides)
+                        fileWriting = AndroidOnlineLyricsFileWriting(appContext, overrides),
+                        fileWriteFollowUp = followUp
                     )
                 },
                 currentTrackKey = currentTrackKey,

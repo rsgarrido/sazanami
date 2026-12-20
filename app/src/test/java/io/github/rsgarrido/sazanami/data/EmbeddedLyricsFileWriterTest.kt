@@ -169,6 +169,46 @@ class EmbeddedLyricsFileWriterTest {
         assertPayloadEqual(audio, payload(file, EmbeddedLyricsFileFormat.MP3))
     }
 
+    @Test fun mp3WithOnlyAnId3v1TagGainsAnId3v2UsltFrameAndKeepsTheV1Tag() {
+        // Regression: the fingerprint walked every generic field, which ID3v1 tags do not support,
+        // so verification always failed and such files could never be written.
+        val file = LyricsAudioFixtures.mp3(music, id3v2 = false)
+        val format = EmbeddedLyricsFileFormat.MP3
+        val audio = payload(file, format)
+        val inspection = writable(file, synchronized = false)
+        assertFalse(inspection.field.replacesExisting)
+        assertNull(inspection.existingText)
+        val metadata = EmbeddedLyricsFields.fingerprint(file, format, inspection.field)
+        val v1Before = (org.jaudiotagger.audio.AudioFileIO.readAs(file, "mp3") as org.jaudiotagger.audio.mp3.MP3File).iD3v1Tag
+
+        val result = write(file, PLAIN) as EmbeddedLyricsWriteResult.Written
+
+        assertTrue(result.changed)
+        assertFalse(result.replacedExisting)
+        assertEquals(listOf(PLAIN), lyricsOf(file))
+        // Nothing but the new lyrics frame: the ID3v1 fields are identical and no other ID3v2 frame appeared.
+        assertEquals(metadata, EmbeddedLyricsFields.fingerprint(file, format, inspection.field))
+        val tag = MetadataTagIO.readTag(file, "mp3") as AbstractID3v2Tag
+        assertEquals(listOf("USLT"), tag.fields.asSequence().map { it.id }.toList())
+        val v1After = (org.jaudiotagger.audio.AudioFileIO.readAs(file, "mp3") as org.jaudiotagger.audio.mp3.MP3File).iD3v1Tag
+        listOf(FieldKey.TITLE, FieldKey.ARTIST, FieldKey.ALBUM, FieldKey.YEAR, FieldKey.COMMENT, FieldKey.GENRE)
+            .forEach { key -> assertEquals(v1Before.getFirst(key), v1After.getFirst(key)) }
+        assertEquals("Synthetic v1 title", v1After.getFirst(FieldKey.TITLE))
+        assertPayloadEqual(audio, payload(file, format))
+        assertTrue(work.list()!!.isEmpty())
+        assertEquals(listOf(file.name), music.list()!!.toList())
+    }
+
+    @Test fun mp3WithoutAnyTagGainsAnId3v2UsltFrame() {
+        val file = LyricsAudioFixtures.mp3(music, id3v2 = false, id3v1 = false)
+        val audio = payload(file, EmbeddedLyricsFileFormat.MP3)
+
+        assertTrue((write(file, PLAIN) as EmbeddedLyricsWriteResult.Written).changed)
+
+        assertEquals(listOf(PLAIN), lyricsOf(file))
+        assertPayloadEqual(audio, payload(file, EmbeddedLyricsFileFormat.MP3))
+    }
+
     @Test fun lyricsAlreadyInTheFileAreNotWrittenAgain() {
         val file = LyricsAudioFixtures.mp3(music, frames = listOf(LyricsAudioFixtures.id3Uslt(4, "XXX", "", PLAIN)))
         val before = file.readBytes()
@@ -248,6 +288,40 @@ class EmbeddedLyricsFileWriterTest {
         val file = LyricsAudioFixtures.m4a(music, lyrics = listOf("One", "Two"))
         val problem = (writer().inspect(file, false) as EmbeddedLyricsInspection.NotWritable).problem
         assertEquals(EmbeddedLyricsWriteProblem.AMBIGUOUS_EXISTING_LYRICS, problem)
+    }
+
+    @Test fun fragmentedM4aIsRefusedBeforeTheFileIsTouched() {
+        fun box(type: String, body: ByteArray): ByteArray = java.nio.ByteBuffer.allocate(8 + body.size)
+            .putInt(8 + body.size).put(type.toByteArray(Charsets.ISO_8859_1)).put(body).array()
+        // A movie fragment, or a segment index, at the top level: sample positions the
+        // verification of the audio and container structure does not follow.
+        for (fragment in listOf("moof", "sidx")) {
+            val plain = LyricsAudioFixtures.m4a(music, name = "plain-$fragment.m4a", lyrics = listOf("Synthetic words"))
+            assertTrue("Without the fragment the same file is writable", writer().inspect(plain, false) is EmbeddedLyricsInspection.Writable)
+            val file = File(music, "fragmented-$fragment.m4a")
+            file.writeBytes(plain.readBytes() + box(fragment, ByteArray(16)) + box("mdat", ByteArray(64) { it.toByte() }))
+            assertTrue(plain.delete())
+            val before = file.readBytes()
+            val modifiedBefore = file.lastModified()
+            var commits = 0
+            val guard = object : EmbeddedLyricsWriteGuard {
+                override fun isCurrent() = true
+                override fun beginCommit(): Boolean { commits++; return true }
+            }
+
+            val inspected = writer().inspect(file, false) as EmbeddedLyricsInspection.NotWritable
+            val revision = EmbeddedLyricsFileRevision(before.size.toLong(), modifiedBefore, "")
+            val written = writer().write(file, PLAIN, false, revision, guard) as EmbeddedLyricsWriteResult.NotWritten
+
+            assertEquals(fragment, EmbeddedLyricsWriteProblem.UNSUPPORTED_FORMAT, inspected.problem)
+            assertEquals(fragment, EmbeddedLyricsWriteProblem.UNSUPPORTED_FORMAT, written.problem)
+            assertEquals("Never reached the commit boundary", 0, commits)
+            assertArrayEquals(before, file.readBytes())
+            assertEquals(modifiedBefore, file.lastModified())
+            assertTrue("No copy, journal or recovery item", work.list()!!.isEmpty())
+            assertReadable(file)
+            assertTrue(file.delete())
+        }
     }
 
     // --- Capability and file checks ------------------------------------------------------------
@@ -398,6 +472,218 @@ class EmbeddedLyricsFileWriterTest {
         val other = LyricsAudioFixtures.mp3(music, name = "other.mp3")
         write(other, PLAIN) as EmbeddedLyricsWriteResult.Written
         assertTrue(File(kept, "original.mp3").exists())
+    }
+
+    // --- Storage that refuses size changes (shared storage, a file another app owns) ------------
+
+    /** Counts truncations of the original and refuses each one, as shared storage did on a device. */
+    private open inner class TruncationRefused : EmbeddedLyricsWriteHooks {
+        var truncations = 0
+        override fun beforeTruncate(original: File) {
+            truncations++
+            throw IOException(DEVICE_TRUNCATE_FAILURE)
+        }
+    }
+
+    private fun assertReadable(file: File) = playback.awaitUnfenced(PlaybackFileUsage.keys(null, file))
+
+    private fun assertRefused(file: File) {
+        assertThrows(PlaybackFileUsage.UnresolvedFileWriteException::class.java) {
+            playback.awaitUnfenced(PlaybackFileUsage.keys(null, file))
+        }
+    }
+
+    @Test fun aWriteThatMakesTheFileLongerNeverTruncatesIt() {
+        val file = LyricsAudioFixtures.mp3(music, padding = 0)
+        val sizeBefore = file.length()
+        val refused = TruncationRefused()
+
+        write(file, PLAIN, writer = writer(refused)) as EmbeddedLyricsWriteResult.Written
+
+        assertTrue("The new lyrics made the file longer", file.length() > sizeBefore)
+        assertEquals(0, refused.truncations)
+        assertEquals(listOf(PLAIN), lyricsOf(file))
+        assertTrue(work.list()!!.isEmpty())
+        assertReadable(file)
+    }
+
+    @Test fun aWriteThatKeepsTheFileSizeNeverTruncatesIt() {
+        // Padding absorbs the new lyrics: the device case (an M4A with free space), and MP3.
+        val files = listOf(
+            LyricsAudioFixtures.m4a(music, freeInMeta = 4096),
+            LyricsAudioFixtures.mp3(music)
+        )
+        for (file in files) {
+            val sizeBefore = file.length()
+            val refused = TruncationRefused()
+
+            write(file, PLAIN, writer = writer(refused)) as EmbeddedLyricsWriteResult.Written
+
+            assertEquals(file.name, sizeBefore, file.length())
+            assertEquals(file.name, 0, refused.truncations)
+            assertEquals(listOf(PLAIN), lyricsOf(file))
+            assertReadable(file)
+        }
+        assertTrue(work.list()!!.isEmpty())
+    }
+
+    @Test fun aWriteThatMustShortenTheFileIsRestoredWhenTruncationIsRefused() {
+        // Without free space, lyrics a few bytes shorter make the existing tag writer shorten the file.
+        val file = LyricsAudioFixtures.m4a(music, lyrics = listOf("Synthetic words"))
+        val before = file.readBytes()
+        val refused = TruncationRefused()
+
+        val result = write(file, "Synthetic w", writer = writer(refused)) as EmbeddedLyricsWriteResult.Restored
+
+        assertEquals("Only the commit needed truncation; restoring the longer original did not", 1, refused.truncations)
+        assertFalse(result.verificationFailed)
+        assertUntouched(file, before)
+        assertTrue(work.list()!!.isEmpty())
+        assertReadable(file)
+    }
+
+    @Test fun undoingAWriteThatMadeTheFileLongerFailsSafelyWhenTruncationIsRefused() {
+        val file = LyricsAudioFixtures.mp3(music, padding = 0)
+        val before = file.readBytes()
+        val refused = object : TruncationRefused() {
+            override fun afterCommit(original: File) = throw IOException("Synthetic verification failure")
+        }
+
+        assertEquals(EmbeddedLyricsWriteResult.RecoveryFailed, write(file, PLAIN, writer = writer(refused)))
+
+        // The original bytes are back, followed by the end of the longer new file.
+        val now = file.readBytes()
+        assertTrue(now.size > before.size)
+        assertArrayEquals(before, now.copyOf(before.size))
+        assertRefused(file)
+        // Recovery offers it as an interrupted write, with the original kept for export.
+        val recovery = EmbeddedLyricsRecovery(work, locks, playback = playback)
+        val item = recovery.pending().single()
+        assertEquals(EmbeddedLyricsRecoveryState.INTERRUPTED, item.state)
+        assertArrayEquals(before, recovery.backup(item.id)!!.readBytes())
+        assertTrue(EmbeddedLyricsWriteJournal.exists(work.listFiles()!!.single()))
+        assertRefused(file)
+    }
+
+    @Test fun aRestorationWhoseSyncFailsOnceIsWrittenAgainAndRestored() {
+        val file = LyricsAudioFixtures.mp3(music)
+        val before = file.readBytes()
+        var syncs = 0
+        val transient = object : EmbeddedLyricsWriteHooks {
+            override fun afterFirstCommitChunk(original: File) = throw IOException("Synthetic device failure")
+            override fun beforeSync(original: File) {
+                if (syncs++ == 0) throw IOException("Synthetic sync failure")
+            }
+        }
+
+        val result = write(file, PLAIN, writer = writer(transient)) as EmbeddedLyricsWriteResult.Restored
+
+        assertEquals("The copy is written and synced once more", 2, syncs)
+        assertFalse(result.verificationFailed)
+        assertUntouched(file, before)
+        assertTrue(work.list()!!.isEmpty())
+        assertReadable(file)
+    }
+
+    @Test fun aRestorationWhoseSyncKeepsFailingIsNeverReportedAsRestored() {
+        val file = LyricsAudioFixtures.mp3(music)
+        val before = file.readBytes()
+        var syncs = 0
+        val persistent = object : EmbeddedLyricsWriteHooks {
+            override fun afterFirstCommitChunk(original: File) = throw IOException("Synthetic device failure")
+            override fun beforeSync(original: File) {
+                syncs++
+                throw IOException("Synthetic sync failure")
+            }
+        }
+
+        assertEquals(EmbeddedLyricsWriteResult.RecoveryFailed, write(file, PLAIN, writer = writer(persistent)))
+
+        assertEquals("Retried once, never more", 2, syncs)
+        // The bytes read back as the original, but they were never known to be durable.
+        assertArrayEquals(before, file.readBytes())
+        assertRefused(file)
+        val kept = work.listFiles()!!.single()
+        assertTrue(EmbeddedLyricsWriteJournal.exists(kept))
+        assertEquals(EmbeddedLyricsCommitState.UNVERIFIED, EmbeddedLyricsWriteJournal.read(kept)!!.state)
+        assertArrayEquals(before, File(kept, "original.mp3").readBytes())
+        // The recovery check that follows at once never resolves it by digest.
+        val item = EmbeddedLyricsRecovery(work, locks, playback = playback).pending().single()
+        assertEquals(EmbeddedLyricsRecoveryState.UNCONFIRMED, item.state)
+        assertTrue(EmbeddedLyricsWriteJournal.exists(kept))
+        assertArrayEquals(before, File(kept, "original.mp3").readBytes())
+        assertRefused(file)
+    }
+
+    // --- The journal's recorded state ------------------------------------------------------------
+
+    private fun journalState(): EmbeddedLyricsCommitState =
+        EmbeddedLyricsWriteJournal.read(work.listFiles()!!.single())!!.state
+
+    @Test fun eachCommitStepIsRecordedBeforeItIsReliedUpon() {
+        val file = LyricsAudioFixtures.mp3(music)
+        val seen = mutableListOf<EmbeddedLyricsCommitState>()
+        val observe = object : EmbeddedLyricsWriteHooks {
+            // Not yet opened for writing.
+            override fun afterJournal(original: File) { seen += journalState() }
+            // Bytes are being written: unverified before the first one.
+            override fun afterFirstCommitChunk(original: File) { seen += journalState() }
+            // Written and synced.
+            override fun afterCommit(original: File) { seen += journalState() }
+        }
+
+        write(file, PLAIN, writer = writer(observe)) as EmbeddedLyricsWriteResult.Written
+
+        assertEquals(
+            listOf(EmbeddedLyricsCommitState.PREPARED, EmbeddedLyricsCommitState.UNVERIFIED, EmbeddedLyricsCommitState.SYNCED),
+            seen
+        )
+        assertTrue(work.list()!!.isEmpty())
+    }
+
+    @Test fun aWriteWhoseUnverifiedStateCannotBeRecordedNeverModifiesTheOriginal() {
+        val file = LyricsAudioFixtures.mp3(music)
+        val before = file.readBytes()
+        val modifiedBefore = file.lastModified()
+        var writing = false
+        val unrecordable = object : EmbeddedLyricsWriteHooks {
+            override fun beforeRecording(original: File, state: EmbeddedLyricsCommitState) {
+                if (state == EmbeddedLyricsCommitState.UNVERIFIED) throw IOException("Synthetic journal failure")
+            }
+            override fun afterFirstCommitChunk(original: File) { writing = true }
+            override fun beforeRestore(original: File) { writing = true }
+        }
+
+        val result = write(file, PLAIN, writer = writer(unrecordable)) as EmbeddedLyricsWriteResult.NotWritten
+
+        assertEquals(EmbeddedLyricsWriteProblem.WRITE_FAILED, result.problem)
+        assertFalse("Not a byte was written, and nothing needed restoring", writing)
+        assertUntouched(file, before)
+        assertEquals(modifiedBefore, file.lastModified())
+        assertTrue("Nothing to recover", work.list()!!.isEmpty())
+        assertReadable(file)
+    }
+
+    @Test fun aRestorationThatCannotBeRecordedIsNotAttemptedAndKeepsItsJournal() {
+        val file = LyricsAudioFixtures.mp3(music)
+        var unverifiedRecordings = 0
+        var restoring = false
+        val hooks = object : EmbeddedLyricsWriteHooks {
+            override fun afterCommit(original: File) = throw IOException("Synthetic verification failure")
+            // The commit's own record succeeds; the one a restoration needs does not.
+            override fun beforeRecording(original: File, state: EmbeddedLyricsCommitState) {
+                if (state == EmbeddedLyricsCommitState.UNVERIFIED && unverifiedRecordings++ > 0) {
+                    throw IOException("Synthetic journal failure")
+                }
+            }
+            override fun beforeRestore(original: File) { restoring = true }
+        }
+
+        assertEquals(EmbeddedLyricsWriteResult.RecoveryFailed, write(file, PLAIN, writer = writer(hooks)))
+
+        assertFalse(restoring)
+        assertEquals(EmbeddedLyricsCommitState.SYNCED, journalState())
+        assertRefused(file)
     }
 
     // --- Immediately before the commit boundary ---------------------------------------------------
@@ -562,5 +848,7 @@ class EmbeddedLyricsFileWriterTest {
     private companion object {
         const val PLAIN = "波の音 wave\nSecond line — «quoted»\n\nAfter a blank line"
         const val SYNCED = "[ti:Synthetic wave]\n[offset:+250]\n[00:01.00]波の音 <00:01.50>wave\n[00:03.50]Second line — «quoted»\n[00:05.00]"
+        /** What a physical device reported for a preinstalled M4A in shared storage. */
+        const val DEVICE_TRUNCATE_FAILURE = "ftruncate failed: EPERM (Operation not permitted)"
     }
 }

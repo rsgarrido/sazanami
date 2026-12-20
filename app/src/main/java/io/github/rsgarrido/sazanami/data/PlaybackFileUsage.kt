@@ -23,7 +23,22 @@ import kotlin.concurrent.withLock
  * is marked *unresolved* in this process until it is restored, resolved or discarded: sources
  * then fail to open it with [UnresolvedFileWriteException] instead of reading it.
  *
+ * A write journal left by an earlier process (see [EmbeddedLyricsRecovery]) is not classified
+ * until recovery checks it, which needs the file's digest and runs only with the app's interface.
+ * So that playback started without it (a media button, a car, a resumed session) never reads a
+ * file that may be half written, the targets journals name are read once, from the journals
+ * alone, the first time a source opens a file ([installInterruptedWrites]), and refused like
+ * unresolved files until recovery classifies them ([settleInterruptedWrite]).
+ *
+ * Only playback sources wait for a fence. Other in-app readers (artwork, tag and embedded-lyrics
+ * reads) are not fenced: they may read a file while a write commits and see a transient state;
+ * they never write, and lyrics readers are invalidated (and the library refreshed) afterwards.
+ *
  * Files are matched by every name they may be read under: content URI, MediaStore id and path.
+ * Other providers' URIs (for example a document picked through the system file picker) cannot be
+ * related to a library file reliably without querying their provider, which may resolve them
+ * differently or not at all; they match only themselves, so a write to a library file is not
+ * refused while a player reads the same file through such a URI.
  */
 internal class PlaybackFileUsage {
     private val lock = ReentrantLock()
@@ -32,6 +47,12 @@ internal class PlaybackFileUsage {
     private val holders = HashMap<String, Int>()
     private val fenced = HashMap<String, Int>()
     private val unresolved = HashSet<String>()
+    // Journal targets of earlier processes not yet classified, and keys classified since.
+    private val unclassified = HashSet<String>()
+    private val classified = HashSet<String>()
+
+    @Volatile private var interruptedSource: (() -> Collection<Set<String>>)? = null
+    @Volatile private var interruptedLoaded = false
 
     /** Opening a file whose interrupted in-app write is unresolved; not retried by the player. */
     class UnresolvedFileWriteException : FileNotFoundException("An interrupted in-app write to this file is not resolved")
@@ -67,10 +88,13 @@ internal class PlaybackFileUsage {
 
     /**
      * Waits (on a loading thread, never the main or playback thread) while any of [keys] is
-     * fenced, then refuses a file left unresolved. Interruption (a cancelled load) ends the wait.
+     * fenced, then refuses a file left unresolved. Interruption (a cancelled load) ends the wait;
+     * coroutine cancellation does not interrupt the thread, so a caller on a coroutine (the USB
+     * Direct input) waits until the fence closes, which is bounded by one write's commit.
      */
     fun awaitUnfenced(keys: Set<String>) {
         if (keys.isEmpty()) return
+        loadInterruptedWrites()
         lock.withLock {
             while (keys.any { it in fenced }) {
                 try {
@@ -80,15 +104,69 @@ internal class PlaybackFileUsage {
                     throw InterruptedIOException("Interrupted while a file was being written")
                 }
             }
-            if (keys.any { it in unresolved }) throw UnresolvedFileWriteException()
+            if (keys.any { it in unresolved || it in unclassified }) throw UnresolvedFileWriteException()
         }
     }
 
     /** Marks a file left damaged by an in-app write; call before closing the write's fence. */
-    fun markUnresolved(keys: Set<String>) = lock.withLock { unresolved += keys; Unit }
+    fun markUnresolved(keys: Set<String>) = lock.withLock {
+        settleLocked(keys)
+        unresolved += keys
+        Unit
+    }
 
     /** The file was restored, found intact or explicitly discarded: it may be read again. */
-    fun clearUnresolved(keys: Set<String>) = lock.withLock { unresolved -= keys; Unit }
+    fun clearUnresolved(keys: Set<String>) = lock.withLock {
+        settleLocked(keys)
+        unresolved -= keys
+        Unit
+    }
+
+    /**
+     * Installs how the targets of journals left by an earlier process are found: [source] returns
+     * each target's names, reading journals only (never the music files). It runs at most once,
+     * on the first loading thread that opens a file, or before the first fence (every journal is
+     * written under a fence, so one this process writes is never mistaken for an earlier one).
+     */
+    fun installInterruptedWrites(source: () -> Collection<Set<String>>) {
+        interruptedSource = source
+    }
+
+    /**
+     * Recovery classified the journal naming [keys] without marking or clearing the file (it was
+     * changed, unavailable, or its copy damaged), so playback treats it as before such a journal
+     * existed. [markUnresolved] and [clearUnresolved] settle a file the same way.
+     */
+    fun settleInterruptedWrite(keys: Set<String>) = lock.withLock { settleLocked(keys) }
+
+    // A load that finishes later skips classified keys, so the order of the two never matters.
+    private fun settleLocked(keys: Set<String>) {
+        classified += keys
+        unclassified -= keys
+    }
+
+    /** Whether [keys] name a journal target not yet classified; lets tests observe the seed. */
+    internal fun isInterrupted(keys: Set<String>): Boolean {
+        loadInterruptedWrites()
+        return lock.withLock { keys.any { it in unclassified } }
+    }
+
+    /** Reads the journal targets outside the lock (sources acquire holds without blocking). */
+    private fun loadInterruptedWrites() {
+        if (interruptedLoaded) return
+        val source = interruptedSource ?: return
+        // An unreadable journal directory names no target, as for [EmbeddedLyricsRecovery.isPending].
+        val found = try {
+            source()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        lock.withLock {
+            if (interruptedLoaded) return
+            interruptedLoaded = true
+            found.forEach { keys -> keys.filterNotTo(unclassified) { it in classified } }
+        }
+    }
 
     /** Whether any source is waiting for a fence to close; lets tests synchronize without sleeping. */
     internal fun hasWaiters(): Boolean = lock.withLock { lock.hasWaiters(unfenced) }
@@ -96,7 +174,9 @@ internal class PlaybackFileUsage {
     fun isHeld(keys: Set<String>): Boolean = lock.withLock { keys.any { it in holders } }
 
     /** A fence on [keys], or null when playback holds the file (or another fence covers it). */
-    fun tryFence(keys: Set<String>): Fence? = lock.withLock {
+    fun tryFence(keys: Set<String>): Fence? = loadInterruptedWrites().let { tryFenceLocked(keys) }
+
+    private fun tryFenceLocked(keys: Set<String>): Fence? = lock.withLock {
         if (keys.isEmpty() || keys.any { it in holders || it in fenced }) return@withLock null
         keys.forEach { fenced[it] = (fenced[it] ?: 0) + 1 }
         Fence(keys)

@@ -182,6 +182,24 @@ sealed class OnlineLyricsFileWriteStatus {
 }
 
 /**
+ * Told when a write that modified, or may have modified, a music file has settled: a verified
+ * change ([OnlineLyricsFileWriteStatus.Written] with `changed`), a restored original
+ * ([OnlineLyricsFileWriteStatus.Restored]) or a failed restoration
+ * ([OnlineLyricsFileWriteStatus.RecoveryFailed]). It is called whether or not the session that
+ * started the write is still open, so what must follow the change (offering recovery, refreshing
+ * the library) never depends on that session's dialog still being shown. Called on the
+ * controller's scope, once per write, after the MediaStore rescan of a verified change; it must
+ * not block.
+ */
+internal fun interface OnlineLyricsFileWriteFollowUp {
+    fun onFileWriteSettled(song: Song, outcome: OnlineLyricsFileWriteStatus)
+
+    companion object {
+        val NONE = OnlineLyricsFileWriteFollowUp { _, _ -> }
+    }
+}
+
+/**
  * Writes into the session target's own music file. The file is always the one the local library
  * resolves for the target's identity; nothing a provider returns can name a path or URI.
  */

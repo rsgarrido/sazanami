@@ -75,6 +75,12 @@ internal interface EmbeddedLyricsWriteHooks {
     fun afterFirstCommitChunk(original: File) {}
     fun afterCommit(original: File) {}
     fun beforeRestore(original: File) {}
+    /** Before the original is truncated, which happens only when it is longer than the copy written into it. */
+    fun beforeTruncate(original: File) {}
+    /** Before the original is synced, after a commit or a restoration wrote it. */
+    fun beforeSync(original: File) {}
+    /** Before the journal is rewritten in [state]. */
+    fun beforeRecording(original: File, state: EmbeddedLyricsCommitState) {}
 
     companion object {
         val NONE = object : EmbeddedLyricsWriteHooks {}
@@ -100,13 +106,20 @@ internal interface EmbeddedLyricsWriteHooks {
  *    playback source holds the file, under a [PlaybackFileUsage] fence that makes any source
  *    acquired meanwhile wait until the write, verification and any restoration are complete.
  *    Then a journal naming the target, both digests and the kept copies is written durably
- *    ([EmbeddedLyricsWriteJournal]).
+ *    ([EmbeddedLyricsWriteJournal]). Before the first byte of the original is written (by the
+ *    commit or a restoration), the journal records that its content is not yet known to be on
+ *    storage ([EmbeddedLyricsCommitState]); if that cannot be recorded, nothing is written.
  * 5. Only the byte range that differs is written into the original, which is then compared byte
  *    for byte with the verified copy and read back again; the journal is then removed.
  * 6. If writing or that final check fails, the recovery copy is written back and compared; only
  *    if that fails too is the result [EmbeddedLyricsWriteResult.RecoveryFailed]. If the process
  *    dies after step 4, the journal survives: [EmbeddedLyricsRecovery] resolves it later. Nothing
  *    is ever placed in the music library.
+ *
+ * The original is truncated only when it must become shorter. Shared storage may refuse that for
+ * a file another app owns; such a write is then restored (no truncation is needed to restore a
+ * file that never got shorter), while undoing a write that made the file longer stays
+ * [EmbeddedLyricsWriteResult.RecoveryFailed], with its journal and copies kept for recovery.
  *
  * The original is modified in place rather than replaced: replacing a shared-storage file gives
  * it a new MediaStore row (identity, ownership and grants), which the library and playlists rely on.
@@ -244,9 +257,10 @@ internal class EmbeddedLyricsFileWriter(
             if (!guard.beginCommit()) return notWritten(EmbeddedLyricsWriteProblem.CANCELLED)
 
             // Past the commit boundary. The journal is durable before the first byte is written.
+            var journal = EmbeddedLyricsWriteJournal(file.absolutePath, identity, backup.length(), originalSha256,
+                written.length(), writtenSha256, System.currentTimeMillis(), EmbeddedLyricsCommitState.PREPARED)
             try {
-                EmbeddedLyricsWriteJournal(file.absolutePath, identity, backup.length(), originalSha256,
-                    written.length(), writtenSha256, System.currentTimeMillis()).write(directory)
+                journal.write(directory)
             } catch (failure: Exception) {
                 logger.log(Level.WARNING, "Could not record the write", failure)
                 return notWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
@@ -260,13 +274,23 @@ internal class EmbeddedLyricsFileWriter(
                 keepWork = false
                 return notWritten(writeProblem(failure))
             }
+            // From here the original may differ from both copies and is not known to be on storage
+            // until it is synced. That is recorded first; if it cannot be, nothing is written.
+            journal = record(journal, directory, file, EmbeddedLyricsCommitState.UNVERIFIED) ?: run {
+                opened.close()
+                keepWork = false
+                return notWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
+            }
             val committed = try {
-                opened.use { output -> copyRange(written, output, firstDifference) { hooks.afterFirstCommitChunk(file) } }
+                opened.use { output -> copyRange(written, output, file, firstDifference) { hooks.afterFirstCommitChunk(file) } }
                 true
             } catch (failure: Exception) {
                 logger.log(Level.WARNING, "Could not write embedded lyrics", failure)
                 false
             }
+            // The complete new file is synced: a later recovery may trust a target that matches it.
+            // If this cannot be recorded, the journal stays unverified, which only asks more of recovery.
+            if (committed) journal = record(journal, directory, file, EmbeddedLyricsCommitState.SYNCED) ?: journal
             val verified = committed && try {
                 hooks.afterCommit(file)
                 sameFile(file, written) && EmbeddedLyricsFields.textOf(readTagOrNull(file, extension), inspection.field) == text
@@ -277,6 +301,12 @@ internal class EmbeddedLyricsFileWriter(
             if (verified) {
                 keepWork = false
                 return EmbeddedLyricsWriteResult.Written(changed = true, replacedExisting = inspection.field.replacesExisting)
+            }
+            // Restoring writes again: recorded first, or not attempted (the journal and copies stay).
+            if (journal.state != EmbeddedLyricsCommitState.UNVERIFIED &&
+                record(journal, directory, file, EmbeddedLyricsCommitState.UNVERIFIED) == null
+            ) {
+                return EmbeddedLyricsWriteResult.RecoveryFailed
             }
             val restored = restore(file, backup)
             keepWork = !restored
@@ -299,6 +329,20 @@ internal class EmbeddedLyricsFileWriter(
             fence?.close()
             lease.close()
         }
+    }
+
+    /** [journal] durably rewritten in [state] for [target], or null (logged) if it could not be. */
+    private fun record(
+        journal: EmbeddedLyricsWriteJournal,
+        directory: File,
+        target: File,
+        state: EmbeddedLyricsCommitState
+    ): EmbeddedLyricsWriteJournal? = try {
+        hooks.beforeRecording(target, state)
+        journal.record(directory, state)
+    } catch (failure: Exception) {
+        logger.log(Level.WARNING, "Could not record the write as $state", failure)
+        null
     }
 
     /** One read of [source] into two synced copies; returns its SHA-256. */
@@ -349,18 +393,42 @@ internal class EmbeddedLyricsFileWriter(
         false
     }
 
-    /** Rewrites the whole original from the recovery copy, so damage anywhere is undone. */
+    /**
+     * Rewrites the whole original from the recovery copy, so damage anywhere is undone. Restored
+     * only when the file is then byte-identical to the copy and its sync succeeded. A failure is
+     * judged by the file's content: if every byte is back (only the sync failed), the copy is
+     * written and synced once more, so the retried sync covers freshly written data; a sync that
+     * fails again, or a file that differs (a truncation it needed was refused), is a failure.
+     */
     private fun restore(file: File, backup: File): Boolean = try {
-        hooks.beforeRestore(file)
-        RandomAccessFile(file, "rw").use { output -> copyRange(backup, output, 0L) {} }
-        sameFile(file, backup)
+        val completed = try {
+            hooks.beforeRestore(file)
+            RandomAccessFile(file, "rw").use { output -> copyRange(backup, output, file, 0L) {} }
+            true
+        } catch (failure: Exception) {
+            logger.log(Level.SEVERE, "Could not restore the original audio file", failure)
+            false
+        }
+        when {
+            completed -> sameFile(file, backup)
+            sameFile(file, backup) -> {
+                RandomAccessFile(file, "rw").use { output -> copyRange(backup, output, file, 0L) {} }
+                sameFile(file, backup)
+            }
+            else -> false
+        }
     } catch (failure: Exception) {
         logger.log(Level.SEVERE, "Could not restore the original audio file", failure)
         false
     }
 
-    /** Copies [source] from [from] to its end into [output] at the same offset, sized to match. */
-    private fun copyRange(source: File, output: RandomAccessFile, from: Long, afterFirstChunk: () -> Unit) {
+    /**
+     * Copies [source] from [from] to its end into [output] (the open [target]) at the same offset,
+     * sized to match, then syncs it. Writing to the end already extends a shorter file, so it is
+     * truncated only when it is longer: some shared storage refuses any size change of a file this
+     * app does not own (ftruncate fails with EPERM) even when the size would stay the same.
+     */
+    private fun copyRange(source: File, output: RandomAccessFile, target: File, from: Long, afterFirstChunk: () -> Unit) {
         RandomAccessFile(source, "r").use { input ->
             val buffer = ByteArray(COPY_CHUNK_BYTES)
             var position = from
@@ -377,7 +445,12 @@ internal class EmbeddedLyricsFileWriter(
                     afterFirstChunk()
                 }
             }
-            output.setLength(input.length())
+            val required = input.length()
+            if (output.length() > required) {
+                hooks.beforeTruncate(target)
+                output.setLength(required)
+            }
+            hooks.beforeSync(target)
             output.fd.sync()
         }
     }

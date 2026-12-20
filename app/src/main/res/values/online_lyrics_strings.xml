@@ -148,7 +148,7 @@
     <string name="online_lyrics_write_stale">The selection or the music file changed. Nothing was written. Try again.</string>
     <string name="online_lyrics_write_not_authorized">Online lyrics search is no longer allowed. Nothing was written.</string>
     <string name="online_lyrics_write_permission_denied">Permission to modify the music file wasn\'t granted. Nothing was written.</string>
-    <string name="online_lyrics_write_unsupported">This file type isn\'t supported for writing lyrics. Nothing was written.</string>
+    <string name="online_lyrics_write_unsupported">This file\'s format or internal structure isn\'t supported for writing lyrics. Nothing was written.</string>
     <string name="online_lyrics_write_unreadable">The music file\'s metadata couldn\'t be read safely. Nothing was written.</string>
     <string name="online_lyrics_write_unsupported_existing">The music file contains lyrics Sazanami can\'t safely replace, such as synchronized ID3 lyrics. Nothing was written.</string>
     <string name="online_lyrics_write_ambiguous">The music file contains several lyrics entries, and it isn\'t clear which one to replace. Nothing was written.</string>
@@ -175,6 +175,7 @@
     <string name="online_lyrics_recovery_restore_title">Restore the original file?</string>
     <string name="online_lyrics_recovery_restore_detail">The music file will be replaced with the copy Sazanami kept of the original. The lyrics written by the interrupted write will be removed.</string>
     <string name="online_lyrics_recovery_not_restored_in_use">The music file is in use by playback, so nothing was restored. Try again when it\'s no longer playing or paused. The copy was kept.</string>
+    <string name="online_lyrics_recovery_not_restored_not_recorded">Sazanami couldn\'t record the restoration in its own storage first, so nothing was restored. The copy was kept.</string>
     <string name="online_lyrics_write_recovery_pending">An earlier lyrics write to this music file was interrupted and isn\'t resolved yet. Nothing was written.</string>
     <string name="online_lyrics_recovery_title">Interrupted lyrics write</string>
     <string name="online_lyrics_recovery_file">Music file: %1$s</string>
@@ -182,6 +183,7 @@
     <string name="online_lyrics_recovery_changed">This music file changed after the interrupted write, so Sazanami won\'t restore over it. You can export the kept copy of the original file and compare it yourself.</string>
     <string name="online_lyrics_recovery_unavailable">This music file can\'t be found or read. You can export the kept copy of the original file.</string>
     <string name="online_lyrics_recovery_damaged">The copy Sazanami kept of the original file is damaged and can\'t be used.</string>
+    <string name="online_lyrics_recovery_unconfirmed">This music file reads correctly, but Sazanami couldn\'t confirm that the last change to it was saved to storage. Nothing indicates that the file is damaged. Restoring writes the kept copy of the original back and confirms it was saved. Discarding the copy keeps the file as it is now.</string>
     <string name="online_lyrics_recovery_restore">Restore original</string>
     <string name="online_lyrics_recovery_export">Export copy</string>
     <string name="online_lyrics_recovery_later">Later</string>

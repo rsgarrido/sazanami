@@ -246,6 +246,8 @@ internal fun recoveryStateMessage(state: EmbeddedLyricsRecoveryState): Int = whe
     EmbeddedLyricsRecoveryState.CHANGED -> R.string.online_lyrics_recovery_changed
     EmbeddedLyricsRecoveryState.UNAVAILABLE -> R.string.online_lyrics_recovery_unavailable
     EmbeddedLyricsRecoveryState.BACKUP_DAMAGED -> R.string.online_lyrics_recovery_damaged
+    // Not described as incomplete or damaged: only its saving could not be confirmed.
+    EmbeddedLyricsRecoveryState.UNCONFIRMED -> R.string.online_lyrics_recovery_unconfirmed
 }
 
 internal fun recoveryOutcomeMessage(outcome: OnlineLyricsRecoveryOutcome): Int = when (outcome) {
@@ -261,6 +263,7 @@ internal fun recoveryOutcomeMessage(outcome: OnlineLyricsRecoveryOutcome): Int =
         EmbeddedLyricsRecoveryProblem.IN_PROGRESS -> R.string.online_lyrics_recovery_not_restored_busy
         EmbeddedLyricsRecoveryProblem.PERMISSION_DENIED -> R.string.online_lyrics_recovery_not_restored_permission
         EmbeddedLyricsRecoveryProblem.PLAYBACK_CONFLICT -> R.string.online_lyrics_recovery_not_restored_in_use
+        EmbeddedLyricsRecoveryProblem.NOT_RECORDED -> R.string.online_lyrics_recovery_not_restored_not_recorded
     }
     OnlineLyricsRecoveryOutcome.RestoreFailed -> R.string.online_lyrics_recovery_restore_failed
     OnlineLyricsRecoveryOutcome.Exported -> R.string.online_lyrics_recovery_exported

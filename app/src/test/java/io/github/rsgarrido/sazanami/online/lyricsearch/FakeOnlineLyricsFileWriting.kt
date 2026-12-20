@@ -9,6 +9,7 @@ import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteProblem
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteResult
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.lyrics.SongLyricsIdentity
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 
@@ -25,6 +26,14 @@ internal class FakeOnlineLyricsFileWriting : OnlineLyricsFileWriting {
     @Volatile var inspectionProblem: EmbeddedLyricsWriteProblem? = null
     /** When set, the write ends with this result once past the boundary. */
     @Volatile var outcome: EmbeddedLyricsWriteResult? = null
+    /** When set, thrown by inspections (e.g. an [Error] the controller must never catch). */
+    @Volatile var inspectionFailure: Throwable? = null
+    /** When set, thrown by the write once past the boundary, like [inspectionFailure]. */
+    @Volatile var commitFailure: Throwable? = null
+
+    /** Every settled write the controller handed to [followUp], in order, whatever session was shown. */
+    val settled = CopyOnWriteArrayList<Pair<Song, OnlineLyricsFileWriteStatus>>()
+    val followUp = OnlineLyricsFileWriteFollowUp { song, outcome -> settled += song to outcome }
     /** Called with the written text, e.g. to make the local repository read it. */
     @Volatile var onWritten: (String) -> Unit = {}
 
@@ -43,6 +52,7 @@ internal class FakeOnlineLyricsFileWriting : OnlineLyricsFileWriting {
 
     override suspend fun inspect(target: SongLyricsIdentity, song: Song, synchronized: Boolean): EmbeddedLyricsInspection {
         inspections.incrementAndGet()
+        inspectionFailure?.let { throw it }
         inspectionProblem?.let { return EmbeddedLyricsInspection.NotWritable(it) }
         val existing = embeddedText
         return EmbeddedLyricsInspection.Writable(
@@ -73,6 +83,7 @@ internal class FakeOnlineLyricsFileWriting : OnlineLyricsFileWriting {
         boundaryAnswered.complete(committing)
         if (!committing) return EmbeddedLyricsWriteResult.NotWritten(EmbeddedLyricsWriteProblem.CANCELLED)
         afterBoundary?.await()
+        commitFailure?.let { throw it }
         outcome?.let { return it }
         val replaced = embeddedText != null
         embeddedText = text

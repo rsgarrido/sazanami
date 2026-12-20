@@ -148,7 +148,7 @@
     <string name="online_lyrics_write_stale">A seleção ou o arquivo de música mudou. Nada foi gravado. Tente novamente.</string>
     <string name="online_lyrics_write_not_authorized">A busca de letras on-line não é mais permitida. Nada foi gravado.</string>
     <string name="online_lyrics_write_permission_denied">A permissão para modificar o arquivo de música não foi concedida. Nada foi gravado.</string>
-    <string name="online_lyrics_write_unsupported">Não é possível gravar letras neste tipo de arquivo. Nada foi gravado.</string>
+    <string name="online_lyrics_write_unsupported">Não é possível gravar letras no formato ou na estrutura interna deste arquivo. Nada foi gravado.</string>
     <string name="online_lyrics_write_unreadable">Não foi possível ler com segurança os metadados do arquivo de música. Nada foi gravado.</string>
     <string name="online_lyrics_write_unsupported_existing">O arquivo de música contém uma letra que o Sazanami não consegue substituir com segurança, como uma letra ID3 sincronizada. Nada foi gravado.</string>
     <string name="online_lyrics_write_ambiguous">O arquivo de música contém várias entradas de letra e não está claro qual substituir. Nada foi gravado.</string>
@@ -175,6 +175,7 @@
     <string name="online_lyrics_recovery_restore_title">Restaurar o arquivo original?</string>
     <string name="online_lyrics_recovery_restore_detail">O arquivo de música será substituído pela cópia do original guardada pelo Sazanami. A letra gravada pela gravação interrompida será removida.</string>
     <string name="online_lyrics_recovery_not_restored_in_use">O arquivo de música está em uso pela reprodução, então nada foi restaurado. Tente novamente quando ele não estiver mais tocando nem em pausa. A cópia foi mantida.</string>
+    <string name="online_lyrics_recovery_not_restored_not_recorded">O Sazanami não conseguiu registrar antes a restauração no próprio armazenamento, então nada foi restaurado. A cópia foi mantida.</string>
     <string name="online_lyrics_write_recovery_pending">Uma gravação de letra anterior neste arquivo de música foi interrompida e ainda não foi resolvida. Nada foi gravado.</string>
     <string name="online_lyrics_recovery_title">Gravação de letra interrompida</string>
     <string name="online_lyrics_recovery_file">Arquivo de música: %1$s</string>
@@ -182,6 +183,7 @@
     <string name="online_lyrics_recovery_changed">Este arquivo de música mudou depois da gravação interrompida, então o Sazanami não vai restaurar por cima dele. Você pode exportar a cópia guardada do arquivo original e compará-la.</string>
     <string name="online_lyrics_recovery_unavailable">Não é possível encontrar ou ler este arquivo de música. Você pode exportar a cópia guardada do arquivo original.</string>
     <string name="online_lyrics_recovery_damaged">A cópia do arquivo original guardada pelo Sazanami está danificada e não pode ser usada.</string>
+    <string name="online_lyrics_recovery_unconfirmed">Este arquivo de música é lido corretamente, mas o Sazanami não conseguiu confirmar que a última alteração foi salva no armazenamento. Nada indica que o arquivo esteja danificado. Restaurar grava de volta a cópia guardada do original e confirma que ela foi salva. Descartar a cópia mantém o arquivo como está agora.</string>
     <string name="online_lyrics_recovery_restore">Restaurar original</string>
     <string name="online_lyrics_recovery_export">Exportar cópia</string>
     <string name="online_lyrics_recovery_later">Mais tarde</string>

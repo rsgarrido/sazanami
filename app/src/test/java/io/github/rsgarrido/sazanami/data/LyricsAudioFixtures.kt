@@ -35,7 +35,8 @@ internal object LyricsAudioFixtures {
 
     /**
      * An MP3 file: an ID3v2.[version] tag holding [frames] (see the frame helpers) plus
-     * [padding] zero bytes, MPEG frames, and optionally an ID3v1 tag.
+     * [padding] zero bytes, MPEG frames, and optionally an ID3v1 tag. Without [id3v2] the file
+     * starts directly with the MPEG frames ([version], [frames] and [padding] are then unused).
      */
     fun mp3(
         directory: File,
@@ -44,16 +45,19 @@ internal object LyricsAudioFixtures {
         frames: List<ByteArray> = defaultId3Frames(version),
         padding: Int = 2048,
         id3v1: Boolean = true,
-        audio: ByteArray = mpegFrames()
+        audio: ByteArray = mpegFrames(),
+        id3v2: Boolean = true
     ): File {
-        val body = ByteArrayOutputStream()
-        frames.forEach(body::write)
-        body.write(ByteArray(padding))
         val out = ByteArrayOutputStream()
-        out.write("ID3".toByteArray(Charsets.ISO_8859_1))
-        out.write(byteArrayOf(version.toByte(), 0, 0))
-        out.write(syncsafe(body.size()))
-        out.write(body.toByteArray())
+        if (id3v2) {
+            val body = ByteArrayOutputStream()
+            frames.forEach(body::write)
+            body.write(ByteArray(padding))
+            out.write("ID3".toByteArray(Charsets.ISO_8859_1))
+            out.write(byteArrayOf(version.toByte(), 0, 0))
+            out.write(syncsafe(body.size()))
+            out.write(body.toByteArray())
+        }
         out.write(audio)
         if (id3v1) out.write(id3v1Tag())
         return File(directory, name).apply { writeBytes(out.toByteArray()) }

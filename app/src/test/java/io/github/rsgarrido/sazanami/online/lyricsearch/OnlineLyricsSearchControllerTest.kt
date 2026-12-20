@@ -61,6 +61,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -192,6 +193,9 @@ class OnlineLyricsSearchControllerTest {
         record: OnlineConsentRecord = consented(),
         source: OnlineLyricsSource = LrclibLyricsSource,
         fileWriting: OnlineLyricsFileWriting = OnlineLyricsFileWriting.Unavailable,
+        fileWriteFollowUp: OnlineLyricsFileWriteFollowUp = OnlineLyricsFileWriteFollowUp.NONE,
+        /** Receives what escapes the controller's coroutines; by default the platform's handling. */
+        uncaught: CoroutineExceptionHandler? = null,
         block: suspend CoroutineScope.(Env) -> Unit
     ) = runBlocking {
         val job = SupervisorJob()
@@ -242,13 +246,15 @@ class OnlineLyricsSearchControllerTest {
                 repository.invalidations.collect { invalidations += it }
             }
             val controllerJob = SupervisorJob(job)
+            val controllerContext = controllerJob + Dispatchers.Default
             val controller = OnlineLyricsSearchController(
                 manager = manager,
                 repository = repository,
                 persistence = storage,
-                scope = CoroutineScope(controllerJob + Dispatchers.Default),
+                scope = CoroutineScope(if (uncaught != null) controllerContext + uncaught else controllerContext),
                 source = source,
-                fileWriting = fileWriting
+                fileWriting = fileWriting,
+                fileWriteFollowUp = fileWriteFollowUp
             )
             withTimeout(20_000) {
                 block(Env(policy, manager, connector, clock, network, responses, storage, embedded, repository,
@@ -1504,6 +1510,40 @@ class OnlineLyricsSearchControllerTest {
         }
     }
 
+    @Test fun openingNowPlayingDuringALibraryWriteNeitherCancelsNorShowsIt() = fileWriteTest { env, files, track ->
+        env.withHost { h ->
+            env.libraryReady(h, track)
+            val gate = CompletableDeferred<Unit>()
+            files.afterBoundary = gate
+            h.host.requestFileWrite()
+            val confirmation = (env.fileWrite { it is OnlineLyricsFileWriteStatus.ConfirmationRequired }
+                as OnlineLyricsFileWriteStatus.ConfirmationRequired).confirmation
+            h.host.onFileWritePermissionResult(h.host.confirmFileWrite(confirmation)!!.id, granted = true)
+            assertTrue(withTimeout(5_000) { files.boundaryAnswered.await() })
+
+            // The user opens Now Playing's search for the loaded track while the library write commits.
+            val nowPlaying = song(id = 9L, displayName = "09 Elsewhere.flac")
+            assertTrue(h.host.open(nowPlaying))
+            env.awaitState { it.target?.trackKey == nowPlaying.toLyricsIdentity().trackKey }
+            assertEquals(OnlineLyricsFileWriteSupport.IN_USE, env.state.fileWriteSupport)
+            // A new write cannot start for the loaded track, and the committing one is not shown here.
+            h.host.requestFileWrite()
+            assertEquals(OnlineLyricsFileWriteStatus.Idle, env.state.fileWrite)
+
+            gate.complete(Unit)
+            env.joinControllerWork()
+
+            assertEquals(1, files.writeCalls.get())
+            assertEquals(1, files.writes.get())
+            assertEquals(nowPlaying.toLyricsIdentity().trackKey, env.state.target?.trackKey)
+            assertEquals(OnlineLyricsFileWriteStatus.Idle, env.state.fileWrite)
+            assertEquals(OnlineLyricsSearchVisibility.OPEN, h.host.visibility.value)
+            // The library song's write is followed up even though its session is gone.
+            assertEquals(track.id, files.settled.single().first.id)
+            assertTrue(files.settled.single().second is OnlineLyricsFileWriteStatus.Written)
+        }
+    }
+
     @Test fun revokingLyricsClosesTheInterface() = sessionTest { env ->
         env.withHost { h ->
             h.host.open(song())
@@ -1542,10 +1582,13 @@ class OnlineLyricsSearchControllerTest {
     // --- Writing to the music file -------------------------------------------------------------
 
     /** A session whose music file is [FakeOnlineLyricsFileWriting]; what it writes, the repository reads. */
-    private fun fileWriteTest(block: suspend CoroutineScope.(Env, FakeOnlineLyricsFileWriting, Song) -> Unit) {
+    private fun fileWriteTest(
+        uncaught: CoroutineExceptionHandler? = null,
+        block: suspend CoroutineScope.(Env, FakeOnlineLyricsFileWriting, Song) -> Unit
+    ) {
         val files = FakeOnlineLyricsFileWriting()
         val track = song()
-        sessionTest(fileWriting = files) { env ->
+        sessionTest(fileWriting = files, fileWriteFollowUp = files.followUp, uncaught = uncaught) { env ->
             files.onWritten = { text -> env.embedded.set(embeddedLyrics(track, text)) }
             this.block(env, files, track)
         }
@@ -1616,6 +1659,10 @@ class OnlineLyricsSearchControllerTest {
         // Nothing saved in the app and nothing more sent.
         assertEquals(0, env.storage.commits.get())
         assertEquals(1, env.connector.requests.size)
+        // Followed up once (the library is refreshed), after the rescan.
+        env.joinControllerWork()
+        assertEquals(track.id, files.settled.single().first.id)
+        assertTrue(files.settled.single().second is OnlineLyricsFileWriteStatus.Written)
     }
 
     @Test fun replacingEmbeddedLyricsIsStatedInTheConfirmation() = fileWriteTest { env, files, track ->
@@ -1715,6 +1762,7 @@ class OnlineLyricsSearchControllerTest {
         assertEquals(0, files.writes.get())
         // The cancelled write's own late outcome does not replace what was reported.
         assertEquals(OnlineLyricsFileWriteProblem.CANCELLED, env.fileNotWritten())
+        assertTrue("Nothing changed, so nothing is followed up", files.settled.isEmpty())
     }
 
     @Test fun aWriteCommittedBeforeCancellationIsReportedAsWritten() = fileWriteTest { env, files, track ->
@@ -1810,6 +1858,8 @@ class OnlineLyricsSearchControllerTest {
         assertFalse(env.fileWritten().changed)
         assertEquals(0, files.writeCalls.get())
         assertEquals(0, files.published.get())
+        env.joinControllerWork()
+        assertTrue("The file is unchanged: no library refresh", files.settled.isEmpty())
     }
 
     @Test fun aRestoredOrUnrecoverableWriteIsNeverReportedAsWritten() = fileWriteTest { env, files, track ->
@@ -1823,6 +1873,118 @@ class OnlineLyricsSearchControllerTest {
         env.controller.onFileWritePermissionResult(env.fileWriteAuthorization().id, granted = true, targetInUse = false)
         assertEquals(OnlineLyricsFileWriteStatus.RecoveryFailed, env.fileWrite { it == OnlineLyricsFileWriteStatus.RecoveryFailed })
         assertEquals(0, files.published.get())
+        env.joinControllerWork()
+        assertEquals(2, files.settled.size)
+        assertTrue(files.settled[0].second is OnlineLyricsFileWriteStatus.Restored)
+        assertEquals(OnlineLyricsFileWriteStatus.RecoveryFailed, files.settled[1].second)
+    }
+
+    // --- Committed writes outlive their session (M1) and release their state (L6) ---------------
+
+    /** A write of [track] held just past its commit boundary, ending as [outcome] once [gate] opens. */
+    private suspend fun Env.committedWrite(
+        files: FakeOnlineLyricsFileWriting,
+        track: Song,
+        outcome: io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteResult? = null
+    ): CompletableDeferred<Unit> {
+        prepared(track)
+        val gate = CompletableDeferred<Unit>()
+        files.afterBoundary = gate
+        files.outcome = outcome
+        controller.onFileWritePermissionResult(fileWriteAuthorization().id, granted = true, targetInUse = false)
+        assertTrue(withTimeout(5_000) { files.boundaryAnswered.await() })
+        return gate
+    }
+
+    @Test fun anUnrecoverableWriteIsFollowedUpAfterItsSessionWasClosed() = fileWriteTest { env, files, track ->
+        val gate = env.committedWrite(files, track, io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteResult.RecoveryFailed)
+
+        // The header's close button, Back on a wide layout, or losing authorization.
+        env.controller.close()
+        assertEquals(OnlineLyricsSessionState(), env.state)
+        gate.complete(Unit)
+        env.joinControllerWork()
+
+        // Nothing appears in a session that no longer exists...
+        assertEquals(OnlineLyricsSessionState(), env.state)
+        // ...but the damaged file is still handed on, so recovery is offered at once.
+        assertEquals(listOf(track.id to OnlineLyricsFileWriteStatus.RecoveryFailed), files.settled.map { it.first.id to it.second })
+    }
+
+    @Test fun aVerifiedWriteIsFollowedUpAfterItsSessionWasRetargeted() = fileWriteTest { env, files, track ->
+        val gate = env.committedWrite(files, track)
+        val other = song(id = 2L, title = "Undertow", displayName = "02 Undertow.flac")
+
+        env.open(other)
+        gate.complete(Unit)
+        env.joinControllerWork()
+
+        assertEquals(1, files.writes.get())
+        assertEquals("The rescan still happens", 1, files.published.get())
+        // The other song's session never shows the earlier write...
+        assertEquals(other.toLyricsIdentity().trackKey, env.state.target?.trackKey)
+        assertEquals(OnlineLyricsFileWriteStatus.Idle, env.state.fileWrite)
+        // ...while the written song is followed up (the library refreshed) all the same.
+        val (song, status) = files.settled.single()
+        assertEquals(track.id, song.id)
+        assertTrue((status as OnlineLyricsFileWriteStatus.Written).written.changed)
+    }
+
+    @Test fun aWriteCancelledBeforeItsBoundaryByClosingIsNeverFollowedUp() = fileWriteTest { env, files, track ->
+        env.prepared(track)
+        val gate = CompletableDeferred<Unit>()
+        files.beforeBoundary = gate
+        env.controller.onFileWritePermissionResult(env.fileWriteAuthorization().id, granted = true, targetInUse = false)
+        withTimeout(5_000) { files.writeStarted.await() }
+
+        env.controller.close()
+        gate.complete(Unit)
+        assertFalse(withTimeout(5_000) { files.boundaryAnswered.await() })
+        env.joinControllerWork()
+
+        assertEquals(0, files.writes.get())
+        assertTrue(files.settled.isEmpty())
+    }
+
+    /** A fatal error a write may raise; the controller must let it propagate. */
+    private class SimulatedFatalError : Error("Simulated fatal error")
+
+    @Test fun anErrorPastTheBoundaryStillReleasesTheWriteAndIsNotSwallowed() {
+        val escaped = CopyOnWriteArrayList<Throwable>()
+        fileWriteTest(uncaught = CoroutineExceptionHandler { _, failure -> escaped += failure }) { env, files, track ->
+            files.commitFailure = SimulatedFatalError()
+            val gate = env.committedWrite(files, track)
+            gate.complete(Unit)
+
+            // The file may be damaged: reported, and offered for recovery, as a failed restoration.
+            assertEquals(OnlineLyricsFileWriteStatus.RecoveryFailed, env.fileWrite { it.finished() })
+            env.joinControllerWork()
+            assertEquals(OnlineLyricsFileWriteStatus.RecoveryFailed, files.settled.single().second)
+            assertTrue("The error itself still propagates", escaped.single() is SimulatedFatalError)
+
+            // The session is not left writing: a new write can be requested and confirmed.
+            files.commitFailure = null
+            env.fileWriteConfirmation()
+        }
+    }
+
+    @Test fun anErrorWhileInspectingReleasesTheRequestAndIsNotSwallowed() {
+        val escaped = CopyOnWriteArrayList<Throwable>()
+        fileWriteTest(uncaught = CoroutineExceptionHandler { _, failure -> escaped += failure }) { env, files, track ->
+            env.prepared(track)
+            files.inspectionFailure = SimulatedFatalError()
+
+            env.controller.requestFileWrite()
+
+            assertEquals(OnlineLyricsFileWriteProblem.UNREADABLE_METADATA, env.fileNotWritten())
+            env.joinControllerWork()
+            assertTrue(escaped.single() is SimulatedFatalError)
+            assertEquals(0, files.writeCalls.get())
+            assertTrue(files.settled.isEmpty())
+
+            files.inspectionFailure = null
+            env.fileWriteConfirmation()
+        }
     }
 
     @Test fun anIdenticalOverrideStillShownIsOfferedForRemovalOnRequest() = fileWriteTest { env, files, track ->

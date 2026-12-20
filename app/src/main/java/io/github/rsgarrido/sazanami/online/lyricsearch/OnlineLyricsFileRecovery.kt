@@ -9,6 +9,7 @@ import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryItem
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryProblem
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryResult
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryState
+import io.github.rsgarrido.sazanami.data.EmbeddedLyricsTargetIdentity
 import io.github.rsgarrido.sazanami.lyrics.LocalLyricsRepository
 import io.github.rsgarrido.sazanami.lyrics.LyricsInvalidation
 import java.io.File
@@ -27,7 +28,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Where embedded lyrics writes keep their private work, journals and recovery copies. */
-internal fun embeddedLyricsWorkRoot(context: Context): File = File(context.noBackupFilesDir, "embedded-lyrics-write")
+internal fun embeddedLyricsWorkRoot(context: Context): File = EmbeddedLyricsRecovery.workRoot(context.noBackupFilesDir)
 
 /** What happened to the user's last recovery action. */
 sealed class OnlineLyricsRecoveryOutcome {
@@ -171,25 +172,42 @@ internal class AndroidOnlineLyricsFileRecovering(
     private val context: Context,
     private val repository: LocalLyricsRepository,
     private val recovery: EmbeddedLyricsRecovery = EmbeddedLyricsRecovery(embeddedLyricsWorkRoot(context)),
-    private val io: CoroutineDispatcher = Dispatchers.IO
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Asks MediaStore to rescan a file this app changed; fire and forget. */
+    private val rescan: (String) -> Unit = { path -> MediaScannerConnection.scanFile(context.applicationContext, arrayOf(path), null, null) }
 ) : OnlineLyricsFileRecovering {
-    override suspend fun pending(): List<EmbeddedLyricsRecoveryItem> = withContext(io) { recovery.pending() }
+    override suspend fun pending(): List<EmbeddedLyricsRecoveryItem> = withContext(io) {
+        val completed = mutableListOf<Pair<String, EmbeddedLyricsTargetIdentity>>()
+        val items = recovery.pending { path, identity -> completed += path to identity }
+        // A write whose process died after the last byte but before its rescan: MediaStore (and
+        // so the library) still describes the old file. Resolved quietly, but published as after a write.
+        completed.forEach { (path, identity) -> published(path, identity.trackKey) }
+        items
+    }
 
     override suspend fun restore(item: EmbeddedLyricsRecoveryItem): EmbeddedLyricsRecoveryResult = withContext(io) {
         val result = recovery.restore(item.id, verifiedTarget(item))
         if (result == EmbeddedLyricsRecoveryResult.Restored || result == EmbeddedLyricsRecoveryResult.Failed) {
             // The file changed (or may have): rescan it and refresh lyrics readers, as after a write.
-            MediaScannerConnection.scanFile(context.applicationContext, arrayOf(item.targetPath), null, null)
-            if (item.identity.trackKey.isNotEmpty()) {
-                try {
-                    repository.invalidate(LyricsInvalidation(item.identity.trackKey))
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                }
-            }
+            published(item.targetPath, item.identity.trackKey)
         }
         result
+    }
+
+    /** Rescans [path] and refreshes lyrics readers for [trackKey] (when recorded); best effort. */
+    private suspend fun published(path: String, trackKey: String) {
+        try {
+            rescan(path)
+        } catch (_: Exception) {
+        }
+        if (trackKey.isNotEmpty()) {
+            try {
+                repository.invalidate(LyricsInvalidation(trackKey))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override suspend fun export(item: EmbeddedLyricsRecoveryItem, destination: Uri): Boolean = withContext(io) {
@@ -241,8 +259,12 @@ internal fun EmbeddedLyricsRecoveryItem.exportMimeType(): String =
         else -> "application/octet-stream"
     }
 
-/** Whether restoring is offered for [state]: only when every byte is explained by the interrupted write. */
-internal fun EmbeddedLyricsRecoveryState.restorable(): Boolean = this == EmbeddedLyricsRecoveryState.INTERRUPTED
+/**
+ * Whether restoring is offered for [state]: only when every byte is explained by the interrupted
+ * write, including a file that reads as a copy whose saving was never confirmed.
+ */
+internal fun EmbeddedLyricsRecoveryState.restorable(): Boolean =
+    this == EmbeddedLyricsRecoveryState.INTERRUPTED || this == EmbeddedLyricsRecoveryState.UNCONFIRMED
 
 /** Whether exporting is offered for [state]: whenever the kept copy itself is intact. */
 internal fun EmbeddedLyricsRecoveryState.exportable(): Boolean = this != EmbeddedLyricsRecoveryState.BACKUP_DAMAGED

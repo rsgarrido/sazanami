@@ -4,6 +4,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Properties
 import java.util.logging.Level
@@ -20,9 +22,30 @@ data class EmbeddedLyricsTargetIdentity(val contentUri: String, val trackKey: St
 }
 
 /**
+ * How far a journaled operation on the target got, recorded durably before each step that relies
+ * on it. Only a state other than [UNVERIFIED] lets recovery resolve a journal by digest alone.
+ */
+internal enum class EmbeddedLyricsCommitState {
+    /** Recorded before the target is opened for writing: no byte of it has been modified. */
+    PREPARED,
+
+    /**
+     * Recorded before the first byte of a commit or a restoration is written. Whatever the target
+     * reads as, its content is not known to be on storage: a sync may have failed, and a later
+     * sync of unchanged data can report success although the data was lost. Only rewriting it,
+     * syncing and verifying the result (a restoration) resolves it, or the user's explicit choice.
+     */
+    UNVERIFIED,
+
+    /** Recorded after the complete new file was written into the target and synced. */
+    SYNCED
+}
+
+/**
  * The durable record of one in-place commit, written and synced (with the pre-write copy and the
  * verified new file beside it) before the original is modified. It stays until the commit is
- * verified, the original is restored and verified, or the user explicitly discards it.
+ * verified, the original is restored and verified, or the user explicitly discards it. [state] is
+ * rewritten as the operation advances ([record]); a journal without one is [EmbeddedLyricsCommitState.UNVERIFIED].
  */
 internal data class EmbeddedLyricsWriteJournal(
     val targetPath: String,
@@ -31,9 +54,17 @@ internal data class EmbeddedLyricsWriteJournal(
     val originalSha256: String,
     val writtenSize: Long,
     val writtenSha256: String,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    val state: EmbeddedLyricsCommitState = EmbeddedLyricsCommitState.UNVERIFIED
 ) {
-    /** Written to a temporary name, synced, then renamed, so a journal is never half-written. */
+    /** Durably replaces this journal in [directory] with one in [state]; throws if it cannot. */
+    fun record(directory: File, state: EmbeddedLyricsCommitState): EmbeddedLyricsWriteJournal =
+        copy(state = state).also { it.write(directory) }
+
+    /**
+     * Written to a temporary name, synced, then moved over any previous journal in one step, so
+     * a journal is never half-written and an earlier state is replaced only by a complete one.
+     */
     fun write(directory: File) {
         val properties = Properties().apply {
             setProperty("version", "1")
@@ -46,6 +77,7 @@ internal data class EmbeddedLyricsWriteJournal(
             setProperty("writtenSize", writtenSize.toString())
             setProperty("writtenSha256", writtenSha256)
             setProperty("createdAtMillis", createdAtMillis.toString())
+            setProperty("state", state.name)
         }
         val temporary = File(directory, "$JOURNAL.tmp")
         FileOutputStream(temporary).use { output ->
@@ -55,7 +87,8 @@ internal data class EmbeddedLyricsWriteJournal(
             }
             output.fd.sync()
         }
-        if (!temporary.renameTo(File(directory, JOURNAL))) throw IOException("Could not record the write")
+        Files.move(temporary.toPath(), File(directory, JOURNAL).toPath(),
+            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 
     companion object {
@@ -81,7 +114,10 @@ internal data class EmbeddedLyricsWriteJournal(
                 originalSha256 = properties.getProperty("originalSha256")!!,
                 writtenSize = properties.getProperty("writtenSize")!!.toLong(),
                 writtenSha256 = properties.getProperty("writtenSha256")!!,
-                createdAtMillis = properties.getProperty("createdAtMillis")!!.toLong()
+                createdAtMillis = properties.getProperty("createdAtMillis")!!.toLong(),
+                // Missing (an earlier journal) or unknown: nothing confirms what reached storage.
+                state = EmbeddedLyricsCommitState.entries.firstOrNull { it.name == properties.getProperty("state") }
+                    ?: EmbeddedLyricsCommitState.UNVERIFIED
             )
         } catch (_: Exception) {
             null
@@ -133,7 +169,13 @@ enum class EmbeddedLyricsRecoveryState {
     /** The file is missing or unreadable. */
     UNAVAILABLE,
     /** The kept copy does not match what was recorded, so it cannot be used to restore. */
-    BACKUP_DAMAGED
+    BACKUP_DAMAGED,
+    /**
+     * The file reads exactly as the original or the completed write, but the operation that wrote
+     * it was never confirmed to be on storage (a sync failed, or the app stopped before syncing).
+     * Nothing indicates damage; it is resolved only by a verified restoration or the user's choice.
+     */
+    UNCONFIRMED
 }
 
 data class EmbeddedLyricsRecoveryItem(
@@ -154,7 +196,9 @@ enum class EmbeddedLyricsRecoveryProblem {
     IN_PROGRESS,
     PERMISSION_DENIED,
     /** A playback source holds the file (playing, paused or preloaded); nothing was written. */
-    PLAYBACK_CONFLICT
+    PLAYBACK_CONFLICT,
+    /** The restoration could not be recorded in the journal first, so nothing was written. */
+    NOT_RECORDED
 }
 
 sealed class EmbeddedLyricsRecoveryResult {
@@ -175,6 +219,12 @@ internal interface EmbeddedLyricsRecoveryHooks {
     fun beforeRestoreWrite(target: File) {}
     /** After the kept copy was written back, before the result is verified. */
     fun afterRestoreWrite(target: File) {}
+    /** Before the target is truncated, which happens only when it is longer than the kept copy. */
+    fun beforeTruncate(target: File) {}
+    /** Before the target is synced after the kept copy was written back. */
+    fun beforeSync(target: File) {}
+    /** Before the journal is rewritten in [state]. */
+    fun beforeRecording(target: File, state: EmbeddedLyricsCommitState) {}
 
     companion object {
         val NONE = object : EmbeddedLyricsRecoveryHooks {}
@@ -185,8 +235,11 @@ internal interface EmbeddedLyricsRecoveryHooks {
  * Finds and resolves commits [EmbeddedLyricsFileWriter] could not finish, for example because the
  * process died while the original was being written. A journal is resolved automatically only
  * when the target is byte-identical (by digest) to the recorded original or to the verified new
- * file. Otherwise it stays until the user restores (after the target was verified again and only
- * if every byte is explained by the interrupted write), or explicitly discards it.
+ * file, and its recorded state says that content is on storage: no byte was written yet, or the
+ * new file was synced. An [EmbeddedLyricsCommitState.UNVERIFIED] journal whose target reads as a
+ * copy is [EmbeddedLyricsRecoveryState.UNCONFIRMED] instead. Otherwise it stays until the user
+ * restores (after the target was verified again and only if every byte is explained by the
+ * interrupted write; the restoration is synced and verified), or explicitly discards it.
  */
 internal class EmbeddedLyricsRecovery(
     private val workRoot: File,
@@ -206,32 +259,47 @@ internal class EmbeddedLyricsRecovery(
     }
 
     /**
-     * Unresolved journals. Those whose target is exactly the original or the verified new file
-     * are resolved (and removed) here; a target another in-app write is using is skipped until
-     * the next call.
+     * Unresolved journals. Those whose target is exactly the original or the verified new file,
+     * known to be on storage, are resolved (and removed) here; a target another in-app write is using is skipped until
+     * the next call. [onCompleted] is told of each target found to hold the completed write, so
+     * the library can be asked to rescan a file whose interrupted process never did.
      */
-    fun pending(): List<EmbeddedLyricsRecoveryItem> = journaled().take(MAX_PENDING).mapNotNull { (directory, journal) ->
+    fun pending(
+        onCompleted: (targetPath: String, identity: EmbeddedLyricsTargetIdentity) -> Unit = { _, _ -> }
+    ): List<EmbeddedLyricsRecoveryItem> = journaled().take(MAX_PENDING).mapNotNull { (directory, journal) ->
         if (journal == null) {
             return@mapNotNull EmbeddedLyricsRecoveryItem(directory.name, "", EmbeddedLyricsTargetIdentity.UNKNOWN,
                 EmbeddedLyricsRecoveryState.UNAVAILABLE, directory.lastModified())
         }
         val target = File(journal.targetPath)
         val lease = locks.tryAcquire(target) ?: return@mapNotNull null
+        val keys = keysOf(journal, target)
         val state = lease.use {
-            when (classify(directory, journal, target)) {
+            when (val classification = classify(directory, journal, target)) {
                 Classification.ORIGINAL, Classification.WRITTEN -> {
-                    directory.deleteRecursively()
-                    playback.clearUnresolved(keysOf(journal, target))
-                    return@mapNotNull null
+                    if (journal.state == EmbeddedLyricsCommitState.UNVERIFIED) {
+                        // Reads as a copy, but the write or restoration that produced it never
+                        // confirmed it is on storage (a later sync can succeed although the data
+                        // was lost): kept, and refused by playback, until restored or discarded.
+                        playback.markUnresolved(keys)
+                        EmbeddedLyricsRecoveryState.UNCONFIRMED
+                    } else {
+                        directory.deleteRecursively()
+                        playback.clearUnresolved(keys)
+                        if (classification == Classification.WRITTEN) onCompleted(journal.targetPath, journal.identity)
+                        return@mapNotNull null
+                    }
                 }
                 Classification.INTERRUPTED -> {
                     // Partly written by this app: playback refuses it until it is restored or discarded.
-                    playback.markUnresolved(keysOf(journal, target))
+                    playback.markUnresolved(keys)
                     EmbeddedLyricsRecoveryState.INTERRUPTED
                 }
-                Classification.CHANGED -> EmbeddedLyricsRecoveryState.CHANGED
-                Classification.UNAVAILABLE -> EmbeddedLyricsRecoveryState.UNAVAILABLE
-                Classification.BACKUP_DAMAGED -> EmbeddedLyricsRecoveryState.BACKUP_DAMAGED
+                // Not explained by this app's write (or not checkable): playback is left as it was
+                // before such a journal existed; restoring stays refused and the copy is kept.
+                Classification.CHANGED -> EmbeddedLyricsRecoveryState.CHANGED.also { playback.settleInterruptedWrite(keys) }
+                Classification.UNAVAILABLE -> EmbeddedLyricsRecoveryState.UNAVAILABLE.also { playback.settleInterruptedWrite(keys) }
+                Classification.BACKUP_DAMAGED -> EmbeddedLyricsRecoveryState.BACKUP_DAMAGED.also { playback.settleInterruptedWrite(keys) }
             }
         }
         EmbeddedLyricsRecoveryItem(directory.name, journal.targetPath, journal.identity, state, journal.createdAtMillis)
@@ -250,9 +318,13 @@ internal class EmbeddedLyricsRecovery(
         }
         val lease = locks.tryAcquire(target) ?: return notRestored(EmbeddedLyricsRecoveryProblem.IN_PROGRESS)
         lease.use {
-            when (classify(directory, journal, target)) {
-                Classification.ORIGINAL -> return resolved(directory, journal, target, writeCompleted = false)
-                Classification.WRITTEN -> return resolved(directory, journal, target, writeCompleted = true)
+            val unverified = journal.state == EmbeddedLyricsCommitState.UNVERIFIED
+            val classification = classify(directory, journal, target)
+            when (classification) {
+                // A copy known to be on storage needs nothing; an unconfirmed one is written again,
+                // synced and verified like any restoration.
+                Classification.ORIGINAL -> if (!unverified) return resolved(directory, journal, target, writeCompleted = false)
+                Classification.WRITTEN -> if (!unverified) return resolved(directory, journal, target, writeCompleted = true)
                 Classification.CHANGED -> return notRestored(EmbeddedLyricsRecoveryProblem.CHANGED)
                 Classification.UNAVAILABLE -> return notRestored(EmbeddedLyricsRecoveryProblem.UNAVAILABLE)
                 Classification.BACKUP_DAMAGED -> return notRestored(EmbeddedLyricsRecoveryProblem.BACKUP_DAMAGED)
@@ -260,11 +332,22 @@ internal class EmbeddedLyricsRecovery(
             }
             val backup = EmbeddedLyricsWriteJournal.backup(directory)
                 ?: return notRestored(EmbeddedLyricsRecoveryProblem.BACKUP_DAMAGED)
+            // Matching by digest did not check the kept copy (an interrupted target's check did).
+            if (classification != Classification.INTERRUPTED && !intact(backup, journal.originalSha256)) {
+                return notRestored(EmbeddedLyricsRecoveryProblem.BACKUP_DAMAGED)
+            }
             // As for a write: never while playback holds the file, and sources acquired meanwhile wait.
             val fence = playback.tryFence(keysOf(journal, target))
                 ?: return notRestored(EmbeddedLyricsRecoveryProblem.PLAYBACK_CONFLICT)
             fence.use { return restoreFenced(directory, journal, target, backup) }
         }
+    }
+
+    private fun intact(copy: File, sha256: String): Boolean = try {
+        EmbeddedLyricsFileDigests.sha256(copy) == sha256
+    } catch (failure: Exception) {
+        logger.log(Level.WARNING, "Could not read the kept copy", failure)
+        false
     }
 
     private fun restoreFenced(directory: File, journal: EmbeddedLyricsWriteJournal, target: File, backup: File): EmbeddedLyricsRecoveryResult {
@@ -275,10 +358,39 @@ internal class EmbeddedLyricsRecovery(
             logger.log(Level.WARNING, "Could not open the file to restore", failure)
             return notRestored(EmbeddedLyricsRecoveryProblem.PERMISSION_DENIED)
         }
+        // Recorded before the first byte is written, so an interrupted or unsynced restoration is
+        // never resolved by digest alone; if it cannot be recorded, nothing is written.
+        if (journal.state != EmbeddedLyricsCommitState.UNVERIFIED) {
+            try {
+                hooks.beforeRecording(target, EmbeddedLyricsCommitState.UNVERIFIED)
+                journal.record(directory, EmbeddedLyricsCommitState.UNVERIFIED)
+            } catch (failure: Exception) {
+                logger.log(Level.WARNING, "Could not record the restoration", failure)
+                output.close()
+                return notRestored(EmbeddedLyricsRecoveryProblem.NOT_RECORDED)
+            }
+        }
+        // Restored only when the target is the original again and its sync succeeded. A failure is
+        // judged by the content: if every byte is back (only the sync failed), the copy is written
+        // and synced once more; a sync that fails again, or a target that differs (a truncation it
+        // needed was refused), is a failure.
         val restored = try {
-            output.use { copyWhole(backup, it) }
-            hooks.afterRestoreWrite(target)
-            EmbeddedLyricsFileDigests.sha256(target) == journal.originalSha256
+            val completed = try {
+                output.use { copyWhole(backup, it, target) }
+                true
+            } catch (failure: Exception) {
+                logger.log(Level.SEVERE, "Could not restore the original file", failure)
+                false
+            }
+            if (completed) {
+                hooks.afterRestoreWrite(target)
+                EmbeddedLyricsFileDigests.sha256(target) == journal.originalSha256
+            } else if (EmbeddedLyricsFileDigests.sha256(target) == journal.originalSha256) {
+                RandomAccessFile(target, "rw").use { copyWhole(backup, it, target) }
+                EmbeddedLyricsFileDigests.sha256(target) == journal.originalSha256
+            } else {
+                false
+            }
         } catch (failure: Exception) {
             logger.log(Level.SEVERE, "Could not restore the original file", failure)
             false
@@ -390,7 +502,12 @@ internal class EmbeddedLyricsRecovery(
         return available
     }
 
-    private fun copyWhole(source: File, output: RandomAccessFile) {
+    /**
+     * Writes [source] over [output] (the open [target]) and syncs it. Truncated only when longer:
+     * shared storage may refuse any size change of a file this app does not own, even to the same
+     * size (see [EmbeddedLyricsFileWriter]).
+     */
+    private fun copyWhole(source: File, output: RandomAccessFile, target: File) {
         RandomAccessFile(source, "r").use { input ->
             val buffer = ByteArray(CHUNK)
             output.seek(0)
@@ -399,16 +516,17 @@ internal class EmbeddedLyricsRecovery(
                 if (read < 0) break
                 output.write(buffer, 0, read)
             }
-            output.setLength(input.length())
+            val required = input.length()
+            if (output.length() > required) {
+                hooks.beforeTruncate(target)
+                output.setLength(required)
+            }
+            hooks.beforeSync(target)
             output.fd.sync()
         }
     }
 
-    private fun journaled(): List<Pair<File, EmbeddedLyricsWriteJournal?>> =
-        workRoot.listFiles().orEmpty()
-            .filter { it.isDirectory && EmbeddedLyricsWriteJournal.exists(it) }
-            .sortedBy { it.name }
-            .map { it to EmbeddedLyricsWriteJournal.read(it) }
+    private fun journaled(): List<Pair<File, EmbeddedLyricsWriteJournal?>> = journaled(workRoot)
 
     private fun directory(id: String): File? {
         if (id.isBlank() || id.contains('/') || id.contains('\\') || id == "." || id == "..") return null
@@ -421,10 +539,6 @@ internal class EmbeddedLyricsRecovery(
         return EmbeddedLyricsRecoveryResult.Resolved(writeCompleted)
     }
 
-    /** The names playback may read [target] under, as the write that left [journal] fenced it. */
-    private fun keysOf(journal: EmbeddedLyricsWriteJournal, target: File) =
-        PlaybackFileUsage.keys(journal.identity.contentUri.ifBlank { null }, target)
-
     private fun notRestored(problem: EmbeddedLyricsRecoveryProblem) = EmbeddedLyricsRecoveryResult.NotRestored(problem)
 
     private fun canonical(file: File): String = try {
@@ -433,9 +547,32 @@ internal class EmbeddedLyricsRecovery(
         file.absolutePath
     }
 
-    private companion object {
-        const val CHUNK = 64 * 1024
+    companion object {
+        private const val CHUNK = 64 * 1024
         // Bounds the work of one check (each item may read its file once); the rest follow once resolved.
-        const val MAX_PENDING = 8
+        private const val MAX_PENDING = 8
+        private const val WORK_DIRECTORY = "embedded-lyrics-write"
+
+        /** Where embedded lyrics writes keep their private work, journals and recovery copies. */
+        fun workRoot(noBackupFilesDir: File): File = File(noBackupFilesDir, WORK_DIRECTORY)
+
+        /**
+         * The names playback may read each unresolved journal's target under, from the journals
+         * alone: no music file is opened or hashed, so this is cheap enough for the first playback
+         * of a process (see [PlaybackFileUsage.installInterruptedWrites]). A journal that cannot be
+         * read names no target.
+         */
+        fun interruptedWriteTargets(workRoot: File): List<Set<String>> =
+            journaled(workRoot).mapNotNull { (_, journal) -> journal?.let { keysOf(it, File(it.targetPath)) } }
+
+        private fun journaled(workRoot: File): List<Pair<File, EmbeddedLyricsWriteJournal?>> =
+            workRoot.listFiles().orEmpty()
+                .filter { it.isDirectory && EmbeddedLyricsWriteJournal.exists(it) }
+                .sortedBy { it.name }
+                .map { it to EmbeddedLyricsWriteJournal.read(it) }
+
+        /** The names playback may read [target] under, as the write that left [journal] fenced it. */
+        private fun keysOf(journal: EmbeddedLyricsWriteJournal, target: File) =
+            PlaybackFileUsage.keys(journal.identity.contentUri.ifBlank { null }, target)
     }
 }
