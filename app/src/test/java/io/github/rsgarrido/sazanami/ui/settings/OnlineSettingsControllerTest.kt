@@ -10,11 +10,15 @@ import io.github.rsgarrido.sazanami.online.OnlineDisclosure
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineRevocationJournal
 import io.github.rsgarrido.sazanami.online.OnlineTemporaryData
+import io.github.rsgarrido.sazanami.online.lyricsearch.FakeOnlineLyricsSource
+import io.github.rsgarrido.sazanami.online.lyricsearch.LrclibLyricsSource
+import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFeatureAvailability
 import java.io.IOException
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
@@ -26,6 +30,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,9 +73,19 @@ class OnlineSettingsControllerTest {
         val persistence: FakeOnlineConsentPersistence,
         val policy: OnlineAccessPolicy,
         val controller: OnlineSettingsController,
-        val temporaryData: FakeTemporaryData
+        val temporaryData: FakeTemporaryData,
+        private val controllerJob: Job
     ) {
+        // The state-sharing coroutine started with the controller; every other child is a request.
+        private val baselineChildren = controllerJob.children.count()
+
         val state: OnlineSettingsUiState get() = controller.state.value
+
+        /**
+         * Controller requests whose coroutines have not finished. A request's coroutine finishes
+         * only after it has recorded its outcome, so a drop here means that has happened.
+         */
+        val requestsInFlight: Int get() = controllerJob.children.count() - baselineChildren
     }
 
     private val lyrics = OnlineFeatureSetting(
@@ -79,11 +94,18 @@ class OnlineSettingsControllerTest {
         R.string.online_settings_no_features
     )
 
+    private val artistPictures = OnlineFeatureSetting(
+        OnlineFeature.ARTIST_PICTURES,
+        R.string.online_settings_features_section,
+        R.string.online_settings_no_features
+    )
+
     private fun controllerTest(
         persistence: FakeOnlineConsentPersistence = FakeOnlineConsentPersistence(),
         disclosureVersion: Int = current,
         temporaryData: FakeTemporaryData = FakeTemporaryData(),
-        features: List<OnlineFeatureSetting> = OnlineFeatureSettingsCatalog.available,
+        // Independent of the build type the tests run under: debug builds list synthetic lyrics.
+        features: List<OnlineFeatureSetting> = OnlineFeatureSettingsCatalog.available(OnlineLyricsFeatureAvailability.Unavailable),
         awaitLoad: Boolean = true,
         journal: OnlineRevocationJournal = OnlineRevocationJournal.Unavailable,
         block: suspend CoroutineScope.(Env) -> Unit
@@ -96,13 +118,14 @@ class OnlineSettingsControllerTest {
         try {
             val scope = CoroutineScope(job + Dispatchers.Default)
             val policy = OnlineAccessPolicy(persistence, scope, disclosureVersion, journal)
+            val controllerJob = Job(job)
             val controller = OnlineSettingsController(
                 policy,
                 temporaryData,
                 features,
-                CoroutineScope(job + controllerDispatcher)
+                CoroutineScope(controllerJob + controllerDispatcher)
             )
-            val env = Env(persistence, policy, controller, temporaryData)
+            val env = Env(persistence, policy, controller, temporaryData, controllerJob)
             if (awaitLoad) eventually { env.state.loadStatus != OnlineConsentLoadStatus.LOADING }
             withTimeout(10_000) { block(env) }
         } finally {
@@ -136,6 +159,28 @@ class OnlineSettingsControllerTest {
         current
     } ?: throw AssertionError("Timed out waiting for $description; last state: $state")
 
+    /**
+     * Returns a state derived from request bookkeeping recorded after everything recorded so far.
+     * A held temporary-data cleanup is the marker: it changes neither saving flags nor failures,
+     * and only a state computed after it started can show it running. The marker is finished
+     * before returning so it can be used again.
+     */
+    private suspend fun Env.stateAfterRecordedRequests(description: String): OnlineSettingsUiState {
+        val gate = CompletableDeferred<Unit>()
+        temporaryData.clearGate = gate
+        controller.clearTemporaryData()
+        val marked = awaitState(description) { it.clearingTemporaryData }
+        gate.complete(Unit)
+        awaitState("the marker to finish") { !it.clearingTemporaryData }
+        temporaryData.clearGate = null
+        return marked
+    }
+
+    private fun OnlineSettingsUiState.feature(feature: OnlineFeature) =
+        features.single { it.setting.feature == feature }
+
+    private fun consentedWith(vararg features: OnlineFeature) = consented().copy(enabledFeatures = features.toSet())
+
     @Test fun onlineFeaturesAreOffByDefault() = controllerTest { env ->
         val state = env.state
         assertEquals(OnlineConsentLoadStatus.LOADED, state.loadStatus)
@@ -150,7 +195,7 @@ class OnlineSettingsControllerTest {
     }
 
     @Test fun noFeatureCategoryIsOfferedWithoutAProvider() = controllerTest(FakeOnlineConsentPersistence(consented())) { env ->
-        assertTrue(OnlineFeatureSettingsCatalog.available.isEmpty())
+        assertTrue(OnlineFeatureSettingsCatalog.available(OnlineLyricsFeatureAvailability.Unavailable).isEmpty())
         assertTrue(env.state.features.isEmpty())
         env.controller.setFeatureEnabled(OnlineFeature.LYRICS, true)
         delay(50)
@@ -171,6 +216,36 @@ class OnlineSettingsControllerTest {
             assertFalse(env.state.onlineEnabled)
             assertEquals(0, persistence.writeCount)
         }
+    }
+
+    @Test fun lyricsAreListedOnlyWhereTheyAreAvailableAndAlwaysWithTheirDisclosure() {
+        // Release builds: the provider is not approved and no development source exists.
+        assertTrue(OnlineFeatureSettingsCatalog.available(OnlineLyricsFeatureAvailability.decide(false, null)).isEmpty())
+        // A development hook can never route to a real provider: only a synthetic source is accepted.
+        assertTrue(OnlineFeatureSettingsCatalog.available(
+            OnlineLyricsFeatureAvailability.decide(false, FakeOnlineLyricsSource(synthetic = false))).isEmpty())
+        assertTrue(OnlineFeatureSettingsCatalog.available(
+            OnlineLyricsFeatureAvailability.decide(false, FakeOnlineLyricsSource(providerId = "lrclib"))).isEmpty())
+        assertFalse(OnlineLyricsFeatureAvailability.PROVIDER_APPROVED_FOR_RELEASE)
+
+        val synthetic = OnlineFeatureSettingsCatalog.available(
+            OnlineLyricsFeatureAvailability.decide(false, FakeOnlineLyricsSource(notice = R.string.online_settings_no_features))
+        ).single()
+        assertEquals(OnlineFeature.LYRICS, synthetic.feature)
+        assertEquals(R.string.online_settings_lyrics, synthetic.titleRes)
+        assertEquals(OnlineLyricsDisclosure.content, synthetic.disclosure)
+        assertEquals(R.string.online_settings_no_features, synthetic.developmentNoticeRes)
+
+        // Once approved, the real provider is listed with the same disclosure and no development notice.
+        val approved = OnlineLyricsFeatureAvailability.decide(true, FakeOnlineLyricsSource())
+        assertSame(LrclibLyricsSource, approved.sourceOrNull)
+        val real = OnlineFeatureSettingsCatalog.available(approved).single()
+        assertEquals(OnlineLyricsDisclosure.content, real.disclosure)
+        assertNull(real.developmentNoticeRes)
+        assertTrue(OnlineLyricsDisclosure.content.points.isNotEmpty())
+        // The provider's policy is linked for the user's browser, never fetched by the app.
+        assertEquals(SettingsLinks.LRCLIB_PRIVACY, OnlineLyricsDisclosure.content.privacyPolicy?.url)
+        assertEquals(R.string.online_lyrics_privacy_policy_link, OnlineLyricsDisclosure.content.privacyPolicy?.labelRes)
     }
 
     @Test fun enablingRequiresTheCurrentDisclosureVersion() = controllerTest { env ->
@@ -429,6 +504,174 @@ class OnlineSettingsControllerTest {
         assertFalse(revoked.features.single().enabled)
         assertFalse(OnlineFeature.LYRICS in env.persistence.stored.enabledFeatures)
         assertFalse(env.policy.isAuthorized(OnlineFeature.LYRICS))
+    }
+
+    // --- Overlapping per-feature requests -----------------------------------------------------
+    //
+    // The policy serializes consent writes. Each test holds the first write at a gate, issues the
+    // next request (queued behind it), swaps in a second gate for that queued write, and only then
+    // releases the first. The older request's completion is confirmed by its coroutine finishing
+    // while the newer write is still held, so nothing depends on timing or dispatch order.
+
+    @Test fun anOlderEnableCannotFinishANewerRevocation() = controllerTest(
+        FakeOnlineConsentPersistence(consented()),
+        features = listOf(lyrics)
+    ) { env ->
+        val enableWrite = CompletableDeferred<Unit>()
+        env.persistence.writeGate = enableWrite
+        env.controller.setFeatureEnabled(OnlineFeature.LYRICS, true)
+        eventually { env.persistence.writesStarted == 1 }
+
+        env.controller.setFeatureEnabled(OnlineFeature.LYRICS, false)
+        assertFalse("Revocation is synchronous", env.policy.isAuthorized(OnlineFeature.LYRICS))
+        val revocationWrite = CompletableDeferred<Unit>()
+        env.persistence.writeGate = revocationWrite
+        enableWrite.complete(Unit)
+        eventually { env.persistence.writesStarted == 2 && env.requestsInFlight == 1 }
+
+        val afterEnable = env.stateAfterRecordedRequests("the state after the older enable finished")
+        assertTrue("The newer revocation still owns the saving state", afterEnable.feature(OnlineFeature.LYRICS).saving)
+        assertFalse(afterEnable.feature(OnlineFeature.LYRICS).enabled)
+        assertNull(afterEnable.failure)
+        assertFalse("The older enable cannot restore access", env.policy.isAuthorized(OnlineFeature.LYRICS))
+        assertEquals(1, env.persistence.writeCount)
+
+        revocationWrite.complete(Unit)
+        eventually { env.requestsInFlight == 0 }
+        val settled = env.awaitState("the revocation to finish") { !it.feature(OnlineFeature.LYRICS).saving }
+        assertFalse(settled.feature(OnlineFeature.LYRICS).enabled)
+        assertNull(settled.failure)
+        assertFalse(env.policy.isAuthorized(OnlineFeature.LYRICS))
+        assertFalse(OnlineFeature.LYRICS in env.persistence.stored.enabledFeatures)
+    }
+
+    @Test fun aSupersededEnableFailureIsNotReported() = controllerTest(
+        FakeOnlineConsentPersistence(consented()),
+        features = listOf(lyrics)
+    ) { env ->
+        val enableWrite = CompletableDeferred<Unit>()
+        env.persistence.writeGate = enableWrite
+        env.persistence.nextWriteFailure = IOException("disk full")
+        env.controller.setFeatureEnabled(OnlineFeature.LYRICS, true)
+        eventually { env.persistence.writesStarted == 1 }
+
+        env.controller.setFeatureEnabled(OnlineFeature.LYRICS, false)
+        assertFalse("Revocation is synchronous", env.policy.isAuthorized(OnlineFeature.LYRICS))
+        val revocationWrite = CompletableDeferred<Unit>()
+        env.persistence.writeGate = revocationWrite
+        enableWrite.complete(Unit)
+        eventually { env.persistence.writesStarted == 2 && env.requestsInFlight == 1 }
+        assertNull("The enable's write failed", env.persistence.nextWriteFailure)
+
+        val afterEnable = env.stateAfterRecordedRequests("the state after the failed enable finished")
+        assertNull("A superseded request reports nothing", afterEnable.failure)
+        assertTrue(afterEnable.feature(OnlineFeature.LYRICS).saving)
+
+        revocationWrite.complete(Unit)
+        eventually { env.requestsInFlight == 0 }
+        val settled = env.awaitState("the revocation to finish") { !it.feature(OnlineFeature.LYRICS).saving }
+        assertNull(settled.failure)
+        assertFalse(env.policy.isAuthorized(OnlineFeature.LYRICS))
+        assertFalse(OnlineFeature.LYRICS in env.persistence.stored.enabledFeatures)
+    }
+
+    @Test fun theLatestRequestReportsItsFailureAfterAnOlderSuccess() = controllerTest(
+        FakeOnlineConsentPersistence(consented()),
+        features = listOf(lyrics)
+    ) { env ->
+        val enableWrite = CompletableDeferred<Unit>()
+        env.persistence.writeGate = enableWrite
+        env.controller.setFeatureEnabled(OnlineFeature.LYRICS, true)
+        eventually { env.persistence.writesStarted == 1 }
+
+        env.controller.setFeatureEnabled(OnlineFeature.LYRICS, false)
+        val revocationWrite = CompletableDeferred<Unit>()
+        env.persistence.writeGate = revocationWrite
+        enableWrite.complete(Unit)
+        eventually { env.persistence.writesStarted == 2 && env.requestsInFlight == 1 }
+        // Taken by the held revocation write once it is released.
+        env.persistence.nextWriteFailure = IOException("disk full")
+        revocationWrite.complete(Unit)
+        eventually { env.requestsInFlight == 0 }
+
+        val settled = env.awaitState("the failed revocation to finish") { !it.feature(OnlineFeature.LYRICS).saving }
+        assertEquals(OnlineSettingsFailure.FEATURE_NOT_SAVED, settled.failure)
+        assertFalse(settled.feature(OnlineFeature.LYRICS).enabled)
+        assertFalse("Access stays revoked in memory", env.policy.isAuthorized(OnlineFeature.LYRICS))
+        assertTrue("Only the enable was saved", OnlineFeature.LYRICS in env.persistence.stored.enabledFeatures)
+    }
+
+    @Test fun aSupersededRevocationFailureIsNotReportedOverItsRetry() = controllerTest(
+        FakeOnlineConsentPersistence(consentedWith(OnlineFeature.LYRICS)),
+        features = listOf(lyrics)
+    ) { env ->
+        assertTrue(env.policy.isAuthorized(OnlineFeature.LYRICS))
+        val firstWrite = CompletableDeferred<Unit>()
+        env.persistence.writeGate = firstWrite
+        env.persistence.nextWriteFailure = IOException("disk full")
+        env.controller.setFeatureEnabled(OnlineFeature.LYRICS, false)
+        assertFalse("Revocation is synchronous", env.policy.isAuthorized(OnlineFeature.LYRICS))
+        eventually { env.persistence.writesStarted == 1 }
+
+        env.controller.setFeatureEnabled(OnlineFeature.LYRICS, false)
+        val retryWrite = CompletableDeferred<Unit>()
+        env.persistence.writeGate = retryWrite
+        firstWrite.complete(Unit)
+        eventually { env.persistence.writesStarted == 2 && env.requestsInFlight == 1 }
+
+        val afterFirst = env.stateAfterRecordedRequests("the state after the first revocation failed")
+        assertNull(afterFirst.failure)
+        assertTrue(afterFirst.feature(OnlineFeature.LYRICS).saving)
+        assertFalse(env.policy.isAuthorized(OnlineFeature.LYRICS))
+
+        retryWrite.complete(Unit)
+        eventually { env.requestsInFlight == 0 }
+        val settled = env.awaitState("the retry to finish") { !it.feature(OnlineFeature.LYRICS).saving }
+        assertNull(settled.failure)
+        assertFalse(settled.feature(OnlineFeature.LYRICS).enabled)
+        assertFalse(OnlineFeature.LYRICS in env.persistence.stored.enabledFeatures)
+    }
+
+    @Test fun requestsForDifferentFeaturesAreIndependent() = controllerTest(
+        FakeOnlineConsentPersistence(consented()),
+        features = listOf(lyrics, artistPictures)
+    ) { env ->
+        val lyricsWrite = CompletableDeferred<Unit>()
+        env.persistence.writeGate = lyricsWrite
+        env.controller.setFeatureEnabled(OnlineFeature.LYRICS, true)
+        eventually { env.persistence.writesStarted == 1 }
+
+        env.controller.setFeatureEnabled(OnlineFeature.ARTIST_PICTURES, true)
+        val picturesWrite = CompletableDeferred<Unit>()
+        env.persistence.writeGate = picturesWrite
+        val bothSaving = env.awaitState("both categories to be saving") { state ->
+            state.feature(OnlineFeature.LYRICS).saving && state.feature(OnlineFeature.ARTIST_PICTURES).saving
+        }
+        assertNull(bothSaving.failure)
+
+        lyricsWrite.complete(Unit)
+        eventually { env.persistence.writesStarted == 2 && env.requestsInFlight == 1 }
+        val afterLyrics = env.stateAfterRecordedRequests("the state after the lyrics request finished")
+        assertFalse(afterLyrics.feature(OnlineFeature.LYRICS).saving)
+        assertTrue(
+            "Another category's completion does not end this one",
+            afterLyrics.feature(OnlineFeature.ARTIST_PICTURES).saving
+        )
+        assertTrue(env.policy.isAuthorized(OnlineFeature.LYRICS))
+        assertFalse(env.policy.isAuthorized(OnlineFeature.ARTIST_PICTURES))
+
+        // Revoking one category leaves the other's pending request alone.
+        env.controller.setFeatureEnabled(OnlineFeature.LYRICS, false)
+        assertFalse("Revocation is synchronous", env.policy.isAuthorized(OnlineFeature.LYRICS))
+        picturesWrite.complete(Unit)
+        eventually { env.requestsInFlight == 0 }
+        val settled = env.awaitState("both categories to settle") { state ->
+            !state.feature(OnlineFeature.LYRICS).saving && !state.feature(OnlineFeature.ARTIST_PICTURES).saving &&
+                state.feature(OnlineFeature.ARTIST_PICTURES).enabled
+        }
+        assertFalse(settled.feature(OnlineFeature.LYRICS).enabled)
+        assertNull(settled.failure)
+        assertEquals(setOf(OnlineFeature.ARTIST_PICTURES), env.persistence.stored.enabledFeatures)
     }
 
     @Test fun temporaryDataIsHiddenWhenThereIsNone() = controllerTest { env ->

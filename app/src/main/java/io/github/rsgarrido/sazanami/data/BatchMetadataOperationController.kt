@@ -540,6 +540,8 @@ internal fun BatchTargetResult.isRetryableFailure(): Boolean = when (status) {
     BatchTargetStatus.MISSING,
     BatchTargetStatus.IDENTITY_MISMATCH,
     BatchTargetStatus.UNSUPPORTED,
+    // Retrying cannot help until the interrupted lyrics write is resolved.
+    BatchTargetStatus.RECOVERY_PENDING,
     BatchTargetStatus.NOT_PROCESSED -> false
 }
 

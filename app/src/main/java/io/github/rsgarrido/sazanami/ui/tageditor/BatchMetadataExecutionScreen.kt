@@ -281,6 +281,7 @@ private fun BatchTargetStatus.displayLabel(): String = stringResource(when (this
     BatchTargetStatus.WRITE_FAILED -> R.string.metadata_status_write_failed
     BatchTargetStatus.VERIFICATION_FAILED -> R.string.metadata_status_verify_failed
     BatchTargetStatus.PERMISSION_DENIED -> R.string.metadata_status_permission_denied
+    BatchTargetStatus.RECOVERY_PENDING -> R.string.metadata_status_recovery_pending
     BatchTargetStatus.NOT_PROCESSED -> R.string.metadata_status_not_processed
 })
 

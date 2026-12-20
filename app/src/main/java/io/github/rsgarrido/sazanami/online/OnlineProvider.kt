@@ -35,18 +35,35 @@ class OnlineProviderDescriptor(
  * most [maxConcurrentRequests] run at once. A cooldown (Retry-After, or [temporaryFailureCooldownMillis]
  * after a temporary failure without one) longer than [maxWaitMillis] is reported to the caller
  * instead of waited out; nothing is retried automatically.
+ *
+ * [cooldownJitterRatio] extends every such cooldown by a random amount of up to that fraction of
+ * it, for providers that ask clients not to return in a synchronized wave. Jitter only lengthens
+ * a cooldown, never shortens it; 0 (the default) adds none.
+ *
+ * [minGapAfterCompletionMillis] (completion pacing) additionally keeps the next request from
+ * starting until that long after the previous request that opened a connection finished, and
+ * then measures [minIntervalMillis] from the actual start of the previous request rather than
+ * from its reserved slot. 0 (the default) leaves pacing exactly as described above.
  */
 class OnlineRatePolicy(
     val minIntervalMillis: Long,
     val maxConcurrentRequests: Int = 1,
     val temporaryFailureCooldownMillis: Long = 60_000L,
-    val maxWaitMillis: Long = 30_000L
+    val maxWaitMillis: Long = 30_000L,
+    val cooldownJitterRatio: Double = 0.0,
+    val minGapAfterCompletionMillis: Long = 0L
 ) {
     init {
         require(minIntervalMillis >= 0L)
         require(maxConcurrentRequests in 1..4)
         require(temporaryFailureCooldownMillis >= 0L)
         require(maxWaitMillis >= 0L)
+        require(cooldownJitterRatio in 0.0..MAX_COOLDOWN_JITTER_RATIO) { "Jitter ratio out of range" }
+        require(minGapAfterCompletionMillis >= 0L)
+    }
+
+    companion object {
+        const val MAX_COOLDOWN_JITTER_RATIO = 1.0
     }
 }
 
@@ -56,6 +73,8 @@ enum class OnlineTransmittedData {
     ARTIST_NAME,
     ALBUM_TITLE,
     TRACK_DURATION,
+    /** Free-text search terms the user typed or confirmed, which may combine any of the above. */
+    SEARCH_TEXT,
     /** Identifiers such as MusicBrainz IDs obtained from earlier online results or tags. */
     CATALOG_IDENTIFIERS,
     /** Every request carries the app's User-Agent and, unavoidably, the device's IP address. */

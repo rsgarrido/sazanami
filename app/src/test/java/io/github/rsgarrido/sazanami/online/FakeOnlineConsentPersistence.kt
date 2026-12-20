@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Deterministic persistence: loads and writes can be held open or made to fail. */
 internal class FakeOnlineConsentPersistence(
@@ -21,6 +22,10 @@ internal class FakeOnlineConsentPersistence(
     @Volatile var writeGate: CompletableDeferred<Unit>? = null
     @Volatile var nextWriteFailure: Exception? = null
     @Volatile var writeCount = 0
+    private val started = AtomicInteger()
+
+    /** Writes that have begun, including any held by [writeGate]; observable before they finish. */
+    val writesStarted: Int get() = started.get()
 
     override val records: Flow<OnlineConsentRecord> = flow {
         loadGate?.await()
@@ -32,6 +37,7 @@ internal class FakeOnlineConsentPersistence(
     override suspend fun update(
         transform: (OnlineConsentRecord) -> OnlineConsentRecord
     ): OnlineConsentRecord {
+        started.incrementAndGet()
         writeGate?.await()
         takeFailure()?.let { throw it }
         val next = transform(stored).copy(revision = stored.revision + 1L)
@@ -41,6 +47,7 @@ internal class FakeOnlineConsentPersistence(
     }
 
     override suspend fun reset(): OnlineConsentRecord {
+        started.incrementAndGet()
         writeGate?.await()
         takeFailure()?.let { throw it }
         val next = OnlineConsentRecord(revision = stored.revision + 1L)

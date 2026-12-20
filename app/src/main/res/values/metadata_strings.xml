@@ -137,6 +137,7 @@
     <string name="metadata_status_changed">File changed — not retryable</string>
     <string name="metadata_status_unsupported">Unsupported — not retryable</string>
     <string name="metadata_status_write_failed">Write failed — retryable</string>
+    <string name="metadata_status_recovery_pending">Interrupted lyrics write pending — resolve it first</string>
     <string name="metadata_status_verify_failed">Verification failed — retryable</string>
     <string name="metadata_status_permission_denied">Permission denied — retryable</string>
     <string name="metadata_status_not_processed">Not processed</string>
@@ -195,4 +196,5 @@
     <string name="metadata_tags_unverified">Tags were written, but the saved values could not be verified.</string>
     <string name="metadata_artwork_unverified">The saved artwork could not be verified.</string>
     <string name="metadata_tag_write_failed">Could not save the changes to this audio file.</string>
+    <string name="metadata_recovery_pending">An earlier lyrics write to this audio file was interrupted and isn\'t resolved yet. Restore, export or discard its kept copy before editing this file.</string>
 </resources>

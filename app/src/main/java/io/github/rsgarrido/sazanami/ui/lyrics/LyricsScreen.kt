@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
@@ -129,6 +130,7 @@ const val LyricsReturnTag = "lyrics_return_to_current"
 const val LyricsBackTag = "lyrics_back"
 const val LyricsPlayPauseTag = "lyrics_play_pause"
 const val LyricsHeaderTag = "lyrics_header"
+const val LyricsActionsTag = "lyrics_actions"
 internal const val LyricsHeaderDragTag = "lyrics_header_drag"
 
 @Composable
@@ -149,6 +151,8 @@ fun LyricsScreen(
 ) {
     val song = state.songOrNull() ?: return
     var surfaceHeightPx by remember { mutableIntStateOf(1) }
+    // Null unless online lyrics exist in this build and are authorized; opening sends nothing.
+    val onSearchOnline = rememberOnlineLyricsSearchAction(song)
 
     Box(
         modifier = modifier
@@ -185,6 +189,7 @@ fun LyricsScreen(
                     else -> null
                 }) } },
                 hasLyrics = state is LyricsPlaybackUiState.Synced || state is LyricsPlaybackUiState.Unsynced,
+                onSearchOnline = onSearchOnline,
                 colors = colors,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -216,6 +221,7 @@ fun LyricsScreen(
                         reason = state.reason,
                         onRescan = onRescan,
                         onOpenSettings = onOpenSettings,
+                        onSearchOnline = onSearchOnline,
                         colors = colors
                     )
                     LyricsPlaybackUiState.Hidden -> Unit
@@ -313,6 +319,7 @@ private fun LyricsHeader(
     onPlayPause: () -> Unit,
     onEditLyrics: (() -> Unit)?,
     hasLyrics: Boolean,
+    onSearchOnline: (() -> Unit)?,
     colors: LyricsColors?,
     modifier: Modifier = Modifier
 ) {
@@ -392,15 +399,21 @@ private fun LyricsHeader(
                 tint = (colors?.foreground ?: Color.White)
             )
         }
-        if (onEditLyrics != null) {
+        if (onEditLyrics != null || onSearchOnline != null) {
             var menuOpen by remember { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { menuOpen = true }, enabled = interactive) {
+                IconButton(onClick = { menuOpen = true }, enabled = interactive, modifier = Modifier.testTag(LyricsActionsTag)) {
                     Icon(Icons.Default.MoreVert, stringResource(R.string.lyrics_editor_actions), tint = colors?.foreground ?: Color.White)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(if (hasLyrics) R.string.lyrics_editor_edit else R.string.lyrics_editor_create)) },
-                        onClick = { menuOpen = false; onEditLyrics() })
+                    if (onEditLyrics != null) {
+                        DropdownMenuItem(text = { Text(stringResource(if (hasLyrics) R.string.lyrics_editor_edit else R.string.lyrics_editor_create)) },
+                            onClick = { menuOpen = false; onEditLyrics() })
+                    }
+                    if (onSearchOnline != null) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.online_lyrics_search_entry)) },
+                            onClick = { menuOpen = false; onSearchOnline() })
+                    }
                 }
             }
         }
@@ -656,6 +669,7 @@ private fun LyricsUnavailable(
     reason: LyricsUnavailableReason,
     onRescan: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSearchOnline: (() -> Unit)?,
     colors: LyricsColors?
 ) {
     val content = unavailableContent(song, reason)
@@ -710,6 +724,13 @@ private fun LyricsUnavailable(
                     Icon(Icons.Default.Settings, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.lyrics_settings))
+                }
+                if (onSearchOnline != null) {
+                    Button(onClick = onSearchOnline) {
+                        Icon(Icons.Default.Search, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.online_lyrics_search_entry))
+                    }
                 }
             }
         }

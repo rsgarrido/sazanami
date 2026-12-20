@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.library
 
+import io.github.rsgarrido.sazanami.ui.lyrics.rememberLibraryLyricsSearchAction
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -84,6 +85,7 @@ fun SongGrid(
     }
     val ratingUi = LocalSongRatingUi.current
     val homePinUi = LocalHomePinUi.current
+    val libraryLyricsSearch = rememberLibraryLyricsSearchAction()
     val libraryQueueUi = LocalLibraryQueueUi.current
     val rateSongLabel = stringResource(R.string.rate_song)
     val rememberedGridState = rememberLazyGridState()
@@ -205,6 +207,7 @@ fun SongGrid(
                         rateSongLabel = rateSongLabel,
                         onRateSongClick = ratingUi.onOpen,
                         homePinAction = homePinUi.actionForSong(song),
+                        onSearchLyricsOnlineClick = libraryLyricsSearch,
                         resolveString = resources::getString,
                         resolveArtworkDescription = { resources.getString(R.string.library_song_album_art_for, it) }
                     )

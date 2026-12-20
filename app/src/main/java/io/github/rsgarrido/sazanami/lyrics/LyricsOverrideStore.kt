@@ -135,7 +135,25 @@ class LyricsOverrideStore(private val database: AppDatabase) : LyricsOverrideRea
           catch (_: Exception) { LyricsLookupResult.Unavailable(listOf(LyricsSourceIssue(song.trackKey, LyricsSourceIssue.Kind.READ_FAILURE))) }
     }
 
-    override suspend fun commit(target: SongLyricsIdentity, source: LyricsSourceDocument, baseline: LyricsDraftState): LyricsCommitResult = withContext(Dispatchers.IO) {
+    override suspend fun commit(target: SongLyricsIdentity, source: LyricsSourceDocument, baseline: LyricsDraftState): LyricsCommitResult =
+        commitGuarded(target, source, baseline, retainDraft = false) { true } ?: LyricsCommitResult.Failed(LyricsEditError.STORAGE)
+
+    /**
+     * [commit] for writers other than the editor, with the same target, restore-epoch, revision
+     * and budget checks. [guard] runs inside the write transaction after all of them, immediately
+     * before the row is written: returning false abandons the commit with nothing written, and the
+     * result is null. Once it has returned true, only a storage failure can still prevent the
+     * write, so the guard marks the commit boundary. [retainDraft] keeps an editor draft for the
+     * target; its baseline then no longer matches, so the editor reports a revision conflict
+     * instead of overwriting the new row.
+     */
+    internal suspend fun commitGuarded(
+        target: SongLyricsIdentity,
+        source: LyricsSourceDocument,
+        baseline: LyricsDraftState,
+        retainDraft: Boolean,
+        guard: () -> Boolean
+    ): LyricsCommitResult? = withContext(Dispatchers.IO) {
         try {
             editor.validate(source)
             val reference = target.reference ?: throw LyricsEditException(LyricsEditError.TARGET_MISSING)
@@ -155,16 +173,26 @@ class LyricsOverrideStore(private val database: AppDatabase) : LyricsOverrideRea
                     baseline.originId, baseline.originRevision, previous?.createdAt ?: now, now, "BOUND")
                 val budget = dao.overrideBudget(row.id)
                 LyricsCommitPolicy.checkBudget(budget.count, budget.bytes, row.sourceBytes.size)
+                if (!guard()) throw CommitAbandoned
                 dao.putOverride(row)
-                dao.deleteDraft(target.trackKey)
+                if (!retainDraft) dao.deleteDraft(target.trackKey)
                 LyricsCommitResult.Saved(row)
             }
         } catch (cancelled: CancellationException) { throw cancelled }
+          catch (_: CommitAbandoned) { null }
           catch (failure: LyricsEditException) { LyricsCommitResult.Failed(failure.reason) }
           catch (_: Exception) { LyricsCommitResult.Failed(LyricsEditError.STORAGE) }
     }
 
-    override suspend fun remove(target: SongLyricsIdentity, baseline: LyricsDraftState): LyricsEditError? = withContext(Dispatchers.IO) {
+    override suspend fun remove(target: SongLyricsIdentity, baseline: LyricsDraftState): LyricsEditError? =
+        remove(target, baseline, retainDraft = false)
+
+    /**
+     * [remove] for callers other than the editor, with the same restore-epoch, target and
+     * identity/revision checks. [retainDraft] keeps an editor draft for the target; its baseline
+     * then no longer matches, so the editor reports a revision conflict instead of losing work.
+     */
+    internal suspend fun remove(target: SongLyricsIdentity, baseline: LyricsDraftState, retainDraft: Boolean): LyricsEditError? = withContext(Dispatchers.IO) {
         try {
             database.withTransaction {
                 if ((dao.epoch() ?: "initial") != baseline.epoch) throw LyricsEditException(LyricsEditError.RESTORE_CONFLICT)
@@ -173,12 +201,23 @@ class LyricsOverrideStore(private val database: AppDatabase) : LyricsOverrideRea
                 val row = rows.singleOrNull() ?: throw LyricsEditException(LyricsEditError.REVISION_CONFLICT)
                 if (row.id != baseline.overrideId || row.revision != baseline.overrideRevision) throw LyricsEditException(LyricsEditError.REVISION_CONFLICT)
                 dao.deleteOverride(row.id)
-                dao.deleteDraft(target.trackKey)
+                if (!retainDraft) dao.deleteDraft(target.trackKey)
             }
             null
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (failure: LyricsEditException) { failure.reason }
           catch (_: Exception) { LyricsEditError.STORAGE }
+    }
+
+    /**
+     * The library's current song for [target], resolved as a commit resolves it: null when the
+     * track is missing, ambiguous, only matched by metadata, or now a different track.
+     */
+    internal fun resolveCurrent(target: SongLyricsIdentity): Song? {
+        val reference = target.reference ?: return null
+        val resolved = runCatching { resolveLyricsReference(reference, catalog) }.getOrNull()
+            as? SongReferenceResolution.Resolved ?: return null
+        return resolved.song.takeIf { it.toLyricsIdentity().trackKey == target.trackKey }
     }
 
     override suspend fun loadDraft(target: SongLyricsIdentity): LyricsDraftEntity? = withContext(Dispatchers.IO) {
@@ -211,6 +250,9 @@ class LyricsOverrideStore(private val database: AppDatabase) : LyricsOverrideRea
         }
     }
     override suspend fun discardDraft(key: String) = withContext(Dispatchers.IO) { dao.deleteDraft(key) }
+
+    /** Rolls back a guarded commit; never escapes this class. */
+    private object CommitAbandoned : RuntimeException(null, null, false, false)
 
     companion object {
         internal fun encodeReference(reference: SongReference): String {

@@ -1,9 +1,11 @@
 package io.github.rsgarrido.sazanami.online
 
 import android.content.Context
+import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -47,6 +49,7 @@ class OnlineOperationManager internal constructor(
     private val _activity = MutableStateFlow(OnlineOperationActivity(0, 0))
     private val stagingLock = Any()
     @Volatile private var staging: OnlineDownloadStaging? = null
+    private val holders = CopyOnWriteArraySet<OnlineTemporaryDataHolder>()
 
     /** Counts of queued and running operations, e.g. for a progress indicator. */
     val activity: StateFlow<OnlineOperationActivity> = _activity.asStateFlow()
@@ -159,6 +162,21 @@ class OnlineOperationManager internal constructor(
             searchCache.prune()
             staging?.cleanup()
         }
+        // Holders check their own tickets, so revoking the master or one feature both reach them.
+        holders.forEach { holder -> runCatching { holder.pruneTemporaryData() } }
+    }
+
+    /**
+     * Includes [holder] in [hasTemporaryData] and [clearTemporaryData], and prunes it whenever
+     * authorization changes, until the returned handle is disposed.
+     */
+    internal fun registerTemporaryDataHolder(holder: OnlineTemporaryDataHolder): DisposableHandle {
+        holders += holder
+        return object : DisposableHandle {
+            override fun dispose() {
+                holders -= holder
+            }
+        }
     }
 
     internal fun ticketIsValid(ticket: OnlineAuthorizationTicket): Boolean = policy.isValid(ticket)
@@ -182,7 +200,7 @@ class OnlineOperationManager internal constructor(
             is OnlineProviderThrottle.Decision.Granted -> decision.permit
         }
         val result = try {
-            transport.execute(ticket, request, reader)
+            transport.execute(ticket, request, reader, permit::markConnectionAttempted)
         } finally {
             permit.release()
         }
@@ -198,16 +216,19 @@ class OnlineOperationManager internal constructor(
      * staging directory: if nothing has been staged in this process, there is nothing to report.
      */
     val hasTemporaryData: Boolean
-        get() = searchCache.size > 0 || (staging?.stagedCount ?: 0) > 0
+        get() = searchCache.size > 0 || (staging?.stagedCount ?: 0) > 0 ||
+            holders.any { holder -> runCatching { holder.hasTemporaryData() }.getOrDefault(true) }
 
     /**
-     * Clears disposable search results and staged downloads only. Content the user has accepted
-     * lives in persistent stores this manager never touches. Returns false if a staged file could
-     * not be deleted.
+     * Clears disposable search results, results held by registered holders and staged downloads
+     * only. Content the user has accepted lives in persistent stores this manager never touches.
+     * Returns false if a staged file or a holder's data could not be removed.
      */
     fun clearTemporaryData(): Boolean {
         searchCache.clear()
-        return staging?.clearAll() ?: true
+        val heldCleared = holders.map { holder -> runCatching { holder.clearTemporaryData() }.isSuccess }.all { it }
+        val stagingCleared = staging?.clearAll() ?: true
+        return heldCleared && stagingCleared
     }
 
     private fun publishActivityLocked() {

@@ -25,6 +25,8 @@ enum class BatchTargetStatus {
     WRITE_FAILED,
     VERIFICATION_FAILED,
     PERMISSION_DENIED,
+    /** An interrupted embedded lyrics write to the file is unresolved; it was not modified. */
+    RECOVERY_PENDING,
     NOT_PROCESSED
 }
 
@@ -76,7 +78,7 @@ fun interface BatchCapabilityReader {
     fun capabilities(song: Song): MetadataFormatCapabilities
 }
 
-enum class ExplicitPatchFailureKind { WRITE, VERIFICATION }
+enum class ExplicitPatchFailureKind { WRITE, VERIFICATION, RECOVERY_PENDING }
 
 data class ExplicitMetadataPatchResult(
     val wasSuccessful: Boolean,
@@ -208,10 +210,10 @@ internal class BatchMetadataExecutor(
             } else {
                 BatchTargetResult(
                     target = postAttemptTarget,
-                    status = if (writeResult.failureKind == ExplicitPatchFailureKind.VERIFICATION) {
-                        BatchTargetStatus.VERIFICATION_FAILED
-                    } else {
-                        BatchTargetStatus.WRITE_FAILED
+                    status = when (writeResult.failureKind) {
+                        ExplicitPatchFailureKind.VERIFICATION -> BatchTargetStatus.VERIFICATION_FAILED
+                        ExplicitPatchFailureKind.RECOVERY_PENDING -> BatchTargetStatus.RECOVERY_PENDING
+                        else -> BatchTargetStatus.WRITE_FAILED
                     },
                     reason = writeResult.message,
                     resolvedSong = resolved.song

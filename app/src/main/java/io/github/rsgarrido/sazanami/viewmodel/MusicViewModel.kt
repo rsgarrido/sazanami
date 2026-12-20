@@ -33,6 +33,7 @@ import io.github.rsgarrido.sazanami.data.ListeningHistoryAutomaticReconciler
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.EditableSongTags
+import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecovery
 import io.github.rsgarrido.sazanami.data.Playlist
 import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
 import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
@@ -86,6 +87,8 @@ import io.github.rsgarrido.sazanami.data.backup.BackupRepository
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreCompletion
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreSummary
 import io.github.rsgarrido.sazanami.data.backup.BACKUP_RESTORE_LOG_TAG
+import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost
+import io.github.rsgarrido.sazanami.online.lyricsearch.embeddedLyricsWorkRoot
 import io.github.rsgarrido.sazanami.online.OnlineRestoreReset
 import io.github.rsgarrido.sazanami.online.OnlineRestoreResetOutcome
 import io.github.rsgarrido.sazanami.data.local.AppDatabase
@@ -172,7 +175,10 @@ class MusicViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, PlaylistPickerSort.RECENTLY_MODIFIED)
     private val defaultPlayerPresets = appPreferencesRepository.defaultPlayerPresets
     internal val defaultPlayerPresetAuthority = DefaultPlayerPresetAuthority(defaultPlayerPresets, viewModelScope)
-    private val tagEditorRepository = TagEditorRepository()
+    // Files with an unresolved interrupted lyrics write are not modified until it is resolved.
+    private val tagEditorRepository = TagEditorRepository(
+        EmbeddedLyricsRecovery(embeddedLyricsWorkRoot(appContext))::isPending
+    )
     private val batchMetadataExecutor = BatchMetadataExecutor(
         resolver = LibraryBatchTargetResolver(),
         capabilityReader = BatchCapabilityReader { song ->
@@ -710,6 +716,23 @@ class MusicViewModel(
         playPause = playbackController::togglePlayPause,
         seek = ::seekTo,
         progress = playbackController.progressState
+    )
+
+    /**
+     * Online lyrics search, composed here so its session survives configuration changes and ends
+     * with this ViewModel. Creating it initializes nothing online; see [OnlineLyricsSearchHost].
+     */
+    internal val onlineLyricsSearch = OnlineLyricsSearchHost.forApplication(
+        context = appContext,
+        scope = viewModelScope,
+        repository = lyricsRepository,
+        overrides = LocalLyricsServices.shared(appContext).overrides,
+        currentTrackKey = playbackController.uiState.map { it.currentSong?.toLyricsIdentity()?.trackKey },
+        // After a verified lyrics write (MediaStore already rescanned the file): the library's
+        // protected refresh, as after any change to a music file. Only the lyrics changed, so no
+        // title, artist or album reference is rewritten; publishing the refreshed library
+        // reconciles favorites, playlists and history through their usual path.
+        refreshLibrary = { libraryController.scanLibrary() }
     )
     val librarySelectionUiState = librarySelectionController.uiState
 
@@ -1462,6 +1485,8 @@ class MusicViewModel(
             }
             // Any restore that changed the library, including one that failed or was cancelled
             // after its database commit, withdraws online consent. Nothing changed otherwise.
+            // Restored lyrics replace whatever an open lyrics search compared or would save against.
+            if (databaseCommitted) onlineLyricsSearch.close()
             val onlineReset = if (databaseCommitted) onlineRestoreReset.reset() else null
             if (onlineReset == OnlineRestoreResetOutcome.NOT_SAVED) {
                 Log.w(BACKUP_RESTORE_LOG_TAG, "Online features were turned off, but that could not be saved")

@@ -38,6 +38,8 @@ import io.github.rsgarrido.sazanami.ui.playlist.rememberPlaylistExportActions
 import io.github.rsgarrido.sazanami.ui.playlist.rememberPlaylistImportActions
 import io.github.rsgarrido.sazanami.ui.playlist.playlistAdditionMessage
 import io.github.rsgarrido.sazanami.ui.playlist.LocalPlaylistAdditions
+import io.github.rsgarrido.sazanami.ui.lyrics.LocalOnlineLyricsSearch
+import io.github.rsgarrido.sazanami.ui.lyrics.OnlineLyricsSearchDialogHost
 import io.github.rsgarrido.sazanami.ui.settings.rememberBackupExportActions
 import io.github.rsgarrido.sazanami.ui.settings.rememberBackupRestoreActions
 import io.github.rsgarrido.sazanami.ui.settings.SpotifyImportUiActions
@@ -319,6 +321,7 @@ internal fun MusicRoute(
 
     CompositionLocalProvider(
         LocalPlaylistAdditions provides musicViewModel.playlistAdditions,
+        LocalOnlineLyricsSearch provides musicViewModel.onlineLyricsSearch,
         LocalDefaultPlayerPresetSettings provides DefaultPlayerPresetSettings(
             storage = defaultPlayerPresetStorage,
             onOperation = musicViewModel::changeDefaultPlayerPreset,
@@ -964,5 +967,7 @@ internal fun MusicRoute(
                 onDismiss = { pendingHomePin = null }
             )
         }
+        // Shown only while the user has explicitly opened it from the lyrics screen.
+        OnlineLyricsSearchDialogHost(currentSong = playbackUiState.currentSong)
     }
 }

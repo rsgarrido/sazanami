@@ -18,11 +18,13 @@ import io.github.rsgarrido.sazanami.ui.state.ListeningAnalyticsErrorKind
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -185,6 +187,30 @@ class ListeningAnalyticsControllerTest {
         }
     }
 
+    @Test
+    fun aLoadAnnouncedAsBlockedStaysBlockedWhenTheFlagIsResetAtOnce() = runBlocking {
+        // Regression for the fixture race behind intermittent range-change timeouts: resetting
+        // the flag right after the request is observed must not unblock that request.
+        val repository = FakeAnalyticsRepository()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val range = ListeningAnalyticsRangeResolver(
+                Clock.fixed(Instant.parse("2026-03-18T19:00:00Z"), ZoneId.of("UTC")),
+                AnalyticsZoneIdProvider { ZoneId.of("America/Los_Angeles") }
+            ).resolve(AnalyticsRangeSelection.Default)
+            repository.blockNext = true
+            val load = scope.async { repository.getAnalyticsSnapshot(range, emptySet()) }
+            repository.requests.receiveWithin()
+            repository.blockNext = false
+            assertFalse("A load announced as blocked never completes by itself", load.isCompleted)
+            load.cancel()
+            repository.cancellations.receiveWithin()
+            assertTrue(load.isCancelled)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun fixture(): ControllerFixture {
         val repository = FakeAnalyticsRepository()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -212,21 +238,33 @@ private class FakeAnalyticsRepository : ListeningAnalyticsDataSource {
     val requests = Channel<ResolvedAnalyticsRange>(Channel.UNLIMITED)
     val cancellations = Channel<Unit>(Channel.UNLIMITED)
     val invalidations = MutableSharedFlow<Unit>(extraBufferCapacity = 64)
-    @Volatile var blockNext = false
-    @Volatile var failNext = false
+    private val block = AtomicBoolean(false)
+    private val fail = AtomicBoolean(false)
+
+    /** The next load blocks until cancelled. Consumed when that load starts, before it is announced. */
+    var blockNext: Boolean
+        get() = block.get()
+        set(value) = block.set(value)
+
+    /** The next load fails. Consumed when that load starts, before it is announced. */
+    var failNext: Boolean
+        get() = fail.get()
+        set(value) = fail.set(value)
 
     override suspend fun getAnalyticsSnapshot(
         resolvedRange: ResolvedAnalyticsRange,
         sources: Set<ListeningSource>
     ): ListeningAnalyticsSnapshot {
+        // Decide before announcing: a test that receives the request may change the flags at
+        // once, and that must only affect later loads, never the one it just observed.
+        val shouldFail = fail.getAndSet(false)
+        val shouldBlock = !shouldFail && block.getAndSet(false)
         calls.incrementAndGet()
         requests.send(resolvedRange)
-        if (failNext) {
-            failNext = false
+        if (shouldFail) {
             throw IllegalStateException("fixture failure")
         }
-        if (blockNext) {
-            blockNext = false
+        if (shouldBlock) {
             try {
                 CompletableDeferred<Unit>().await()
             } finally {

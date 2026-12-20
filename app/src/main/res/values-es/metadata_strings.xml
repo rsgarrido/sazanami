@@ -117,6 +117,7 @@
     <string name="metadata_status_changed">El archivo cambió — no se puede reintentar</string>
     <string name="metadata_status_unsupported">No compatible — no se puede reintentar</string>
     <string name="metadata_status_write_failed">Error de escritura — se puede reintentar</string>
+    <string name="metadata_status_recovery_pending">Escritura de letras interrumpida pendiente — resuélvela primero</string>
     <string name="metadata_status_verify_failed">Error de verificación — se puede reintentar</string>
     <string name="metadata_status_permission_denied">Permiso denegado — se puede reintentar</string>
     <string name="metadata_status_not_processed">No procesado</string>
@@ -206,4 +207,5 @@
     <string name="metadata_tags_unverified">Se escribieron las etiquetas, pero no se pudieron verificar los valores guardados.</string>
     <string name="metadata_artwork_unverified">No se pudo verificar la portada guardada.</string>
     <string name="metadata_tag_write_failed">No se pudieron guardar los cambios en este archivo de audio.</string>
+    <string name="metadata_recovery_pending">Una escritura de letras anterior en este archivo de audio se interrumpió y aún no está resuelta. Restaura, exporta o descarta su copia guardada antes de editar este archivo.</string>
 </resources>

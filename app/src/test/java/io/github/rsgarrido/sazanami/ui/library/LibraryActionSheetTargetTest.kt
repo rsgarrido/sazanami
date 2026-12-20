@@ -107,6 +107,40 @@ class LibraryActionSheetTargetTest {
     }
 
     @Test
+    fun onlineLyricsSearchIsOfferedOnlyWhenAvailableAndTargetsTheChosenSong() {
+        val song = testSong(id = 7L)
+        fun target(search: ((Song) -> Unit)?) = songActionSheetTarget(
+            song = song,
+            wasRecentlyAdded = false,
+            isFavorite = false,
+            onPlayNextClick = {},
+            onAddToQueueClick = {},
+            onToggleFavoriteClick = {},
+            onAddToPlaylistClick = {},
+            onEditSongTagsClick = {},
+            rateSongLabel = "Rate song",
+            onRateSongClick = {},
+            onSearchLyricsOnlineClick = search,
+            resolveString = Int::toString,
+            resolveArtworkDescription = { it }
+        )
+
+        // Unavailable, unauthorized or a release build: not offered at all.
+        assertEquals(null, target(null).actions.firstOrNull { it.id == LibraryActionId.SEARCH_LYRICS_ONLINE })
+
+        val searched = mutableListOf<Song>()
+        val offered = target { searched += it }
+        val action = offered.actions.single { it.id == LibraryActionId.SEARCH_LYRICS_ONLINE }
+        assertEquals(R.string.online_lyrics_search_from_library.toString(), action.label)
+        // Last, after the existing actions, which keep their order.
+        assertEquals(LibraryActionId.SEARCH_LYRICS_ONLINE, offered.actions.last().id)
+        assertEquals(target(null).actions.map { it.label }, offered.actions.dropLast(1).map { it.label })
+
+        action.onClick()
+        assertEquals(listOf(song), searched)
+    }
+
+    @Test
     fun collectionTargetsPreserveExistingActionOrder() {
         val song = testSong()
         val noOp: (String, List<Song>) -> Unit = { _, _ -> }

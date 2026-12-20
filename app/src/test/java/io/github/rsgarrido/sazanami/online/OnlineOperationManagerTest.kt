@@ -347,6 +347,39 @@ class OnlineOperationManagerTest {
         assertFalse("Checking or clearing never creates the staging directory", env.stagingRoot.exists())
     }
 
+    @Test fun registeredHoldersAreReportedClearedAndPrunedUntilDisposed() = managerTest { env ->
+        val held = java.util.concurrent.atomic.AtomicBoolean(true)
+        val clears = AtomicInteger()
+        val prunes = kotlinx.coroutines.flow.MutableStateFlow(0)
+        val holder = object : OnlineTemporaryDataHolder {
+            override fun hasTemporaryData() = held.get()
+            override fun clearTemporaryData() {
+                clears.incrementAndGet()
+                held.set(false)
+            }
+            override fun pruneTemporaryData() {
+                prunes.value += 1
+            }
+        }
+        val registration = env.manager.registerTemporaryDataHolder(holder)
+        assertTrue(env.manager.hasTemporaryData)
+        assertTrue(env.manager.clearTemporaryData())
+        assertEquals(1, clears.get())
+        assertFalse(env.manager.hasTemporaryData)
+        assertFalse("Clearing never creates the staging directory", env.stagingRoot.exists())
+
+        // Every change of authorization reaches the holder, which checks its own tickets.
+        val before = prunes.value
+        env.policy.setFeatureEnabled(OnlineFeature.LYRICS, false)
+        withTimeout(5_000) { prunes.first { it > before } }
+
+        registration.dispose()
+        held.set(true)
+        assertFalse(env.manager.hasTemporaryData)
+        assertTrue(env.manager.clearTemporaryData())
+        assertEquals(1, clears.get())
+    }
+
     @Test fun clearingTemporaryDataRemovesCachedResultsAndStagedFilesOnly() = managerTest(
         respond = { FakeOnlineHttpExchange(headers = mapOf("Content-Type" to "image/jpeg"), body = byteArrayOf(1, 2, 3)) }
     ) { env ->

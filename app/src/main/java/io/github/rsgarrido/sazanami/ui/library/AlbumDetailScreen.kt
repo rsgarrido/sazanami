@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.library
 
+import io.github.rsgarrido.sazanami.ui.lyrics.rememberLibraryLyricsSearchAction
 import io.github.rsgarrido.sazanami.ui.BoundedArtworkFrame
 import io.github.rsgarrido.sazanami.ui.readableContentWidth
 
@@ -140,6 +141,7 @@ fun AlbumDetailScreen(
         }
     }
     val homePinUi = LocalHomePinUi.current
+    val libraryLyricsSearch = rememberLibraryLyricsSearchAction()
     val ratingUi = LocalSongRatingUi.current
     val libraryQueueUi = LocalLibraryQueueUi.current
     val ratingValues = ratingUi.state.ratingsByReferenceKey
@@ -309,6 +311,7 @@ fun AlbumDetailScreen(
                                     rateSongLabel = rateSongLabel,
                                     onRateSongClick = ratingUi.onOpen,
                                     homePinAction = homePinUi.actionForSong(song),
+                                    onSearchLyricsOnlineClick = libraryLyricsSearch,
                                 resolveString = resources::getString,
                                 resolveArtworkDescription = { resources.getString(R.string.library_song_album_art_for, it) }
                                 )
