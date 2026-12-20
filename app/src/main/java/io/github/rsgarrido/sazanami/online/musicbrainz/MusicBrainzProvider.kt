@@ -73,11 +73,16 @@ object MusicBrainzProvider {
             OnlineTransmittedData.CATALOG_IDENTIFIERS,
             OnlineTransmittedData.APP_IDENTITY_AND_IP_ADDRESS
         ),
+        // Every field read here is MusicBrainz core data, dedicated to the public domain under
+        // CC0 1.0, which requires no attribution. Search responses also carry supplementary data
+        // (tags, ratings) under other terms; the parsers never read it, and no annotation, tag
+        // or rating endpoint is used. MusicBrainz identifiers are still kept with any picture
+        // found through them, so its source can always be traced and credited as a courtesy.
         attribution = OnlineAttribution(
             sourceName = DISPLAY_NAME,
             sourceUrl = BASE_URL,
             license = "CC0 1.0",
-            attributionRequired = true,
+            attributionRequired = false,
             sourceReferenceRequired = true
         ),
         // Candidate lists are public-domain data; the in-memory search cache may hold them.

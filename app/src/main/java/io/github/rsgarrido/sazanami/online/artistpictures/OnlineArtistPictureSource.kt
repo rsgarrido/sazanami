@@ -2,6 +2,7 @@ package io.github.rsgarrido.sazanami.online.artistpictures
 
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineOperationScope
+import io.github.rsgarrido.sazanami.online.OnlineStagedFile
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResult
 import io.github.rsgarrido.sazanami.online.catalog.WikidataEntityId
@@ -11,6 +12,7 @@ import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzArtistSearchQu
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzClient
 import io.github.rsgarrido.sazanami.online.wikimedia.CommonsFileName
 import io.github.rsgarrido.sazanami.online.wikimedia.CommonsImageInfoPage
+import io.github.rsgarrido.sazanami.online.wikimedia.CommonsThumbnail
 import io.github.rsgarrido.sazanami.online.wikimedia.WikidataImageFiles
 import io.github.rsgarrido.sazanami.online.wikimedia.WikimediaClient
 import io.github.rsgarrido.sazanami.online.wikimedia.WikimediaThumbnailWidth
@@ -22,7 +24,9 @@ import io.github.rsgarrido.sazanami.online.wikimedia.WikimediaThumbnailWidth
  * 1. [searchArtists] returns text-only candidates (names and disambiguation); no picture is looked
  *    up for any of them, and none is selected.
  * 2. [artistDetails] and [imageFiles] run for the one artist the user chose.
- * 3. [imageInfo] describes that artist's files: license, credit and a thumbnail address.
+ * 3. [imageInfo] describes that artist's files: license, credit and a thumbnail address, and
+ *    [musicBrainzArtists] confirms that the Wikidata item links back to the chosen artist.
+ * 4. [downloadThumbnail] stages the one picture the user picked, for verification and import.
  *
  * Every call runs inside an operation the operation manager started for
  * [OnlineFeature.ARTIST_PICTURES], so authorization, cancellation and revocation apply alike.
@@ -56,6 +60,21 @@ internal interface OnlineArtistPictureSource {
         files: List<CommonsFileName>,
         width: WikimediaThumbnailWidth
     ): OnlineCatalogResult<CommonsImageInfoPage>
+
+    /** The MusicBrainz artists the item states (P434); empty when it states none. */
+    suspend fun musicBrainzArtists(
+        operation: OnlineOperationScope,
+        entity: WikidataEntityId
+    ): OnlineCatalogResult<List<MusicBrainzId>>
+
+    /**
+     * Stages [thumbnail] in the operation's download staging. The file is deleted if the
+     * operation fails, is cancelled or loses authorization; its bytes are not yet verified.
+     */
+    suspend fun downloadThumbnail(
+        operation: OnlineOperationScope,
+        thumbnail: CommonsThumbnail
+    ): OnlineCatalogResult<OnlineStagedFile>
 }
 
 /** MusicBrainz for artists, Wikidata for their image statement, Commons for the files. */
@@ -98,6 +117,22 @@ internal object MusicBrainzWikimediaArtistPictureSource : OnlineArtistPictureSou
         return WikimediaClient.imageInfo(operation, files, width)
     }
 
+    override suspend fun musicBrainzArtists(
+        operation: OnlineOperationScope,
+        entity: WikidataEntityId
+    ): OnlineCatalogResult<List<MusicBrainzId>> {
+        requireArtistPictures(operation)
+        return WikimediaClient.musicBrainzArtists(operation, entity)
+    }
+
+    override suspend fun downloadThumbnail(
+        operation: OnlineOperationScope,
+        thumbnail: CommonsThumbnail
+    ): OnlineCatalogResult<OnlineStagedFile> {
+        requireArtistPictures(operation)
+        return WikimediaClient.thumbnail(operation, thumbnail)
+    }
+
     private fun requireArtistPictures(operation: OnlineOperationScope) =
         require(operation.feature == OnlineFeature.ARTIST_PICTURES) { "Not an artist pictures operation" }
 }
@@ -122,9 +157,10 @@ internal sealed class OnlineArtistPicturesFeatureAvailability {
         const val SYNTHETIC_SOURCE_ID = "synthetic"
 
         /**
-         * Public-release checkpoint: picture import, provenance storage, attribution display and
-         * the license policy for imported files do not exist yet, so the real providers are not
-         * offered in any build. Set to true only once they are complete and reviewed.
+         * Public-release checkpoint: discovery, the license policy, verified downloads and the
+         * visual asset import exist, but provenance storage, picture assignment, attribution
+         * display and the user interface do not yet, so the real providers are not offered in any
+         * build. Set to true only once they are complete and reviewed.
          */
         internal const val PROVIDER_APPROVED_FOR_RELEASE = false
 

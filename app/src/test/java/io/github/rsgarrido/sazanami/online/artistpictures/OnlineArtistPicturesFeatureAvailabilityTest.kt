@@ -4,6 +4,7 @@ import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment.Companion
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineOperationResult
 import io.github.rsgarrido.sazanami.online.OnlineOperationScope
+import io.github.rsgarrido.sazanami.online.OnlineStagedFile
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResult
 import io.github.rsgarrido.sazanami.online.catalog.WikidataEntityId
@@ -13,6 +14,7 @@ import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzArtistSearchQu
 import io.github.rsgarrido.sazanami.online.onlineClientTest
 import io.github.rsgarrido.sazanami.online.wikimedia.CommonsFileName
 import io.github.rsgarrido.sazanami.online.wikimedia.CommonsImageInfoPage
+import io.github.rsgarrido.sazanami.online.wikimedia.CommonsThumbnail
 import io.github.rsgarrido.sazanami.online.wikimedia.WikidataImageFiles
 import io.github.rsgarrido.sazanami.online.wikimedia.WikimediaThumbnailWidth
 import org.junit.Assert.assertFalse
@@ -37,6 +39,12 @@ class OnlineArtistPicturesFeatureAvailabilityTest {
 
         override suspend fun imageInfo(operation: OnlineOperationScope, files: List<CommonsFileName>, width: WikimediaThumbnailWidth):
             OnlineCatalogResult<CommonsImageInfoPage> = OnlineCatalogResult.NotFound
+
+        override suspend fun musicBrainzArtists(operation: OnlineOperationScope, entity: WikidataEntityId):
+            OnlineCatalogResult<List<MusicBrainzId>> = OnlineCatalogResult.NotFound
+
+        override suspend fun downloadThumbnail(operation: OnlineOperationScope, thumbnail: CommonsThumbnail):
+            OnlineCatalogResult<OnlineStagedFile> = OnlineCatalogResult.NotFound
     }
 
     private val synthetic = FakeSource(OnlineArtistPicturesFeatureAvailability.SYNTHETIC_SOURCE_ID, isSynthetic = true)

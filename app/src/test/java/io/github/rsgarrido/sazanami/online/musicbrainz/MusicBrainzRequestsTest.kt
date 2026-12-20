@@ -9,6 +9,7 @@ import io.github.rsgarrido.sazanami.online.catalog.WikidataEntityId
 import java.net.URI
 import java.net.URLDecoder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -115,5 +116,19 @@ class MusicBrainzRequestsTest {
         assertTrue("At most one request a second", descriptor.ratePolicy.minIntervalMillis >= 1_000L)
         assertTrue(descriptor.requiresIdentifyingUserAgent)
         assertTrue(descriptor.attribution.sourceReferenceRequired)
+    }
+
+    @Test fun theDescriptorDescribesOnlyTheCc0CoreDataThatIsRead() {
+        val attribution = MusicBrainzProvider.descriptor.attribution
+        assertEquals("CC0 1.0", attribution.license)
+        assertFalse("CC0 requires no attribution", attribution.attributionRequired)
+        // Supplementary data under other terms arrives in search results but is never read.
+        val parser = listOf("src/main/java", "app/src/main/java")
+            .map { java.io.File(it, "io/github/rsgarrido/sazanami/online/musicbrainz/MusicBrainzResponseParser.kt") }
+            .first { it.isFile }
+            .readText()
+        listOf("\"tags\"", "\"rating\"", "\"annotation\"", "\"genres\"", "\"aliases\"").forEach { field ->
+            assertFalse("The parser must not read $field", parser.contains(field))
+        }
     }
 }

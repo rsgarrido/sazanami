@@ -391,6 +391,23 @@ class OnlineOperationScope internal constructor(
     }
 
     /**
+     * Stages [bytes] that were produced on the device rather than downloaded (development-build
+     * synthetic previews), with exactly the ownership, size limits and cleanup of [stage]: the
+     * file is deleted if this operation fails, is cancelled or loses authorization. Nothing is
+     * sent anywhere. Returns null when staging has no room.
+     */
+    internal fun stageLocal(bytes: ByteArray, mediaType: String): OnlineStagedFile? {
+        val contentType = requireNotNull(OnlineContentType.parse(mediaType)) { "Invalid media type" }
+        require(bytes.isNotEmpty())
+        ensureAuthorized()
+        val reservation = manager.staging().reserve(ticket, bytes.size.toLong()) ?: return null
+        val staged = reservation.use { it.reader.read(bytes.inputStream(), contentType) }
+        synchronized(stagedFiles) { stagedFiles += staged }
+        ensureAuthorized()
+        return staged
+    }
+
+    /**
      * Returns a cached result for this search when allowed and still authorized, otherwise calls
      * [fetch] and caches a non-null result. Providers with [OnlineSearchCachePolicy.Disabled] are
      * never cached. Only candidate lists belong here, never content the user accepted.

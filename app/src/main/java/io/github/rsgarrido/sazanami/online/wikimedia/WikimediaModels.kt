@@ -126,8 +126,8 @@ class CommonsImageMetadata internal constructor(
 class CommonsImageInfo internal constructor(
     val file: CommonsFileName,
     /**
-     * The file's description page on Commons (HTTPS, for the user's browser only). Null only
-     * for development-build synthetic records, which describe no real file.
+     * The file's description page on Commons (HTTPS, for the user's browser only). The parser
+     * never yields null; a record without a valid page is never offered as a picture.
      */
     val descriptionPageUrl: String?,
     val mediaType: String?,
@@ -175,6 +175,27 @@ internal object WikimediaUrls {
         val path = uri.rawPath.orEmpty()
         if (!path.startsWith(FILE_PAGE_PREFIX) || path.length == FILE_PAGE_PREFIX.length) return null
         return text
+    }
+
+    /**
+     * The Commons description page of [file] (title with underscores, percent-encoded), the
+     * canonical source reference for a file. Built from the provider's host, never fetched.
+     */
+    fun filePage(file: CommonsFileName): String =
+        URI(HTTPS, WikimediaProvider.COMMONS_HOST, "/wiki/" + file.pageTitle.replace(' ', '_'), null).toASCIIString()
+
+    /**
+     * An address on the upload host for a Commons media [path], or null unless the provider's
+     * endpoint policy accepts it. Used for development-build synthetic previews, which are never
+     * requested.
+     */
+    fun mediaAddress(path: String): String? {
+        val address = try {
+            URI(HTTPS, WikimediaProvider.UPLOAD_HOST, path, null).toASCIIString()
+        } catch (_: URISyntaxException) {
+            return null
+        }
+        return thumbnail(address)
     }
 
     /** A thumbnail URL the provider's endpoint policy accepts, on the upload host only. */

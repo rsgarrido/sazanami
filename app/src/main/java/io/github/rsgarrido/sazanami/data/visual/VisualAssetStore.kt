@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 
 data class ImportedVisualAsset(
     val identity: VisualAssetIdentity,
@@ -34,6 +35,46 @@ class VisualAssetStore(context: Context) {
         if (mimeType != null && !mimeType.startsWith("image/")) {
             throw IOException("The selected file is not an image.")
         }
+        return publish(ownerType, ownerKey, reference) { destination ->
+            val input = appContext.contentResolver.openInputStream(source)
+                ?: throw IOException("Unable to open the selected image.")
+            input.use { copyBounded(it, destination) }
+        }
+    }
+
+    /**
+     * Imports an image file the app already holds (e.g. a verified online download in staging)
+     * through the same validation, decoding, variant encoding and atomic publication as [import].
+     * [source] is only read: it is never modified, moved or deleted, so it remains the caller's
+     * to release. Only regular files are accepted, and never one inside this store.
+     */
+    fun importFile(
+        ownerType: VisualAssetOwnerType,
+        ownerKey: String,
+        source: File,
+        reference: String = newReference(ownerType, ownerKey)
+    ): ImportedVisualAsset {
+        require(ownerType != VisualAssetOwnerType.PLAYLIST_COLLAGE)
+        require(SAFE_KEY.matches(ownerKey))
+        val canonical = source.canonicalFile
+        if (!canonical.isFile) throw IOException("The selected image could not be read.")
+        require(!canonical.startsWith(root.canonicalFile)) { "Source is inside the visual asset store" }
+        return publish(ownerType, ownerKey, reference) { destination ->
+            canonical.inputStream().use { copyBounded(it, destination) }
+        }
+    }
+
+    /**
+     * Writes the source into a private staging directory, validates and decodes it into bounded
+     * WebP variants there, and publishes the directory with one rename. Nothing is left behind
+     * on failure.
+     */
+    private fun publish(
+        ownerType: VisualAssetOwnerType,
+        ownerKey: String,
+        reference: String,
+        writeSource: (File) -> Unit
+    ): ImportedVisualAsset {
         val ownerDirectory = ownerDirectory(ownerType, ownerKey)
         if (!ownerDirectory.exists() && !ownerDirectory.mkdirs()) {
             throw IOException("Unable to prepare visual asset storage.")
@@ -43,7 +84,7 @@ class VisualAssetStore(context: Context) {
         if (!stagingDirectory.mkdirs()) throw IOException("Unable to stage the selected image.")
         val sourceFile = File(stagingDirectory, "source")
         try {
-            copySource(source, sourceFile)
+            writeSource(sourceFile)
             val orientation = readExifOrientation(sourceFile)
             VisualAssetVariant.entries.forEach { variant ->
                 val bitmap = decodeBounded(sourceFile, variant.maximumDimensionPx, orientation)
@@ -123,20 +164,16 @@ class VisualAssetStore(context: Context) {
             ?.delete()
     }
 
-    private fun copySource(source: Uri, destination: File) {
-        val input = appContext.contentResolver.openInputStream(source)
-            ?: throw IOException("Unable to open the selected image.")
-        input.use { stream ->
-            destination.outputStream().buffered().use { output ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                var total = 0L
-                while (true) {
-                    val read = stream.read(buffer)
-                    if (read < 0) break
-                    total += read
-                    if (total > MAX_SOURCE_BYTES) throw IOException("The selected image is too large.")
-                    output.write(buffer, 0, read)
-                }
+    private fun copyBounded(input: InputStream, destination: File) {
+        destination.outputStream().buffered().use { output ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > MAX_SOURCE_BYTES) throw IOException("The selected image is too large.")
+                output.write(buffer, 0, read)
             }
         }
     }

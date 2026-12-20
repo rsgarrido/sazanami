@@ -154,12 +154,19 @@ class OnlineNetworkingArchitectureTest {
         }
         // Requests go through OnlineOperationScope, which holds the feature's ticket and uses the
         // shared throttle and transport. Nothing here starts work, keeps its own client or logs.
+        // Shared instances are never obtained; the JDK's MessageDigest.getInstance (content
+        // hashes of downloads) is a hash function lookup, not an online singleton.
         val bypass = Regex(
             """\b(OnlineHttpTransport|OnlineHttpConnector|OnlineProviderThrottle|OnlineSearchCache|""" +
                 """OnlineDownloadStaging|OnlineOperationManager|OnlineAccessPolicy|CoroutineScope|GlobalScope|""" +
-                """getInstance|peekInstance|launch|async|Log|println|printStackTrace)\b"""
+                """(?<!MessageDigest\.)getInstance|peekInstance|launch|async|Log|println|printStackTrace)\b"""
         )
         assertEquals(emptySet<String>(), catalogSources.filter { (_, source) -> bypass.containsMatchIn(source.code) }.keys)
+        assertTrue(
+            "The exception must not hide other getInstance calls",
+            bypass.containsMatchIn("val transport = Holder.getInstance(context)") &&
+                !bypass.containsMatchIn("val digest = MessageDigest.getInstance(algorithm)")
+        )
         // Every client call takes an operation scope; each one sends at most one request.
         listOf(MUSICBRAINZ_CLIENT, WIKIMEDIA_CLIENT).forEach { path ->
             val code = source(path).code
@@ -189,6 +196,42 @@ class OnlineNetworkingArchitectureTest {
             "MusicBrainz parsing never refers to pictures",
             Regex("""\b(CommonsThumbnail|CommonsImageInfo|WikimediaClient|WikimediaRequests)\b""")
                 .containsMatchIn(source("online/musicbrainz/MusicBrainzResponseParser.kt").code)
+        )
+    }
+
+    @Test
+    fun onlineArtistPicturesAreStagedVerifiedAndImportedButNeverAssigned() {
+        val pictureSources = sources.filterKeys { it.startsWith(ARTIST_PICTURES_PACKAGE) }
+        listOf(ARTIST_PICTURE_DISCOVERY, ARTIST_PICTURE_DOWNLOAD, ARTIST_PICTURE_IMPORT, ARTIST_PICTURE_LICENSE).forEach { path ->
+            assertTrue("Expected $path to be found", path in pictureSources)
+        }
+        // Assignments, the database and backups belong to later sessions; user-chosen content
+        // (content URIs, the manual picker) is never read by online code.
+        val outOfScope = Regex(
+            """\b(ArtistPictureRepository|ArtistPictureAssignment|ArtistPictureDao|SazanamiDatabase|BackupRepository|""" +
+                """LibraryController|contentResolver|ContentResolver|Uri)\b"""
+        )
+        assertEquals(emptySet<String>(), pictureSources.filter { (_, source) -> outOfScope.containsMatchIn(source.code) }.keys)
+        // Only the importer writes to the visual asset store, through its file entry point.
+        val storeUsers = sources.filter { (path, source) ->
+            path.startsWith("online/") && Regex("""\bVisualAssetStore\b""").containsMatchIn(source.code)
+        }.keys
+        assertEquals(setOf(ARTIST_PICTURE_IMPORT), storeUsers)
+        val importer = source(ARTIST_PICTURE_IMPORT).code
+        assertTrue(Regex("""\bstore\s*\.\s*importFile\s*\(""").containsMatchIn(importer))
+        assertFalse(Regex("""\.\s*import\s*\(""").containsMatchIn(importer))
+        // Downloads are made by the Wikimedia client alone, into the operation's staging.
+        val stagers = sources.filter { (_, source) -> Regex("""\.\s*stage\s*\(""").containsMatchIn(source.code) }.keys
+        assertEquals(setOf(WIKIMEDIA_CLIENT), stagers)
+        // Locally produced staging is for the debug build's synthetic source only.
+        val localStagers = sources.filter { (path, source) ->
+            path != "online/OnlineOperationManager.kt" && Regex("""\bstageLocal\s*\(""").containsMatchIn(source.code)
+        }.keys
+        assertEquals(emptySet<String>(), localStagers)
+        assertTrue(Regex("""\bstageLocal\s*\(""").containsMatchIn(buildTypeSource("debug", ARTIST_PICTURES_DEVELOPMENT_HOOK).code))
+        // Every downloaded file is verified by its bytes before it can be imported.
+        assertTrue(
+            Regex("""\bArtistPictureImageInspector\s*\.\s*inspect\s*\(""").containsMatchIn(source(ARTIST_PICTURE_DOWNLOAD).code)
         )
     }
 
@@ -372,7 +415,9 @@ class OnlineNetworkingArchitectureTest {
                 LRCLIB_PROVIDER,
                 // The approved artist-picture endpoint bases.
                 MUSICBRAINZ_PROVIDER,
-                WIKIMEDIA_PROVIDER
+                WIKIMEDIA_PROVIDER,
+                // Base of the license deed links derived for accepted pictures; never fetched.
+                ARTIST_PICTURE_LICENSE
             ),
             withAddresses
         )
@@ -390,6 +435,11 @@ class OnlineNetworkingArchitectureTest {
             "Only the fixed Wikidata and Commons API base addresses may appear in their descriptor",
             listOf("https://${'$'}WIKIDATA_HOST", "https://${'$'}COMMONS_HOST"),
             source(WIKIMEDIA_PROVIDER).strings.filter(webAddress::containsMatchIn)
+        )
+        assertEquals(
+            "Only the fixed Creative Commons base address may appear in the license policy",
+            listOf("https://${'$'}CREATIVE_COMMONS_HOST"),
+            source(ARTIST_PICTURE_LICENSE).strings.filter(webAddress::containsMatchIn)
         )
         // Those links are handed to the user's browser, never fetched by the app.
         assertTrue(source("ui/settings/SettingsExternalLinks.kt").code.contains("Intent.ACTION_VIEW"))
@@ -458,6 +508,11 @@ class OnlineNetworkingArchitectureTest {
         const val WIKIMEDIA_CLIENT = "online/wikimedia/WikimediaClient.kt"
         const val ARTIST_PICTURE_SOURCE = "online/artistpictures/OnlineArtistPictureSource.kt"
         const val ARTIST_PICTURES_DEVELOPMENT_HOOK = "online/artistpictures/OnlineArtistPicturesDevelopment.kt"
+        const val ARTIST_PICTURES_PACKAGE = "online/artistpictures/"
+        const val ARTIST_PICTURE_LICENSE = "online/artistpictures/ArtistPictureLicense.kt"
+        const val ARTIST_PICTURE_DISCOVERY = "online/artistpictures/ArtistPictureDiscovery.kt"
+        const val ARTIST_PICTURE_DOWNLOAD = "online/artistpictures/ArtistPictureDownload.kt"
+        const val ARTIST_PICTURE_IMPORT = "online/artistpictures/ArtistPictureImport.kt"
         val CATALOG_PACKAGES = listOf("online/catalog/", "online/musicbrainz/", "online/wikimedia/", "online/artistpictures/")
     }
 

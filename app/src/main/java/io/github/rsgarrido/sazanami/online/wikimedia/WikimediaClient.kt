@@ -4,6 +4,7 @@ import io.github.rsgarrido.sazanami.online.OnlineHttpResult
 import io.github.rsgarrido.sazanami.online.OnlineOperationScope
 import io.github.rsgarrido.sazanami.online.OnlineResponseHeaders
 import io.github.rsgarrido.sazanami.online.OnlineRetryAfter
+import io.github.rsgarrido.sazanami.online.OnlineStagedFile
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogFailure
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogFailureReason
@@ -75,6 +76,28 @@ object WikimediaClient {
         }
     }
 
+    /**
+     * Downloads one rendered thumbnail into the operation's staging. The transport accepts only
+     * JPEG, PNG or WebP bodies of at most [WikimediaProvider.MAX_THUMBNAIL_BYTES] from the upload
+     * host's Commons media path; what the bytes actually are is for the caller to verify. The
+     * staged file is deleted if the operation fails, is cancelled or loses authorization.
+     */
+    suspend fun thumbnail(scope: OnlineOperationScope, thumbnail: CommonsThumbnail): OnlineCatalogResult<OnlineStagedFile> {
+        val request = when (val built = WikimediaRequests.thumbnail(scope.feature, thumbnail)) {
+            is OnlineCatalogRequest.Invalid -> return OnlineCatalogFailures.invalidRequest()
+            is OnlineCatalogRequest.Valid -> built.request
+        }
+        return when (val result = scope.stage(WikimediaProvider.descriptor, request)) {
+            is OnlineHttpResult.Success -> OnlineCatalogResult.Found(result.body)
+            is OnlineHttpResult.HttpError -> if (result.statusCode == HTTP_NOT_FOUND) {
+                OnlineCatalogResult.NotFound
+            } else {
+                OnlineCatalogResult.Failed(OnlineCatalogFailures.http(result, RATE_LIMIT_STATUSES))
+            }
+            is OnlineHttpResult.Failure -> OnlineCatalogResult.Failed(OnlineCatalogFailures.transport(result))
+        }
+    }
+
     private suspend fun claims(
         scope: OnlineOperationScope,
         entity: WikidataEntityId,
@@ -117,4 +140,6 @@ object WikimediaClient {
 
     /** Image statements considered per item; items rarely state more than one or two. */
     const val MAX_IMAGE_FILES = 5
+
+    private const val HTTP_NOT_FOUND = 404
 }

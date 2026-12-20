@@ -8,6 +8,21 @@ import org.junit.Test
 
 /** User-Agent identification and cooldowns reported from response bodies. */
 class OnlineProviderRequirementsTest {
+    @Test fun theActualSazanamiUserAgentMeetsTheProviderRequirements() {
+        // Exactly what every request sends: app name, this build's version and the project page.
+        assertEquals(
+            "Sazanami/${io.github.rsgarrido.sazanami.BuildConfig.VERSION_NAME} (+https://github.com/rsgarrido/sazanami)",
+            OnlineUserAgent.DEFAULT
+        )
+        assertTrue(OnlineTransportConfig().userAgent == OnlineUserAgent.DEFAULT)
+        assertTrue(OnlineUserAgent.isIdentifying(OnlineTransportConfig().userAgent))
+        // A version suffix added to a build type later must keep the User-Agent identifying.
+        assertTrue(
+            "VERSION_NAME must be a single token of letters, digits and . _ + -",
+            Regex("^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$").matches(io.github.rsgarrido.sazanami.BuildConfig.VERSION_NAME)
+        )
+    }
+
     @Test fun theAppUserAgentIdentifiesTheAppAndAContact() {
         assertTrue(OnlineUserAgent.isIdentifying(OnlineUserAgent.DEFAULT))
         assertTrue(OnlineUserAgent.isIdentifying(OnlineUserAgent.build("Sazanami", "1.6.0-debug", "https://example.org/sazanami")))
