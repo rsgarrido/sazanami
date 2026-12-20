@@ -4,6 +4,8 @@ import io.github.rsgarrido.sazanami.BuildConfig
 import io.github.rsgarrido.sazanami.ui.settings.SettingsLinks
 import java.io.IOException
 import java.io.InputStream
+import java.net.URI
+import java.net.URISyntaxException
 import java.time.Duration
 import java.time.Instant
 import java.time.ZonedDateTime
@@ -226,4 +228,26 @@ object OnlineUserAgent {
         "$appName/$version (+$contactUrl)"
 
     val DEFAULT: String = build("Sazanami", BuildConfig.VERSION_NAME, SettingsLinks.REPOSITORY)
+
+    /**
+     * True for "Name/version (contact)" with a contact that is an absolute HTTPS URL (optionally
+     * prefixed by "+") or an e-mail address, as MusicBrainz and Wikimedia ask of API clients.
+     * Generic library or browser identities never qualify.
+     */
+    fun isIdentifying(userAgent: String): Boolean {
+        val match = IDENTIFYING_PATTERN.matchEntire(userAgent) ?: return false
+        val contact = match.groupValues[1].trim().removePrefix("+")
+        if (contact.isEmpty() || contact.any(Char::isWhitespace)) return false
+        if ('@' in contact) return EMAIL_PATTERN.matches(contact)
+        val uri = try {
+            URI(contact)
+        } catch (_: URISyntaxException) {
+            return false
+        }
+        return uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrEmpty() && uri.rawUserInfo == null
+    }
+
+    private val IDENTIFYING_PATTERN =
+        Regex("^[A-Za-z][A-Za-z0-9._-]{0,63}/[A-Za-z0-9][A-Za-z0-9._+-]{0,63} \\(([^()]{1,256})\\)( [\\x21-\\x7E ]{0,256})?$")
+    private val EMAIL_PATTERN = Regex("^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$")
 }

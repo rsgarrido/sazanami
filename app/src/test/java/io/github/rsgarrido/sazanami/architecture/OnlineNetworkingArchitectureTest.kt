@@ -97,7 +97,7 @@ class OnlineNetworkingArchitectureTest {
             // Each provider is described once, in a file reviewed against its published terms.
             "Online providers are defined only in their approved descriptor files",
             Regex("""(?<!class )\bOnlineProviderDescriptor\s*\("""),
-            only(LRCLIB_PROVIDER)
+            only(LRCLIB_PROVIDER, MUSICBRAINZ_PROVIDER, WIKIMEDIA_PROVIDER)
         )
     )
 
@@ -139,7 +139,84 @@ class OnlineNetworkingArchitectureTest {
         assertTrue(matches("localonly/LocalOnlyImageLoader.kt", """\bImageLoader\.Builder\b"""))
         assertTrue(matches("localonly/LocalOnlyImageLoader.kt", """\bokhttp3\b"""))
         assertTrue(matches(LRCLIB_PROVIDER, """\bOnlineProviderDescriptor\s*\("""))
+        assertTrue(matches(MUSICBRAINZ_PROVIDER, """\bOnlineProviderDescriptor\s*\("""))
+        assertTrue(matches(WIKIMEDIA_PROVIDER, """\bOnlineProviderDescriptor\s*\("""))
         assertTrue(matches("online/lyrics/LrclibClient.kt", """\bscope\s*\.\s*request\s*\("""))
+        assertTrue(matches(MUSICBRAINZ_CLIENT, """\bscope\s*\.\s*request\s*\("""))
+        assertTrue(matches(WIKIMEDIA_CLIENT, """\bscope\s*\.\s*request\s*\("""))
+    }
+
+    @Test
+    fun catalogProvidersReachTheNetworkOnlyThroughAuthorizedOperations() {
+        val catalogSources = sources.filterKeys { path -> CATALOG_PACKAGES.any(path::startsWith) }
+        listOf(MUSICBRAINZ_PROVIDER, WIKIMEDIA_PROVIDER, MUSICBRAINZ_CLIENT, WIKIMEDIA_CLIENT, ARTIST_PICTURE_SOURCE).forEach { path ->
+            assertTrue("Expected $path to be found", path in catalogSources)
+        }
+        // Requests go through OnlineOperationScope, which holds the feature's ticket and uses the
+        // shared throttle and transport. Nothing here starts work, keeps its own client or logs.
+        val bypass = Regex(
+            """\b(OnlineHttpTransport|OnlineHttpConnector|OnlineProviderThrottle|OnlineSearchCache|""" +
+                """OnlineDownloadStaging|OnlineOperationManager|OnlineAccessPolicy|CoroutineScope|GlobalScope|""" +
+                """getInstance|peekInstance|launch|async|Log|println|printStackTrace)\b"""
+        )
+        assertEquals(emptySet<String>(), catalogSources.filter { (_, source) -> bypass.containsMatchIn(source.code) }.keys)
+        // Every client call takes an operation scope; each one sends at most one request.
+        listOf(MUSICBRAINZ_CLIENT, WIKIMEDIA_CLIENT).forEach { path ->
+            val code = source(path).code
+            val scoped = Regex("""\bsuspend\s+fun\s+\w+\s*\(\s*scope\s*:\s*OnlineOperationScope\b""").findAll(code).count()
+            val functions = Regex("""\bsuspend\s+fun\b""").findAll(code).count()
+            assertEquals("Every request function in $path needs an operation scope", functions, scoped)
+        }
+        // Each catalog provider is a single shared descriptor, so all features share its pacing.
+        listOf(MUSICBRAINZ_PROVIDER, WIKIMEDIA_PROVIDER).forEach { path ->
+            assertEquals(
+                "$path must define exactly one descriptor",
+                1,
+                Regex("""(?<!class )\bOnlineProviderDescriptor\s*\(""").findAll(source(path).code).count()
+            )
+        }
+    }
+
+    @Test
+    fun artistSearchNeverLooksUpPicturesForItsResults() {
+        // Searching yields text-only candidates: the search path names no Wikimedia call, and the
+        // only Wikimedia calls are made for explicitly chosen artists through their own methods.
+        val sourceCode = source(ARTIST_PICTURE_SOURCE).code
+        val search = Regex("""override\s+suspend\s+fun\s+searchArtists\b[^}]*\}""").find(sourceCode)?.value
+            ?: error("Expected searchArtists in $ARTIST_PICTURE_SOURCE")
+        assertFalse(Regex("""\bWikimediaClient\b|\bimageInfo\b|\bimageFiles\b""").containsMatchIn(search))
+        assertFalse(
+            "MusicBrainz parsing never refers to pictures",
+            Regex("""\b(CommonsThumbnail|CommonsImageInfo|WikimediaClient|WikimediaRequests)\b""")
+                .containsMatchIn(source("online/musicbrainz/MusicBrainzResponseParser.kt").code)
+        )
+    }
+
+    @Test
+    fun onlineArtistPicturesStayReleaseBlockedAndSyntheticResultsStayInDebugBuilds() {
+        assertTrue(Regex("""\bPROVIDER_APPROVED_FOR_RELEASE\s*=\s*false\b""").containsMatchIn(source(ARTIST_PICTURE_SOURCE).code))
+        listOf("release", "benchmark").forEach { buildType ->
+            val hook = buildTypeSource(buildType, ARTIST_PICTURES_DEVELOPMENT_HOOK)
+            assertTrue("$buildType must declare no development source",
+                Regex("""\bval\s+source\s*:\s*OnlineArtistPictureSource\?\s*=\s*null\b""").containsMatchIn(hook.code))
+            assertFalse("$buildType must not contain synthetic results", Regex("""\bSynthetic\w*""").containsMatchIn(hook.code))
+        }
+        val debug = buildTypeSource("debug", ARTIST_PICTURES_DEVELOPMENT_HOOK)
+        assertTrue(
+            Regex("""\bval\s+source\s*:\s*OnlineArtistPictureSource\?\s*=\s*SyntheticOnlineArtistPictureSource\b""").containsMatchIn(debug.code)
+        )
+        // Synthetic results are made up locally: no request, transport or client of any kind.
+        val networking = Regex(
+            """\b(MusicBrainzClient|WikimediaClient|MusicBrainzRequests|WikimediaRequests|OnlineHttpTransport|""" +
+                """OnlineHttpConnector|OnlineOperationManager|OnlineAccessPolicy|HttpsURLConnection|HttpURLConnection|""" +
+                """URLConnection|Socket|okhttp3|OkHttp\w*|GlobalScope)\b|\.\s*(request|stage|fetchBytes)\s*\("""
+        )
+        assertFalse(networking.containsMatchIn(debug.code))
+        assertTrue(debug.strings.none { Regex("""(?i)\b(https?|wss?|ftp)://""").containsMatchIn(it) })
+        assertEquals(
+            emptySet<String>(),
+            sources.filter { (_, s) -> Regex("""\bSyntheticOnlineArtistPictureSource\b""").containsMatchIn(s.code) }.keys
+        )
     }
 
     @Test
@@ -292,7 +369,10 @@ class OnlineNetworkingArchitectureTest {
                 // License provenance text in a copied verification report; never fetched.
                 "player/bitperfect/flac/FlacVerificationReport.kt",
                 // The approved LRCLIB endpoint base, also its attribution link.
-                LRCLIB_PROVIDER
+                LRCLIB_PROVIDER,
+                // The approved artist-picture endpoint bases.
+                MUSICBRAINZ_PROVIDER,
+                WIKIMEDIA_PROVIDER
             ),
             withAddresses
         )
@@ -300,6 +380,16 @@ class OnlineNetworkingArchitectureTest {
             "Only the fixed LRCLIB base address may appear in its descriptor",
             listOf("https://${'$'}HOST"),
             source(LRCLIB_PROVIDER).strings.filter(webAddress::containsMatchIn)
+        )
+        assertEquals(
+            "Only the fixed MusicBrainz base address may appear in its descriptor",
+            listOf("https://${'$'}HOST"),
+            source(MUSICBRAINZ_PROVIDER).strings.filter(webAddress::containsMatchIn)
+        )
+        assertEquals(
+            "Only the fixed Wikidata and Commons API base addresses may appear in their descriptor",
+            listOf("https://${'$'}WIKIDATA_HOST", "https://${'$'}COMMONS_HOST"),
+            source(WIKIMEDIA_PROVIDER).strings.filter(webAddress::containsMatchIn)
         )
         // Those links are handed to the user's browser, never fetched by the app.
         assertTrue(source("ui/settings/SettingsExternalLinks.kt").code.contains("Intent.ACTION_VIEW"))
@@ -362,6 +452,13 @@ class OnlineNetworkingArchitectureTest {
         const val LYRICS_SOURCE = "online/lyricsearch/OnlineLyricsSource.kt"
         const val LYRICS_SEARCH_HOST = "online/OnlineLyricsSearchHost.kt"
         const val DEVELOPMENT_HOOK = "online/lyricsearch/OnlineLyricsDevelopment.kt"
+        const val MUSICBRAINZ_PROVIDER = "online/musicbrainz/MusicBrainzProvider.kt"
+        const val MUSICBRAINZ_CLIENT = "online/musicbrainz/MusicBrainzClient.kt"
+        const val WIKIMEDIA_PROVIDER = "online/wikimedia/WikimediaProvider.kt"
+        const val WIKIMEDIA_CLIENT = "online/wikimedia/WikimediaClient.kt"
+        const val ARTIST_PICTURE_SOURCE = "online/artistpictures/OnlineArtistPictureSource.kt"
+        const val ARTIST_PICTURES_DEVELOPMENT_HOOK = "online/artistpictures/OnlineArtistPicturesDevelopment.kt"
+        val CATALOG_PACKAGES = listOf("online/catalog/", "online/musicbrainz/", "online/wikimedia/", "online/artistpictures/")
     }
 
     /** Kotlin source split into code (comments and literals removed) and string literal contents. */

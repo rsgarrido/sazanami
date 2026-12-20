@@ -191,6 +191,9 @@ class OnlineOperationManager internal constructor(
         require(ticket.feature in provider.features) { "Provider does not serve this feature" }
         require(request.feature == ticket.feature) { "Request is for another feature" }
         require(request.endpointPolicy === provider.endpointPolicy) { "Request must use the provider's endpoint policy" }
+        require(!provider.requiresIdentifyingUserAgent || OnlineUserAgent.isIdentifying(transport.userAgent)) {
+            "Provider requires an identifying User-Agent"
+        }
         ensureAuthorized()
         val permit = when (val decision = throttle.acquire(provider, ensureAuthorized)) {
             is OnlineProviderThrottle.Decision.Cooldown -> return OnlineHttpResult.Failure(
@@ -206,6 +209,12 @@ class OnlineOperationManager internal constructor(
         }
         throttle.record(provider, result)
         return result
+    }
+
+    /** A rate limit [provider] stated in a response body; see [OnlineOperationScope.recordProviderCooldown]. */
+    internal fun recordCooldown(ticket: OnlineAuthorizationTicket, provider: OnlineProviderDescriptor, delayMillis: Long) {
+        require(ticket.feature in provider.features) { "Provider does not serve this feature" }
+        throttle.recordCooldown(provider, delayMillis)
     }
 
     internal fun staging(): OnlineDownloadStaging =
@@ -350,6 +359,16 @@ class OnlineOperationScope internal constructor(
             throw OnlineOperationRevokedException(feature)
         }
         return result
+    }
+
+    /**
+     * Reports a rate limit that [provider] stated inside a successful response (such as a
+     * MediaWiki API `ratelimited` error), so later requests to it wait exactly as after an HTTP
+     * 429: for [retryAfter] when given, otherwise the provider's temporary-failure cooldown.
+     * Nothing is retried.
+     */
+    internal fun recordProviderCooldown(provider: OnlineProviderDescriptor, retryAfter: OnlineRetryAfter?) {
+        manager.recordCooldown(ticket, provider, retryAfter?.delayMillis ?: provider.ratePolicy.temporaryFailureCooldownMillis)
     }
 
     suspend fun fetchBytes(provider: OnlineProviderDescriptor, request: OnlineHttpRequest): OnlineHttpResult<ByteArray> =

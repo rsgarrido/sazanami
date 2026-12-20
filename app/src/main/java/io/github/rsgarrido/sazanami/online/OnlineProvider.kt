@@ -15,7 +15,13 @@ class OnlineProviderDescriptor(
     /** What a request to this provider reveals, for the disclosure and per-provider review. */
     val transmittedData: Set<OnlineTransmittedData>,
     val attribution: OnlineAttribution,
-    val cachePolicy: OnlineSearchCachePolicy = OnlineSearchCachePolicy.Allowed
+    val cachePolicy: OnlineSearchCachePolicy = OnlineSearchCachePolicy.Allowed,
+    /**
+     * For providers whose policies require clients to identify themselves with contact details.
+     * Requests are refused before anything is sent unless the transport's User-Agent satisfies
+     * [OnlineUserAgent.isIdentifying].
+     */
+    val requiresIdentifyingUserAgent: Boolean = false
 ) {
     init {
         require(ID_PATTERN.matches(id)) { "Provider ids are lowercase identifiers" }

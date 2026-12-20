@@ -1,0 +1,87 @@
+package io.github.rsgarrido.sazanami.online.musicbrainz
+
+import io.github.rsgarrido.sazanami.online.OnlineAttribution
+import io.github.rsgarrido.sazanami.online.OnlineEndpointPolicy
+import io.github.rsgarrido.sazanami.online.OnlineFeature
+import io.github.rsgarrido.sazanami.online.OnlineProviderDescriptor
+import io.github.rsgarrido.sazanami.online.OnlineRatePolicy
+import io.github.rsgarrido.sazanami.online.OnlineSearchCachePolicy
+import io.github.rsgarrido.sazanami.online.OnlineTransmittedData
+
+/**
+ * MusicBrainz (musicbrainz.org), the open music encyclopedia, through its keyless JSON web
+ * service. Only two read endpoints are used: artist search (GET /ws/2/artist?query=…) and artist
+ * lookup with URL relationships (GET /ws/2/artist/{mbid}?inc=url-rels). No account, API key,
+ * submission, tag, rating or collection endpoint is used.
+ *
+ * This is the single MusicBrainz descriptor of the app. The throttle keeps its state per provider
+ * id, so every feature that uses MusicBrainz shares one rate limit: a later feature is added to
+ * [FEATURES] here, never given a descriptor of its own.
+ *
+ * Defining the provider performs no network or disk work: requests run only inside an explicitly
+ * started, authorized operation (see [MusicBrainzClient]).
+ *
+ * Public-release checkpoint: reviewed against the MusicBrainz rate-limiting documentation
+ * (1 request per second on average per source IP, 503 when exceeded, and a User-Agent of the form
+ * "Application/version ( contact )"). The core data used here (artist names, disambiguation,
+ * type, country, area, life span and URL relationships) is published under CC0.
+ */
+object MusicBrainzProvider {
+    const val ID = "musicbrainz"
+    const val DISPLAY_NAME = "MusicBrainz"
+    const val HOST = "musicbrainz.org"
+
+    internal const val BASE_URL = "https://$HOST"
+    internal const val ARTIST_PATH = "/ws/2/artist"
+    internal const val JSON = "application/json"
+
+    /** Up to [MusicBrainzRequests.MAX_SEARCH_LIMIT] artists with aliases, tags and areas. */
+    const val MAX_SEARCH_RESPONSE_BYTES = 512L * 1024L
+
+    /** One artist with all of its URL relationships, which can number in the hundreds. */
+    const val MAX_LOOKUP_RESPONSE_BYTES = 1024L * 1024L
+
+    /** Every feature using MusicBrainz; they all share this descriptor's rate limit. */
+    internal val FEATURES: Set<OnlineFeature> = setOf(OnlineFeature.ARTIST_PICTURES)
+
+    val descriptor = OnlineProviderDescriptor(
+        id = ID,
+        displayName = DISPLAY_NAME,
+        features = FEATURES,
+        // Exactly the search path and the lookup paths below it.
+        endpointPolicy = OnlineEndpointPolicy(
+            allowedHosts = setOf(HOST),
+            allowedPaths = mapOf(HOST to setOf(ARTIST_PATH, "$ARTIST_PATH/"))
+        ),
+        // One request at a time, starting at least 1 s after the previous one started and 250 ms
+        // after it finished, so slow responses never cause a burst. MusicBrainz answers 503 when
+        // the rate is exceeded and declines everything until it drops: without a Retry-After the
+        // provider is left alone for 10 s plus up to 30% jitter. Nothing is retried automatically.
+        ratePolicy = OnlineRatePolicy(
+            minIntervalMillis = 1_000L,
+            maxConcurrentRequests = 1,
+            temporaryFailureCooldownMillis = 10_000L,
+            cooldownJitterRatio = 0.3,
+            minGapAfterCompletionMillis = 250L
+        ),
+        // What Sazanami sends: the artist name or search text the user confirmed, MusicBrainz
+        // identifiers of artists the user chose, and with every request its User-Agent and the
+        // device's IP address. Never file paths, local identifiers or listening history.
+        transmittedData = setOf(
+            OnlineTransmittedData.ARTIST_NAME,
+            OnlineTransmittedData.SEARCH_TEXT,
+            OnlineTransmittedData.CATALOG_IDENTIFIERS,
+            OnlineTransmittedData.APP_IDENTITY_AND_IP_ADDRESS
+        ),
+        attribution = OnlineAttribution(
+            sourceName = DISPLAY_NAME,
+            sourceUrl = BASE_URL,
+            license = "CC0 1.0",
+            attributionRequired = true,
+            sourceReferenceRequired = true
+        ),
+        // Candidate lists are public-domain data; the in-memory search cache may hold them.
+        cachePolicy = OnlineSearchCachePolicy.Allowed,
+        requiresIdentifyingUserAgent = true
+    )
+}
