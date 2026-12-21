@@ -139,6 +139,7 @@ import io.github.rsgarrido.sazanami.ui.settings.DefaultPlayerPresetManagementAct
 import io.github.rsgarrido.sazanami.ui.settings.applyManagementAction
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -1554,7 +1555,20 @@ class MusicViewModel(
                 var boundaryFinished = false
                 var restoreFailure: Throwable? = null
                 try {
-                    val restoreResult = backupRepository.restoreBackup(backup) {
+                    // Read on the library's own thread; null (nothing matched, all kept dormant)
+                    // when it is not known or cannot be read.
+                    val albumArtworkLibrary = try {
+                        libraryController.albumArtworkLibraryForRestore()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Log.w(BACKUP_RESTORE_LOG_TAG, "Library unavailable for album artwork matching", failure)
+                        null
+                    }
+                    val restoreResult = backupRepository.restoreBackup(
+                        backup = backup,
+                        albumArtworkLibrary = { albumArtworkLibrary }
+                    ) {
                         databaseCommitted = true
                     }
                     // Restart observation if an earlier storage read failed. The restored catalog is already committed.

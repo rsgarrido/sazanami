@@ -59,6 +59,10 @@ interface AlbumArtworkAssignmentDao {
 
     @Query("DELETE FROM album_artwork_assignments WHERE albumKey = :albumKey AND side = :side")
     suspend fun delete(albumKey: String, side: String)
+
+    /** Only for a backup restore that replaces every assignment, inside its own transaction. */
+    @Query("DELETE FROM album_artwork_assignments")
+    suspend fun deleteAll()
 }
 
 /**

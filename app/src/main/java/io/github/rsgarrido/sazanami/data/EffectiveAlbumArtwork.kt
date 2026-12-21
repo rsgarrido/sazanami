@@ -34,11 +34,13 @@ data class ResolvedAlbumArtworkSides(
  * Which stored assignment applies to each library album, for one side, with the Session 3
  * identity rules ([AlbumArtworkDescriptorMatcher]). Read-only: nothing is rewritten or deleted.
  *
- * - An assignment whose owner key is a library album's applies to it.
+ * - An assignment whose owner key is a library album's applies to it, if the album is compatible
+ *   with the one it recorded ([AlbumArtworkCompatibility]): a different album now occupying the
+ *   same folders does not inherit it.
  * - Otherwise its descriptor is matched against the whole library; it applies only when it binds
- *   exactly one album, and that album has no assignment of its own for the side, and no other
- *   stored assignment binds the same album. Ambiguous, conflicting and unmatched assignments stay
- *   dormant, as they are, with their assets.
+ *   exactly one compatible album, and that album has no applicable assignment of its own for the
+ *   side, and no other stored assignment binds the same album. Ambiguous, conflicting,
+ *   incompatible and unmatched assignments stay dormant, as they are, with their assets.
  */
 internal object AlbumArtworkBindings {
     fun bind(
@@ -48,17 +50,19 @@ internal object AlbumArtworkBindings {
     ): Map<String, AlbumArtworkAssignment> {
         val sideAssignments = assignments.filter { it.side == side }
         if (sideAssignments.isEmpty() || library.isEmpty()) return emptyMap()
-        val libraryKeys = library.mapTo(hashSetOf(), AlbumArtworkIdentity::ownerKey)
+        val libraryByKey = library.associateBy(AlbumArtworkIdentity::ownerKey)
         val bound = linkedMapOf<String, AlbumArtworkAssignment>()
         val rebound = linkedMapOf<String, MutableList<AlbumArtworkAssignment>>()
         sideAssignments.forEach { assignment ->
-            if (assignment.albumKey in libraryKeys) {
-                bound[assignment.albumKey] = assignment
+            val ownAlbum = libraryByKey[assignment.albumKey]
+            if (ownAlbum != null) {
+                // A different album now in its folders never inherits it: it stays dormant.
+                if (AlbumArtworkCompatibility.appliesTo(assignment, ownAlbum)) bound[assignment.albumKey] = assignment
                 return@forEach
             }
             val descriptor = assignment.descriptor ?: return@forEach
             val match = AlbumArtworkDescriptorMatcher.match(assignment.albumKey, descriptor, library)
-            if (match is AlbumArtworkRebinding.Bound) {
+            if (match is AlbumArtworkRebinding.Bound && AlbumArtworkCompatibility.appliesTo(assignment, match.identity)) {
                 rebound.getOrPut(match.identity.ownerKey) { mutableListOf() } += assignment
             }
         }

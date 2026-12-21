@@ -9,8 +9,8 @@ package io.github.rsgarrido.sazanami.data
  * - [superseded]: every row of the same side under another owner key that binds to exactly this
  *   album (it applies now, or would apply once the album's own row is gone). A replacement or
  *   removal removes them too, so an older dormant assignment never reappears afterwards. Rows of
- *   other library albums, ambiguous rows, unmatched rows and rows whose descriptor cannot be read
- *   are never listed.
+ *   other library albums, ambiguous rows, unmatched rows, rows recorded for an incompatible
+ *   album ([AlbumArtworkCompatibility]) and rows whose descriptor cannot be read are never listed.
  */
 internal data class AlbumArtworkSidePlan(
     val side: AlbumArtworkSide,
@@ -41,7 +41,9 @@ internal object AlbumArtworkManagementPlanner {
                 row.albumKey !in libraryKeys &&
                 row.descriptor?.let { descriptor ->
                     val match = AlbumArtworkDescriptorMatcher.match(row.albumKey, descriptor, library)
-                    match is AlbumArtworkRebinding.Bound && match.identity.ownerKey == target.ownerKey
+                    match is AlbumArtworkRebinding.Bound && match.identity.ownerKey == target.ownerKey &&
+                        // The same compatibility rule as resolution: only rows that would apply.
+                        AlbumArtworkCompatibility.appliesTo(row, match.identity)
                 } == true
         }.sortedBy(AlbumArtworkAssignment::albumKey)
         return AlbumArtworkSidePlan(side, applied, superseded)

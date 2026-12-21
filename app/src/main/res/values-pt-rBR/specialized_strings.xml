@@ -297,7 +297,7 @@
     <string name="lyrics_editor_filename">lyrics</string>
     <string name="lyrics_backup_count">Versões de letras salvas: %1$d</string>
     <string name="lyrics_backup_restore_notice">A restauração substitui as versões de letras salvas. Os rascunhos incompletos são mantidos e precisam ser revisados.</string>
-    <string name="lyrics_backup_limit">O backup ultrapassa o limite aceito (32 MiB de metadados / 128 MiB de arquivo). Nenhuma letra salva foi omitida.</string>
+    <string name="backup_size_limit">O backup ultrapassa o limite aceito (32 MiB de metadados / 128 MiB de arquivo). Nada foi exportado, então nenhuma letra ou arte ficou de fora.</string>
     <string name="lyrics_editor_saved">Salvo no dispositivo, no Sazanami.</string>
     <string name="lyrics_editor_unsaved_remove_detail">Salve ou descarte as alterações incompletas antes de remover a versão salva. A remoção terá uma confirmação separada.</string>
     <string name="lyrics_editor_export_name">Nome do arquivo exportado: %1$s</string>

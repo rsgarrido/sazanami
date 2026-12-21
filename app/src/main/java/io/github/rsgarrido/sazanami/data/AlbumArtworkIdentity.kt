@@ -41,7 +41,30 @@ data class AlbumArtworkDescriptor(
 data class AlbumArtworkIdentity(
     val ownerKey: String,
     val descriptor: AlbumArtworkDescriptor
-)
+) {
+    /**
+     * For a library album only (never stored, and not part of equality or copies): the content
+     * fingerprint its songs would have if their album title were another one. It is what tells a
+     * retitled album (the same tracks under a new album title) from a different album.
+     */
+    @Volatile
+    private var fingerprintTitled: ((String) -> String?)? = null
+
+    internal constructor(
+        ownerKey: String,
+        descriptor: AlbumArtworkDescriptor,
+        fingerprintTitled: (albumTitle: String) -> String?
+    ) : this(ownerKey, descriptor) {
+        this.fingerprintTitled = fingerprintTitled
+    }
+
+    /**
+     * The content fingerprint of this album's songs as if their album title were [albumTitle];
+     * null when it is not known (an identity not made from library songs) or cannot be computed.
+     */
+    internal fun contentFingerprintTitled(albumTitle: String): String? =
+        fingerprintTitled?.let { compute -> runCatching { compute(albumTitle) }.getOrNull() }
+}
 
 object AlbumArtworkIdentities {
     const val CURRENT_VERSION = 1
@@ -128,7 +151,10 @@ fun albumArtworkIdentity(album: ResolvedLibraryAlbum): AlbumArtworkIdentity? {
             normalizedAlbumArtist = albumArtistIdentityEvidence(album.songs),
             folderLocations = locations,
             contentFingerprint = AlbumArtworkIdentities.contentFingerprint(album.songs)
-        )
+        ),
+        fingerprintTitled = { albumTitle ->
+            AlbumArtworkIdentities.contentFingerprint(album.songs.map { song -> song.copy(album = albumTitle) })
+        }
     )
 }
 
@@ -168,6 +194,50 @@ sealed interface AlbumArtworkRebinding {
         /** The same songs (by portable identity) in other folders, and the same title. */
         CONTENT
     }
+}
+
+/**
+ * Whether a stored assignment's recorded album can still be the library album it would apply to.
+ * Every application of stored artwork to a library album checks it: normal resolution
+ * ([AlbumArtworkBindings]), artwork management and backup restoration, so that all three agree.
+ *
+ * Folders (and so owner keys) identify where an album is, not which album it is: a different
+ * album, even one by the same album artist, can occupy a folder that an album with saved artwork
+ * used to occupy. Compatible only with evidence beyond the folder and the album artist:
+ *
+ * 1. The same songs (content fingerprint), wherever they are.
+ * 2. The same known album title, unless both album artists are known and differ (the tracks
+ *    were edited, the album was not).
+ * 3. A retitled album: the library album's own songs, given the recorded album title, have
+ *    exactly the recorded fingerprint (every track's title, artist and duration unchanged), and
+ *    the album artists do not differ.
+ * 4. Nothing recorded differs at all (title, album artist and fingerprint, even when unknown):
+ *    there is nothing that could tell the albums apart.
+ *
+ * Anything else, notably another album by the same album artist, is not compatible: the
+ * assignment is not applied and stays dormant, unchanged, with its asset.
+ */
+object AlbumArtworkCompatibility {
+    fun isCompatible(recorded: AlbumArtworkDescriptor, album: AlbumArtworkIdentity): Boolean {
+        val current = album.descriptor
+        val fingerprint = recorded.contentFingerprint
+        if (fingerprint != null && fingerprint == current.contentFingerprint) return true
+        val artistsKnown = recorded.normalizedAlbumArtist != null && current.normalizedAlbumArtist != null
+        val artistsConflict = artistsKnown && recorded.normalizedAlbumArtist != current.normalizedAlbumArtist
+        val titlesKnown = recorded.normalizedTitle.isNotEmpty() && current.normalizedTitle.isNotEmpty()
+        if (titlesKnown && recorded.normalizedTitle == current.normalizedTitle) return !artistsConflict
+        if (fingerprint != null && !artistsConflict && album.contentFingerprintTitled(recorded.displayTitle) == fingerprint) return true
+        return recorded.normalizedTitle == current.normalizedTitle &&
+            recorded.normalizedAlbumArtist == current.normalizedAlbumArtist &&
+            fingerprint == current.contentFingerprint
+    }
+
+    /**
+     * Whether [assignment] may apply to [album]. An assignment whose descriptor cannot be read
+     * gives no evidence either way and keeps the earlier behaviour (its own album only).
+     */
+    fun appliesTo(assignment: AlbumArtworkAssignment, album: AlbumArtworkIdentity): Boolean =
+        assignment.descriptor?.let { isCompatible(it, album) } ?: (assignment.albumKey == album.ownerKey)
 }
 
 /**

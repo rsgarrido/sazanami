@@ -13,8 +13,8 @@ class BackupSizeLimitException : IOException("Backup exceeds supported archive s
 
 object BackupArchive {
     private const val METADATA_ENTRY = "app_backup.json"
-    private const val MAX_BACKUP_BYTES = 128L * 1024L * 1024L
-    private const val MAX_ENTRY_BYTES = 32L * 1024L * 1024L
+    internal const val MAX_BACKUP_BYTES = 128L * 1024L * 1024L
+    internal const val MAX_ENTRY_BYTES = 32L * 1024L * 1024L
 
     fun write(backup: AppBackup, output: OutputStream) {
         val payloads = backup.visualAssetPayloads.associateBy { it.metadata }

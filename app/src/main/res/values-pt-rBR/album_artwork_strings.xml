@@ -58,4 +58,52 @@
     <string name="album_artwork_save_failed">Não foi possível salvar a capa. Tente outra imagem.</string>
     <string name="album_artwork_remove_failed">Não foi possível remover a capa. Tente de novo.</string>
     <string name="album_artwork_pick_stale">O álbum mudou enquanto você escolhia uma imagem. Tente de novo.</string>
+
+    <!-- Backup and restore of album artwork saved in Sazanami -->
+    <string name="backup_album_artwork_keeps_current">Este backup é de uma versão anterior e não inclui artes de álbum. As capas de álbum salvas agora no Sazanami serão mantidas.</string>
+    <plurals name="backup_album_artwork_exported">
+        <item quantity="one">%1$d capa de álbum salva no Sazanami foi incluída.</item>
+        <item quantity="many">%1$d capas de álbum salvas no Sazanami foram incluídas.</item>
+        <item quantity="other">%1$d capas de álbum salvas no Sazanami foram incluídas.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_not_exported">
+        <item quantity="one">%1$d capa de álbum salva no Sazanami ficou de fora porque a imagem ou os dados do álbum não puderam ser lidos. Este backup está incompleto.</item>
+        <item quantity="many">%1$d capas de álbum salvas no Sazanami ficaram de fora porque as imagens ou os dados dos álbuns não puderam ser lidos. Este backup está incompleto.</item>
+        <item quantity="other">%1$d capas de álbum salvas no Sazanami ficaram de fora porque as imagens ou os dados dos álbuns não puderam ser lidos. Este backup está incompleto.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_in_backup">
+        <item quantity="one">%1$d capa de álbum salva no Sazanami.</item>
+        <item quantity="many">%1$d capas de álbum salvas no Sazanami.</item>
+        <item quantity="other">%1$d capas de álbum salvas no Sazanami.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_will_not_restore">
+        <item quantity="one">%1$d capa de álbum deste backup não pode ser restaurada porque a imagem ou os dados do álbum estão faltando ou danificados.</item>
+        <item quantity="many">%1$d capas de álbum deste backup não podem ser restauradas porque as imagens ou os dados dos álbuns estão faltando ou danificados.</item>
+        <item quantity="other">%1$d capas de álbum deste backup não podem ser restauradas porque as imagens ou os dados dos álbuns estão faltando ou danificados.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_restored">
+        <item quantity="one">%1$d capa de álbum restaurada.</item>
+        <item quantity="many">%1$d capas de álbum restauradas.</item>
+        <item quantity="other">%1$d capas de álbum restauradas.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_dormant">
+        <item quantity="one">%1$d capa de álbum foi mantida para um álbum que não está na sua biblioteca agora ou não pode ser identificado com certeza. Ela vai aparecer quando o álbum for encontrado.</item>
+        <item quantity="many">%1$d capas de álbum foram mantidas para álbuns que não estão na sua biblioteca agora ou não podem ser identificados com certeza. Elas vão aparecer quando os álbuns forem encontrados.</item>
+        <item quantity="other">%1$d capas de álbum foram mantidas para álbuns que não estão na sua biblioteca agora ou não podem ser identificados com certeza. Elas vão aparecer quando os álbuns forem encontrados.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_unreadable">
+        <item quantity="one">%1$d capa de álbum não pôde ser restaurada porque a imagem ou os dados do álbum estavam faltando, danificados ou não puderam ser salvos.</item>
+        <item quantity="many">%1$d capas de álbum não puderam ser restauradas porque as imagens ou os dados dos álbuns estavam faltando, danificados ou não puderam ser salvos.</item>
+        <item quantity="other">%1$d capas de álbum não puderam ser restauradas porque as imagens ou os dados dos álbuns estavam faltando, danificados ou não puderam ser salvos.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_unmatched">
+        <item quantity="one">%1$d capa de álbum não foi restaurada porque outra capa do backup corresponde ao mesmo álbum, então não pôde ser associada com segurança.</item>
+        <item quantity="many">%1$d capas de álbum não foram restauradas porque outras capas do backup correspondem aos mesmos álbuns, então não puderam ser associadas com segurança.</item>
+        <item quantity="other">%1$d capas de álbum não foram restauradas porque outras capas do backup correspondem aos mesmos álbuns, então não puderam ser associadas com segurança.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_kept">
+        <item quantity="one">%1$d capa de álbum salva no Sazanami foi mantida porque este backup é de uma versão anterior sem artes de álbum.</item>
+        <item quantity="many">%1$d capas de álbum salvas no Sazanami foram mantidas porque este backup é de uma versão anterior sem artes de álbum.</item>
+        <item quantity="other">%1$d capas de álbum salvas no Sazanami foram mantidas porque este backup é de uma versão anterior sem artes de álbum.</item>
+    </plurals>
 </resources>

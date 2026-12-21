@@ -2,7 +2,9 @@ package io.github.rsgarrido.sazanami.ui.settings
 
 import android.content.res.Resources
 import androidx.annotation.PluralsRes
+import androidx.annotation.StringRes
 import io.github.rsgarrido.sazanami.R
+import io.github.rsgarrido.sazanami.data.backup.AlbumArtworkRestoreCounts
 import io.github.rsgarrido.sazanami.data.backup.BackupExportResult
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreCompletion
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreResult
@@ -42,14 +44,55 @@ private fun Resources.backupCountPhrases(counts: BackupPresentationCounts): List
 internal fun Resources.backupExportSuccessMessage(result: BackupExportResult): String {
     val phrases = backupCountPhrases(result.presentationCounts())
     return getString(R.string.backup_export_success, phrases[0], phrases[1], phrases[2], phrases[3]) + "\n" + getString(R.string.lyrics_backup_count, result.lyricsOverrideCount) +
-        artistPictureWarning(BackupArtistPictureWarning.forExport(result))
+        artistPictureWarning(BackupArtistPictureWarning.forExport(result)) +
+        albumArtworkLines(BackupAlbumArtworkMessages.forExport(result))
 }
 
 internal fun Resources.backupRestoreSuccessMessage(result: BackupRestoreResult): String {
     val phrases = backupCountPhrases(result.presentationCounts())
     return getString(R.string.backup_restore_success, phrases[0], phrases[1], phrases[2], phrases[3]) + "\n" + getString(R.string.lyrics_backup_count, result.lyricsOverrideCount) +
-        artistPictureWarning(BackupArtistPictureWarning.forRestore(result))
+        artistPictureWarning(BackupArtistPictureWarning.forRestore(result)) +
+        albumArtworkLines(BackupAlbumArtworkMessages.forRestore(result.albumArtwork))
 }
+
+/**
+ * One line about app-managed album artwork: a plural with its count, or (when [plural] is null)
+ * the plain string [string]. Every side that is not exported or restored is reported, so an
+ * incomplete backup or restore is never shown as fully successful.
+ */
+internal data class BackupAlbumArtworkMessage(
+    @PluralsRes val plural: Int? = null,
+    val count: Int = 0,
+    @StringRes val string: Int? = null
+)
+
+internal object BackupAlbumArtworkMessages {
+    fun forExport(result: BackupExportResult): List<BackupAlbumArtworkMessage> = listOfNotNull(
+        counted(R.plurals.backup_album_artwork_exported, result.albumArtworkCount),
+        counted(R.plurals.backup_album_artwork_not_exported, result.albumArtworkNotExportedCount)
+    )
+
+    fun forRestore(counts: AlbumArtworkRestoreCounts): List<BackupAlbumArtworkMessage> = listOfNotNull(
+        counted(R.plurals.backup_album_artwork_restored, counts.restored),
+        counted(R.plurals.backup_album_artwork_dormant, counts.dormant),
+        counted(R.plurals.backup_album_artwork_unreadable, counts.unreadable),
+        counted(R.plurals.backup_album_artwork_unmatched, counts.unmatched),
+        counted(R.plurals.backup_album_artwork_kept, counts.keptFromBeforeRestore)
+    )
+
+    fun forSummary(summary: BackupRestoreSummary): List<BackupAlbumArtworkMessage> = listOfNotNull(
+        counted(R.plurals.backup_album_artwork_in_backup, summary.albumArtworkCount),
+        counted(R.plurals.backup_album_artwork_will_not_restore, summary.albumArtworkUnrestorableCount),
+        BackupAlbumArtworkMessage(string = R.string.backup_album_artwork_keeps_current).takeIf { summary.keepsCurrentAlbumArtwork }
+    )
+
+    private fun counted(plural: Int, count: Int) = if (count > 0) BackupAlbumArtworkMessage(plural, count) else null
+}
+
+private fun Resources.albumArtworkLines(messages: List<BackupAlbumArtworkMessage>): String =
+    messages.joinToString("") { message ->
+        "\n" + (message.plural?.let { getQuantityString(it, message.count, message.count) } ?: getString(checkNotNull(message.string)))
+    }
 
 /**
  * Online artist pictures that a backup leaves out because their provenance (author, license and
@@ -101,5 +144,6 @@ internal fun Resources.backupRestoreSummaryText(summary: BackupRestoreSummary): 
         getQuantityString(R.plurals.backup_selected_folders, counts.selectedFolders, counts.selectedFolders),
         getQuantityString(R.plurals.backup_pictures, counts.pictures, counts.pictures)
     ) + "\n" + getString(R.string.lyrics_backup_count, counts.lyrics) + "\n" + getString(R.string.lyrics_backup_restore_notice) +
-        artistPictureWarning(BackupArtistPictureWarning.forSummary(summary))
+        artistPictureWarning(BackupArtistPictureWarning.forSummary(summary)) +
+        albumArtworkLines(BackupAlbumArtworkMessages.forSummary(summary))
 }

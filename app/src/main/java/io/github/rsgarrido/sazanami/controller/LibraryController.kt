@@ -11,6 +11,7 @@ import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.AlbumArtworkActionOutcome
 import io.github.rsgarrido.sazanami.data.AlbumArtworkAssignment
 import io.github.rsgarrido.sazanami.data.AlbumArtworkChange
+import io.github.rsgarrido.sazanami.data.AlbumArtworkCompatibility
 import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagedSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementPlanner
@@ -114,6 +115,9 @@ import io.github.rsgarrido.sazanami.ui.state.toUiSummary
 import io.github.rsgarrido.sazanami.ui.library.SongRatingFilter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import io.github.rsgarrido.sazanami.data.AlbumArtworkAssetMaintenance
+import java.io.File
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -321,6 +325,23 @@ class LibraryController(
                     _albumArtworkRevision.update { it + 1 }
                     republishEffectiveAlbumArtwork()
                 }
+            }
+        }
+        coroutineScope.launch(Dispatchers.IO) {
+            // Never on startup's critical path: once per process, well after the app has started.
+            delay(AlbumArtworkAssetMaintenance.PROCESS_PASS_DELAY_MILLIS)
+            if (!AlbumArtworkAssetMaintenance.claimProcessPass()) return@launch
+            try {
+                AlbumArtworkAssetMaintenance(
+                    visualAssetRoot = File(applicationContext.filesDir, "visual_assets"),
+                    storedReferences = {
+                        appDatabase.albumArtworkAssignmentDao().getAll().mapTo(hashSetOf()) { it.assetReference }
+                    }
+                ).run()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("AlbumArtwork", "Album artwork maintenance failed; it runs again next time", failure)
             }
         }
         coroutineScope.launch {
@@ -578,7 +599,10 @@ class LibraryController(
                         side = side,
                         supersede = plan.superseded,
                         restoreEpoch = restoreEpoch,
-                        guard = { isAlbumArtworkTargetCurrent(target) }
+                        guard = { isAlbumArtworkTargetCurrent(target) },
+                        // Artwork saved for a different album that used to be in these folders
+                        // does not apply here, so it is not this album's to remove.
+                        ownApplies = { own -> AlbumArtworkCompatibility.appliesTo(own, identity) }
                     )
                     AlbumArtworkActionOutcome.of(removed, withContext(Dispatchers.Default) { isAlbumArtworkTargetCurrent(target) })
                 }
@@ -590,6 +614,19 @@ class LibraryController(
             }
             onComplete(outcome)
         }
+    }
+
+    /**
+     * The artwork identities of every scanned library album (all scanned folders, not only the
+     * selected ones, since a restore also restores the folder selection), for matching restored
+     * album artwork; null when no library is published or media access is not granted, so that
+     * nothing is matched against a library that is not known.
+     */
+    internal suspend fun albumArtworkLibraryForRestore(): Collection<AlbumArtworkIdentity>? {
+        val state = _uiState.value
+        if (!state.hasPublishedInitialLibraryState || permissionGate.tokenOrNull() == null) return null
+        val songs = referenceSongsSnapshot.ifEmpty { state.songs }
+        return withContext(Dispatchers.Default) { albumArtworkIdentities(resolveLibraryAlbums(songs)).values.toList() }
     }
 
     /** Whether the library still has the album [target] names, with the same artwork owner key. */

@@ -132,6 +132,8 @@ internal object AlbumArtworkChange {
         // Cleanup deletes this reference: it must never name the asset currently assigned.
         check(reference != baseline.assetReference) { "The new asset reference is already assigned" }
         var committed: AlbumArtworkChangeOutcome.Assigned? = null
+        // Until it is committed (and its row protects it) or deleted, orphan maintenance skips it.
+        AlbumArtworkAssetLeases.acquire(reference)
         try {
             importAsset(reference)
             currentCoroutineContext().ensureActive()
@@ -172,7 +174,11 @@ internal object AlbumArtworkChange {
             }
             return outcome ?: throw CancellationException("The album artwork change was cancelled before its commit")
         } finally {
-            if (committed == null) deleteQuietly(assets, albumKey, side, reference, ioDispatcher)
+            try {
+                if (committed == null) deleteQuietly(assets, albumKey, side, reference, ioDispatcher)
+            } finally {
+                AlbumArtworkAssetLeases.release(reference)
+            }
         }
     }
 
@@ -213,12 +219,14 @@ internal object AlbumArtworkChange {
         side: AlbumArtworkSide,
         supersede: Collection<AlbumArtworkAssignment>,
         restoreEpoch: String,
+        // Before [guard], so existing callers keep passing the guard as a trailing lambda.
+        ownApplies: (AlbumArtworkAssignment) -> Boolean = { true },
         guard: () -> Boolean = { true },
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     ): AlbumArtworkRemovalResult {
         replacements.invalidate(AlbumArtworkReplacements.key(albumKey, side))
         return withContext(NonCancellable) {
-            val result = repository.removeApplied(albumKey, side, supersede, restoreEpoch, guard)
+            val result = repository.removeApplied(albumKey, side, supersede, restoreEpoch, ownApplies, guard)
             if (result is AlbumArtworkRemovalResult.Removed) {
                 result.removed.forEach { row ->
                     deleteQuietly(assets, row.albumKey, row.side, row.assetReference, ioDispatcher)

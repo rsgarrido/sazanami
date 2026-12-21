@@ -40,6 +40,10 @@ internal class FakeAlbumArtworkStorage : AlbumArtworkAssignmentDao, AlbumArtwork
         rows.value = rows.value - (albumKey to side)
     }
 
+    override suspend fun deleteAll() {
+        rows.value = emptyMap()
+    }
+
     override suspend fun <T> inTransaction(block: suspend () -> T): T {
         transactions++
         return block()

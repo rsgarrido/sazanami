@@ -228,12 +228,18 @@ class AlbumArtworkRepository(
      * exactly as listed, in one transaction, if no backup was restored since [restoreEpoch] was
      * read and [guard] (evaluated inside the transaction) allows it. A listed row that another
      * writer changed meanwhile is left as it is: nothing is removed that was not seen.
+     *
+     * The album's own row is removed only if [ownApplies] (evaluated in the transaction on the
+     * row as it is then) allows it: a row recorded for a different album that used to occupy the
+     * same folders does not apply to this album, and is kept dormant rather than removed.
      */
     suspend fun removeApplied(
         albumKey: String,
         side: AlbumArtworkSide,
         supersede: Collection<AlbumArtworkAssignment>,
         restoreEpoch: String,
+        // Before [guard], so existing callers keep passing the guard as a trailing lambda.
+        ownApplies: (AlbumArtworkAssignment) -> Boolean = { true },
         guard: () -> Boolean = { true }
     ): AlbumArtworkRemovalResult {
         requireSupersedable(albumKey, side, supersede)
@@ -242,8 +248,10 @@ class AlbumArtworkRepository(
             if (!guard()) return@inTransaction AlbumArtworkRemovalResult.Refused
             val removed = mutableListOf<AlbumArtworkAssignment>()
             dao.get(albumKey, side.name)?.let { own ->
+                val domain = own.toDomain()
+                if (domain != null && !ownApplies(domain)) return@let
                 dao.delete(albumKey, side.name)
-                own.toDomain()?.let(removed::add)
+                domain?.let(removed::add)
             }
             supersede.forEach { row ->
                 if (isStillStored(row)) {

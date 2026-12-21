@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -294,5 +295,23 @@ class AlbumArtworkChangeTest {
         assertEquals("front-1.image", repository.get(album.ownerKey, FRONT)!!.assetReference)
         // The committed asset is kept; only the replaced one is released.
         assertEquals(listOf("FRONT:old-front.image"), assets.deleted)
+    }
+
+    @Test
+    fun theNewAssetIsLeasedAgainstMaintenanceUntilTheChangeEnds() = runBlocking {
+        var imported = ""
+        var leasedDuringImport = false
+        change(FRONT) { reference ->
+            imported = reference
+            leasedDuringImport = AlbumArtworkAssetLeases.isLeased(reference)
+        }
+        assertTrue(leasedDuringImport)
+        assertFalse("Released once the committed row protects it", AlbumArtworkAssetLeases.isLeased(imported))
+
+        var failedImport = ""
+        assertThrows(IOException::class.java) {
+            runBlocking { change(BACK) { reference -> failedImport = reference; throw IOException("unreadable") } }
+        }
+        assertFalse("Released after its asset is deleted", AlbumArtworkAssetLeases.isLeased(failedImport))
     }
 }

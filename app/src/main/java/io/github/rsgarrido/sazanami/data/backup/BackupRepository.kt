@@ -10,6 +10,9 @@ import android.util.Log
 import androidx.room.withTransaction
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
+import io.github.rsgarrido.sazanami.data.toDomain
+import io.github.rsgarrido.sazanami.data.local.AlbumArtworkAssignmentEntity
 import io.github.rsgarrido.sazanami.data.FavoritesRepository
 import io.github.rsgarrido.sazanami.data.ArtistPictureAssignment
 import io.github.rsgarrido.sazanami.data.ArtistPictureRepository
@@ -29,6 +32,7 @@ import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetOwnerType
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetStore
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetVariant
+import io.github.rsgarrido.sazanami.data.visualAssetOwnerType
 import io.github.rsgarrido.sazanami.data.home.HomePin
 import io.github.rsgarrido.sazanami.data.home.HomePinType
 import io.github.rsgarrido.sazanami.data.home.sanitizeHomePins
@@ -107,6 +111,7 @@ class BackupRepository(
     private val smartPlaylistBackupRepository = SmartPlaylistBackupRepository(appDatabase)
     private val artistPictureRepository = ArtistPictureRepository(appDatabase)
     private val visualAssetStore = VisualAssetStore(this.context)
+    private val albumArtworkAssets = VisualStoreAlbumArtworkRestoreAssets(visualAssetStore)
 
     suspend fun createBackup(): AppBackup = withContext(Dispatchers.IO) {
         val (appPreferences, presetPayload) = appPreferencesRepository.snapshotForBackup()
@@ -182,11 +187,64 @@ class BackupRepository(
             playlists = backup.playlists,
             artistAssignments = artistAssignments
         )
-        backup.copy(
-            visualAssets = payloads.map(BackupVisualAssetPayload::metadata),
-            visualAssetPayloads = payloads,
-            artistPicturesWithoutProvenance = artistAssignments.count { it.hasUnreadableProvenance }
+        val albumArtwork = collectAlbumArtworkPayloads(
+            bytesSoFar = payloads.sumOf { it.thumbnailBytes.size.toLong() + it.displayBytes.size.toLong() }
         )
+        val allPayloads = payloads + albumArtwork.payloads
+        backup.copy(
+            visualAssets = allPayloads.map(BackupVisualAssetPayload::metadata),
+            visualAssetPayloads = allPayloads,
+            artistPicturesWithoutProvenance = artistAssignments.count { it.hasUnreadableProvenance },
+            albumArtworkNotExported = albumArtwork.notExported
+        )
+    }
+
+    private class CollectedAlbumArtwork(val payloads: List<BackupVisualAssetPayload>, val notExported: Int)
+
+    /**
+     * Every side of app-managed album artwork, active or dormant, with its album identity. A side
+     * that cannot be represented (its image is missing or unreadable, its descriptor cannot be
+     * read, or it records online provenance) is counted as not exported, never dropped silently.
+     * Fails with [BackupSizeLimitException] as soon as the images would exceed the archive limit,
+     * before reading them all into memory: the export is then refused, never truncated.
+     */
+    private suspend fun collectAlbumArtworkPayloads(bytesSoFar: Long): CollectedAlbumArtwork {
+        // One read, so the count of what is left out matches exactly what was there.
+        val rows = appDatabase.albumArtworkAssignmentDao().getAll()
+        val assignments = rows.mapNotNull { it.toDomain() }
+        // Rows of a side this version does not know (from a newer version) cannot be exported.
+        var notExported = rows.size - assignments.size
+        var totalBytes = bytesSoFar
+        val payloads = buildList {
+            assignments.forEach { assignment ->
+                val metadata = AlbumArtworkBackup.metadataFor(assignment)
+                if (metadata == null) {
+                    Log.w(BACKUP_RESTORE_LOG_TAG, "Album artwork without a readable identity left out of backup")
+                    notExported++
+                    return@forEach
+                }
+                val ownerType = assignment.side.visualAssetOwnerType
+                val thumbnail = visualAssetStore.file(ownerType, assignment.albumKey, assignment.assetReference, VisualAssetVariant.THUMBNAIL)
+                val display = visualAssetStore.file(ownerType, assignment.albumKey, assignment.assetReference, VisualAssetVariant.DISPLAY)
+                if (thumbnail == null || display == null) {
+                    Log.w(BACKUP_RESTORE_LOG_TAG, "Album artwork with a missing image left out of backup")
+                    notExported++
+                    return@forEach
+                }
+                totalBytes += thumbnail.length() + display.length()
+                if (totalBytes > BackupArchive.MAX_BACKUP_BYTES) throw BackupSizeLimitException()
+                val read = runCatching {
+                    BackupVisualAssetPayload(metadata, thumbnail.readBytes(), display.readBytes())
+                }.getOrNull()
+                if (read == null) {
+                    Log.w(BACKUP_RESTORE_LOG_TAG, "Album artwork with an unreadable image left out of backup")
+                    notExported++
+                } else {
+                    add(read)
+                }
+            }
+        }
+        return CollectedAlbumArtwork(payloads, notExported)
     }
 
     suspend fun writeBackupToUri(uri: Uri): BackupExportResult = withContext(Dispatchers.IO) {
@@ -213,8 +271,20 @@ class BackupRepository(
         return backup.toBackupRestoreSummary()
     }
 
+    /**
+     * Restores [backup], replacing the library's user data.
+     *
+     * Album artwork (schema 21) is matched against [albumArtworkLibrary] (the current library
+     * albums' identities, or null when the library is not known; every side is then kept dormant
+     * until the library's own binding finds its album). Its assets are written before the
+     * database transaction, the assignments are replaced inside it, and the replaced assets are
+     * deleted only after it commits; a failed or cancelled restore deletes only the assets it
+     * wrote. A backup from an earlier schema cannot contain album artwork, so the album artwork
+     * already in the app is kept as it is.
+     */
     suspend fun restoreBackup(
         backup: AppBackup,
+        albumArtworkLibrary: suspend () -> Collection<AlbumArtworkIdentity>? = { null },
         onDatabaseCommitted: () -> Unit = {}
     ): BackupRestoreResult =
         withContext(Dispatchers.IO) {
@@ -232,36 +302,66 @@ class BackupRepository(
                 )
 
                 val validatedLyrics = LyricsBackup.validate(backup.lyricsOverrides)
-                lateinit var previousArtistPictures: List<ArtistPictureAssignment>
-                val restoredPlaylistIds = appDatabase.withTransaction {
-                    // Read with the deletion below: a picture assigned just before the restore
-                    // is either in this list (its asset is deleted afterwards) or refused by the
-                    // restore epoch that changes here, so no asset is left behind unassigned.
-                    previousArtistPictures = artistPictureRepository.getAll()
-                    LyricsBackup.restoreWithinTransaction(appDatabase, validatedLyrics)
-                    appDatabase.playbackQueueDao().deleteQueueStateForBackupRestore()
-                    appDatabase.playbackQueueDao().deleteAllQueuesForBackupRestore()
-                    val restoredIdentityIds =
-                        canonicalHistoryRepository.restoreValidatedWithinTransaction(validatedHistory)
-                    canonicalHistoryRepository.restoreRatingsValidatedWithinTransaction(
-                        validatedRatings,
-                        restoredIdentityIds
-                    )
-                    favoritesRepository.restoreFavoritesFromBackup(backup.favorites)
-                    val playlistIds = playlistsRepository.restorePlaylistsFromBackup(
-                        folders = backup.playlistFolders,
-                        playlists = backup.playlists
-                    )
-                    smartPlaylistBackupRepository.restoreWithinTransaction(
-                        backup.playlists,
-                        playlistIds
-                    )
-                    listeningHistoryRepository.restoreListeningHistoryFromBackup(
-                        backup.listeningHistory
-                    )
-                    appDatabase.artistPictureAssignmentDao().deleteAll()
-                    playlistIds
+                // Written before the transaction, so it only swaps rows; each asset is leased
+                // (never collected by maintenance) until the transaction's outcome is known.
+                val stagedAlbumArtwork = if (backup.includesAlbumArtwork) {
+                    AlbumArtworkRestore.prepare(backup, knownAlbumArtworkLibrary(albumArtworkLibrary), albumArtworkAssets)
+                } else {
+                    null
                 }
+                lateinit var previousArtistPictures: List<ArtistPictureAssignment>
+                var previousAlbumArtwork: List<AlbumArtworkAssignmentEntity> = emptyList()
+                var keptAlbumArtwork = 0
+                val restoredPlaylistIds = try {
+                    appDatabase.withTransaction {
+                        // Read with the deletion below: a picture assigned just before the restore
+                        // is either in this list (its asset is deleted afterwards) or refused by the
+                        // restore epoch that changes here, so no asset is left behind unassigned.
+                        previousArtistPictures = artistPictureRepository.getAll()
+                        LyricsBackup.restoreWithinTransaction(appDatabase, validatedLyrics)
+                        appDatabase.playbackQueueDao().deleteQueueStateForBackupRestore()
+                        appDatabase.playbackQueueDao().deleteAllQueuesForBackupRestore()
+                        val restoredIdentityIds =
+                            canonicalHistoryRepository.restoreValidatedWithinTransaction(validatedHistory)
+                        canonicalHistoryRepository.restoreRatingsValidatedWithinTransaction(
+                            validatedRatings,
+                            restoredIdentityIds
+                        )
+                        favoritesRepository.restoreFavoritesFromBackup(backup.favorites)
+                        val playlistIds = playlistsRepository.restorePlaylistsFromBackup(
+                            folders = backup.playlistFolders,
+                            playlists = backup.playlists
+                        )
+                        smartPlaylistBackupRepository.restoreWithinTransaction(
+                            backup.playlists,
+                            playlistIds
+                        )
+                        listeningHistoryRepository.restoreListeningHistoryFromBackup(
+                            backup.listeningHistory
+                        )
+                        appDatabase.artistPictureAssignmentDao().deleteAll()
+                        val albumDao = appDatabase.albumArtworkAssignmentDao()
+                        if (stagedAlbumArtwork != null) {
+                            // As for artist pictures: a side assigned just before the restore is in
+                            // this list (its asset is deleted after the commit), and one assigned
+                            // after it is refused by the restore epoch that changes above.
+                            previousAlbumArtwork = albumDao.getAll()
+                            albumDao.deleteAll()
+                            stagedAlbumArtwork.rows.forEach { albumDao.upsert(it) }
+                        } else {
+                            // An earlier schema cannot represent album artwork: keep it all.
+                            keptAlbumArtwork = albumDao.getAll().size
+                        }
+                        playlistIds
+                    }
+                } catch (failure: Throwable) {
+                    // Only assets this restore wrote, and only those no committed row uses.
+                    stagedAlbumArtwork?.discardUncommitted {
+                        appDatabase.albumArtworkAssignmentDao().getAll().mapTo(hashSetOf()) { it.assetReference }
+                    }
+                    throw failure
+                }
+                stagedAlbumArtwork?.releaseLeases()
                 onDatabaseCommitted()
                 val restoredVisualAssets = restoreVisualAssets(backup, restoredPlaylistIds)
                 previousArtistPictures.forEach { assignment ->
@@ -270,6 +370,16 @@ class BackupRepository(
                         assignment.artistKey,
                         assignment.assetReference
                     )
+                }
+                if (stagedAlbumArtwork != null) {
+                    val failedDeletions = AlbumArtworkRestore.releaseReplaced(
+                        replaced = previousAlbumArtwork,
+                        restoredReferences = stagedAlbumArtwork.references,
+                        assets = albumArtworkAssets
+                    )
+                    if (failedDeletions > 0) {
+                        Log.w(BACKUP_RESTORE_LOG_TAG, "Replaced album artwork left for maintenance: $failedDeletions")
+                    }
                 }
                 restorePreferences(backup.preferences, restoredPlaylistIds, presetCatalog)
 
@@ -281,9 +391,27 @@ class BackupRepository(
                     selectedFolderCount = summary.selectedFolderCount,
                     visualAssetCount = restoredVisualAssets.count,
                     lyricsOverrideCount = validatedLyrics.size,
-                    artistPicturesWithoutProvenanceCount = restoredVisualAssets.artistPicturesWithoutProvenance
+                    artistPicturesWithoutProvenanceCount = restoredVisualAssets.artistPicturesWithoutProvenance,
+                    albumArtwork = stagedAlbumArtwork?.counts
+                        ?: AlbumArtworkRestoreCounts(keptFromBeforeRestore = keptAlbumArtwork)
                 )
         }
+
+    /**
+     * The library albums to match restored album artwork against; empty (every side kept dormant
+     * until the library's own binding finds its album) when the library is not known or cannot be
+     * read. Never fails the restore.
+     */
+    private suspend fun knownAlbumArtworkLibrary(
+        library: suspend () -> Collection<AlbumArtworkIdentity>?
+    ): Collection<AlbumArtworkIdentity> = try {
+        library().orEmpty()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Log.w(BACKUP_RESTORE_LOG_TAG, "Library unavailable for album artwork matching", failure)
+        emptyList()
+    }
 
     private fun collectVisualAssetPayloads(
         playlists: List<BackupPlaylist>,
@@ -357,6 +485,8 @@ class BackupRepository(
         var withoutProvenanceCount = 0
         val restoredPlaylistBackupIds = mutableSetOf<Long>()
         backup.visualAssetPayloads.forEach { payload ->
+            // Album artwork is staged and committed with the restore's transaction instead.
+            if (AlbumArtworkBackup.isAlbumArtworkEntry(payload.metadata)) return@forEach
             val restored = runCatching {
                 when (payload.metadata.ownerType) {
                     VisualAssetOwnerType.ARTIST_IMAGE.name -> {
@@ -799,7 +929,14 @@ data class BackupExportResult(
     val visualAssetCount: Int = 0,
     val lyricsOverrideCount: Int = 0,
     /** Online artist pictures left out because their recorded provenance could not be read. */
-    val artistPicturesWithoutProvenanceCount: Int = 0
+    val artistPicturesWithoutProvenanceCount: Int = 0,
+    /** Sides of app-managed album artwork in the backup. */
+    val albumArtworkCount: Int = 0,
+    /**
+     * Sides of app-managed album artwork left out because their image or album identity could
+     * not be read: the export is then reported as incomplete, never as fully successful.
+     */
+    val albumArtworkNotExportedCount: Int = 0
 )
 
 data class BackupRestoreSummary(
@@ -811,7 +948,13 @@ data class BackupRestoreSummary(
     val visualAssetCount: Int = 0,
     val lyricsOverrideCount: Int = 0,
     /** Online artist pictures in the backup whose provenance is incomplete or invalid; they won't be restored. */
-    val artistPicturesWithoutProvenanceCount: Int = 0
+    val artistPicturesWithoutProvenanceCount: Int = 0,
+    /** Sides of app-managed album artwork in the backup. */
+    val albumArtworkCount: Int = 0,
+    /** Of those, sides that can't be restored whatever the library is (missing or invalid image or identity). */
+    val albumArtworkUnrestorableCount: Int = 0,
+    /** The backup predates album artwork in backups: the album artwork in the app will be kept. */
+    val keepsCurrentAlbumArtwork: Boolean = false
 )
 
 data class BackupRestoreResult(
@@ -826,7 +969,9 @@ data class BackupRestoreResult(
      * Online artist pictures in the backup that were not restored because their attribution or
      * other provenance was incomplete or invalid; never restored as manual pictures instead.
      */
-    val artistPicturesWithoutProvenanceCount: Int = 0
+    val artistPicturesWithoutProvenanceCount: Int = 0,
+    /** How the backup's album artwork was restored, or kept from before for an earlier schema. */
+    val albumArtwork: AlbumArtworkRestoreCounts = AlbumArtworkRestoreCounts()
 )
 
 /**
@@ -846,9 +991,11 @@ internal fun AppBackup.toBackupExportResult(): BackupExportResult {
         playlistSongCount = playlists.sumOf { playlist -> playlist.songs.size },
         listeningHistoryCount = requiredCanonicalListeningHistory()
             .summary.identityCount.toDisplayCount(),
-        visualAssetCount = visualAssetPayloads.size,
+        visualAssetCount = visualAssetPayloads.count { !AlbumArtworkBackup.isAlbumArtworkEntry(it.metadata) },
         lyricsOverrideCount = lyricsOverrides.size,
-        artistPicturesWithoutProvenanceCount = artistPicturesWithoutProvenance
+        artistPicturesWithoutProvenanceCount = artistPicturesWithoutProvenance,
+        albumArtworkCount = visualAssetPayloads.count { AlbumArtworkBackup.isAlbumArtworkEntry(it.metadata) },
+        albumArtworkNotExportedCount = albumArtworkNotExported
     )
 }
 
@@ -860,12 +1007,15 @@ internal fun AppBackup.toBackupRestoreSummary(): BackupRestoreSummary {
         listeningHistoryCount = requiredCanonicalListeningHistory()
             .summary.identityCount.toDisplayCount(),
         selectedFolderCount = preferences.selectedLibraryFolders.size,
-        visualAssetCount = visualAssetPayloads.size,
+        visualAssetCount = visualAssetPayloads.count { !AlbumArtworkBackup.isAlbumArtworkEntry(it.metadata) },
         lyricsOverrideCount = lyricsOverrides.size,
         // Checked as the restore checks them; nothing is restored or requested here.
         artistPicturesWithoutProvenanceCount = visualAssetPayloads.count { payload ->
             payload.metadata.artistPictureProvenance?.let { ArtistPictureProvenanceBackup.toSaved(it) == null } == true
-        }
+        },
+        albumArtworkCount = if (includesAlbumArtwork) AlbumArtworkBackup.entryCount(this) else 0,
+        albumArtworkUnrestorableCount = AlbumArtworkBackup.unrestorableCount(this),
+        keepsCurrentAlbumArtwork = !includesAlbumArtwork
     )
 }
 

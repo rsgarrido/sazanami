@@ -272,7 +272,7 @@
     <string name="lyrics_editor_filename">lyrics</string>
     <string name="lyrics_backup_count">Saved lyric overrides: %1$d</string>
     <string name="lyrics_backup_restore_notice">Restore replaces committed lyric overrides. Unfinished drafts are retained and require review.</string>
-    <string name="lyrics_backup_limit">Backup exceeds the supported size (32 MiB metadata / 128 MiB archive). No saved lyrics were omitted.</string>
+    <string name="backup_size_limit">Backup exceeds the supported size (32 MiB metadata / 128 MiB archive). Nothing was exported, so no lyrics or artwork were left out.</string>
     <string name="lyrics_editor_saved">Saved locally in Sazanami.</string>
     <string name="lyrics_editor_unsaved_remove_detail">Save or discard your unfinished changes before removing the committed override. You will confirm removal separately.</string>
     <string name="lyrics_editor_export_name">Exported filename: %1$s</string>

@@ -58,4 +58,43 @@
     <string name="album_artwork_save_failed">The artwork couldn\'t be saved. Try another image.</string>
     <string name="album_artwork_remove_failed">The artwork couldn\'t be removed. Try again.</string>
     <string name="album_artwork_pick_stale">The album changed while you were choosing an image. Try again.</string>
+
+    <!-- Backup and restore of album artwork saved in Sazanami -->
+    <string name="backup_album_artwork_keeps_current">This backup is from an earlier version and has no album artwork. The album covers saved in Sazanami now will be kept.</string>
+    <plurals name="backup_album_artwork_exported">
+        <item quantity="one">%1$d album cover saved in Sazanami was included.</item>
+        <item quantity="other">%1$d album covers saved in Sazanami were included.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_not_exported">
+        <item quantity="one">%1$d album cover saved in Sazanami was left out because its image or album details couldn\'t be read. This backup is incomplete.</item>
+        <item quantity="other">%1$d album covers saved in Sazanami were left out because their images or album details couldn\'t be read. This backup is incomplete.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_in_backup">
+        <item quantity="one">%1$d album cover saved in Sazanami.</item>
+        <item quantity="other">%1$d album covers saved in Sazanami.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_will_not_restore">
+        <item quantity="one">%1$d album cover in this backup can\'t be restored because its image or album details are missing or damaged.</item>
+        <item quantity="other">%1$d album covers in this backup can\'t be restored because their images or album details are missing or damaged.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_restored">
+        <item quantity="one">%1$d album cover restored.</item>
+        <item quantity="other">%1$d album covers restored.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_dormant">
+        <item quantity="one">%1$d album cover was kept for an album that isn\'t in your library now or can\'t be identified with certainty. It will appear when the album is found.</item>
+        <item quantity="other">%1$d album covers were kept for albums that aren\'t in your library now or can\'t be identified with certainty. They will appear when the albums are found.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_unreadable">
+        <item quantity="one">%1$d album cover couldn\'t be restored because its image or album details were missing, damaged or couldn\'t be saved.</item>
+        <item quantity="other">%1$d album covers couldn\'t be restored because their images or album details were missing, damaged or couldn\'t be saved.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_unmatched">
+        <item quantity="one">%1$d album cover wasn\'t restored because another cover in the backup claims the same album, so it couldn\'t be matched safely.</item>
+        <item quantity="other">%1$d album covers weren\'t restored because other covers in the backup claim the same albums, so they couldn\'t be matched safely.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_kept">
+        <item quantity="one">%1$d album cover saved in Sazanami was kept because this backup is from an earlier version without album artwork.</item>
+        <item quantity="other">%1$d album covers saved in Sazanami were kept because this backup is from an earlier version without album artwork.</item>
+    </plurals>
 </resources>

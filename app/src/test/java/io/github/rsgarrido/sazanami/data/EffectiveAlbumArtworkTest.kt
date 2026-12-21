@@ -145,6 +145,20 @@ class EffectiveAlbumArtworkTest {
         assertEquals(keyOf(before), stored.albumKey)
     }
 
+    @Test fun aDifferentAlbumInTheFolderOfASavedAlbumDoesNotInheritItsArtwork() {
+        val saved = assignment(album, AlbumArtworkSide.FRONT, "a")
+        val occupant = listOf(
+            song(71, "Music/Artist/Album", album = "Something Else", artist = "Someone Else").copy(albumArtUri = otherEmbedded)
+        )
+        assertEquals("Same folder, same owner key", saved.albumKey, keyOf(occupant))
+
+        val result = effective(occupant, listOf(saved), uris("a" to managedA))
+        assertSame(occupant, result)
+        assertSame(otherEmbedded, result.single().displayArtworkUri)
+        // Kept dormant: it applies again as soon as the album it was saved for is back.
+        assertSame(managedA, effective(album, listOf(saved), uris("a" to managedA)).first().displayArtworkUri)
+    }
+
     @Test fun anAmbiguousAlbumIdentityIsNeverBound() {
         val before = listOf(song(41, "Music/Old/Album", album = "Twin", duration = 1000L))
         val twins = listOf(
