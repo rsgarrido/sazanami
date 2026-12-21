@@ -4,6 +4,8 @@ import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag
 import org.jaudiotagger.tag.TagField
 import org.jaudiotagger.tag.id3.AggregatedFrame
+import org.jaudiotagger.tag.wav.WavTag
+import org.jaudiotagger.audio.wav.chunk.WavInfoIdentifier
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.logging.Level
@@ -21,8 +23,8 @@ internal enum class ArtworkWriteRefusal(
     AMBIGUOUS_FRONT_COVER(false),
 
     /**
-     * The container is not one whose audio can be proven unchanged by an artwork write
-     * ([AudioContainerLayout]: MP3, FLAC and MP4/M4A); text-only editing is unaffected.
+     * The container, or this file's layout of it, is not one whose audio can be proven unchanged
+     * by an artwork write ([AudioContainerLayout]); text-only editing is unaffected.
      */
     UNSUPPORTED_FORMAT(false),
 
@@ -72,8 +74,11 @@ internal sealed class ArtworkWriteResult {
  * edits keep the editor's direct write.
  *
  * The caller holds the file's metadata write lock and has refused a file with an unresolved
- * journal. Supported for MP3, FLAC and MP4/M4A, the containers whose audio and preserved
- * structures [AudioContainerLayout] can prove unchanged; any other artwork change is refused.
+ * journal. Supported for the containers whose audio and preserved structures
+ * [AudioContainerLayout] can prove unchanged ([AudioContainerKind]: MP3, FLAC, MP4/M4A, WAV,
+ * AIFF and Ogg Vorbis); any other artwork change is refused. WAV, AIFF and Ogg files are
+ * inspected before any copy is made, so a layout the check cannot follow (or a WAV list the
+ * tag writer would drop) is refused as unsupported.
  *
  * Blocking; call off the main thread.
  */
@@ -96,8 +101,9 @@ internal class ArtworkMetadataFileWriter(
         change: FrontArtworkChange,
         textEditsMatch: (File) -> Boolean
     ): ArtworkWriteResult {
-        val format = EmbeddedLyricsFileFormat.forExtension(file.extension)
+        val format = AudioContainerKind.forExtension(file.extension)
             ?: return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
+        if (!layoutSupported(file, format)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
         val playbackKeys = PlaybackFileUsage.keys(identity.contentUri.ifBlank { null }, file)
         if (playback.isHeld(playbackKeys)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.PLAYBACK_CONFLICT)
         val sizeBefore = file.length()
@@ -116,7 +122,12 @@ internal class ArtworkMetadataFileWriter(
                         return false
                     }
                 }
-                target.write()
+                try {
+                    target.write()
+                } catch (exhausted: OutOfMemoryError) {
+                    // The Ogg writer holds the rest of the file in memory; nothing was written yet.
+                    throw java.io.IOException("Not enough memory to write the private copy", exhausted)
+                }
                 return true
             }
 
@@ -173,6 +184,33 @@ internal class ArtworkMetadataFileWriter(
         }
     }
 
+    /**
+     * For the containers added after the first three, the original's layout is checked before
+     * anything is copied: one the check cannot follow (another codec in `.ogg`, RF64, several
+     * tags) is refused as unsupported rather than as a failed verification. A WAV list other
+     * than INFO is refused too: the tag writer drops every list it does not rewrite. An Ogg file
+     * whose rest the tag writer could not hold in memory twice is refused. A read failure is left
+     * to the commit, which reports it.
+     */
+    private fun layoutSupported(file: File, format: AudioContainerKind): Boolean {
+        if (format in CHECKED_IN_VERIFICATION) return true
+        if (format == AudioContainerKind.OGG_VORBIS && !oggFitsInMemory(file.length())) return false
+        return try {
+            val layout = AudioContainerLayout.read(file, format)
+            layout.structure.none { it.startsWith(AudioContainerLayout.WAV_OTHER_LIST) }
+        } catch (_: AudioContainerMismatchException) {
+            false
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun oggFitsInMemory(length: Long): Boolean {
+        val runtime = Runtime.getRuntime()
+        val available = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory())
+        return length <= MAX_OGG_BYTES && length * 2 <= available / 2
+    }
+
     private fun isAccessFailure(cause: Throwable?): Boolean =
         cause is SecurityException || cause is FileNotFoundException || cause is java.nio.file.AccessDeniedException ||
             cause?.cause is SecurityException
@@ -186,6 +224,15 @@ internal class ArtworkMetadataFileWriter(
     }
 
     internal companion object {
+        /** MP3, FLAC and MP4 keep their earlier behaviour: an unfollowable layout fails verification. */
+        private val CHECKED_IN_VERIFICATION = setOf(AudioContainerKind.MP3, AudioContainerKind.FLAC, AudioContainerKind.MP4)
+
+        /** Above this, an Ogg file is refused whatever the free memory (the writer copies it twice). */
+        private const val MAX_OGG_BYTES = 64L * 1024 * 1024
+
+        /** Whether artwork in [file] can be changed by this writer at all, judged by its extension. */
+        fun supportsExtension(extension: String): Boolean = AudioContainerKind.forExtension(extension) != null
+
         /**
          * Every metadata item but the edited fields and the pictures is unchanged: the same
          * comparison the lyrics writer makes, with the fields the edited keys are stored in (in
@@ -195,17 +242,36 @@ internal class ArtworkMetadataFileWriter(
         fun unrelatedMetadataPreserved(
             original: File,
             staged: File,
-            format: EmbeddedLyricsFileFormat,
+            format: AudioContainerKind,
             editedKeys: Set<FieldKey>
         ): Boolean {
             val touched = editedFieldIds(MetadataTagIO.readTag(original), editedKeys) +
                 editedFieldIds(MetadataTagIO.readTag(staged), editedKeys)
-            val exclusion: (Tag) -> (TagField) -> Boolean = { _ -> { field -> field.id in touched || isPictureField(field) } }
+            val exclusion: (Tag) -> (TagField) -> Boolean = { _ -> { field -> field.id in touched || isPictureField(field, format) } }
             return EmbeddedLyricsFields.metadataFingerprint(original, format, pictures = false, exclusion) ==
-                EmbeddedLyricsFields.metadataFingerprint(staged, format, pictures = false, exclusion)
+                EmbeddedLyricsFields.metadataFingerprint(staged, format, pictures = false, exclusion) &&
+                (format != AudioContainerKind.WAV || wavInfoPreserved(original, staged, editedKeys))
         }
 
-        private fun editedFieldIds(tag: Tag?, keys: Set<FieldKey>): Set<String> {
+        /**
+         * The WAV INFO items other than the edited fields are byte for byte the same (as a
+         * multiset: the writer orders them its own way). An item the writer re-encodes, merges or
+         * drops is detected, as the comparison does not go through its UTF-8 reading.
+         */
+        private fun wavInfoPreserved(original: File, staged: File, editedKeys: Set<FieldKey>): Boolean {
+            val edited = editedKeys.filter { it in wavInfoFieldKeys }
+                .mapNotNull { key -> WavInfoIdentifier.getByFieldKey(key)?.code }
+                .toSet()
+            fun items(file: File) = AudioContainerLayout.wavInfoItems(file)
+                .filter { (id, _) -> id !in edited }
+                .map { (id, bytes) -> "$id:$bytes" }
+                .sorted()
+            return items(original) == items(staged)
+        }
+
+        private fun editedFieldIds(read: Tag?, keys: Set<FieldKey>): Set<String> {
+            // A WAV file's ID3 chunk receives the edits, whichever tag the reader makes active.
+            val tag = if (read is WavTag) read.getID3Tag() else read
             if (tag == null) return emptySet()
             val ids = HashSet<String>()
             keys.forEach { key ->
@@ -221,7 +287,18 @@ internal class ArtworkMetadataFileWriter(
             return ids
         }
 
-        /** ID3 picture frames and MP4 covers; FLAC picture blocks are not fields. */
-        private fun isPictureField(field: TagField): Boolean = field.id == "APIC" || field.id == "PIC" || field.id == "covr"
+        /**
+         * ID3 picture frames and MP4 covers; FLAC picture blocks are not fields. In Ogg, the
+         * Vorbis picture fields (not in FLAC, whose Vorbis comments are not where it keeps pictures).
+         */
+        private fun isPictureField(field: TagField, format: AudioContainerKind): Boolean =
+            field.id == "APIC" || field.id == "PIC" || field.id == "covr" ||
+                (format == AudioContainerKind.OGG_VORBIS && field.id.uppercase(java.util.Locale.ROOT) in VORBIS_PICTURE_FIELDS)
+
+        private val VORBIS_PICTURE_FIELDS = setOf(
+            EmbeddedFrontArtworkEditor.VORBIS_PICTURE,
+            EmbeddedFrontArtworkEditor.VORBIS_LEGACY_PICTURE,
+            EmbeddedFrontArtworkEditor.VORBIS_LEGACY_MIME
+        )
     }
 }

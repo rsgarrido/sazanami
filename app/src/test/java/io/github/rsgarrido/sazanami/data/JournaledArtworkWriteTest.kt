@@ -200,8 +200,10 @@ class JournaledArtworkWriteTest {
         assertTrue(work.list()!!.isEmpty())
     }
 
-    @Test fun containersWithoutAnAudioPreservationCheckAreRefused() {
-        listOf("synthetic.ogg", "synthetic.wav", "synthetic.aiff").forEach { name ->
+    @Test fun containersWithoutAnAudioPreservationCheckOrAnUnfollowableLayoutAreRefused() {
+        // WAV, AIFF and Ogg are supported, but these bytes are not a layout their check can
+        // follow; Opus and WMA have no check at all. All are refused before anything is copied.
+        listOf("synthetic.ogg", "synthetic.wav", "synthetic.aiff", "synthetic.opus", "synthetic.wma").forEach { name ->
             val file = File(music, name).apply { writeBytes(ByteArray(64) { it.toByte() }) }
             val before = file.readBytes()
 

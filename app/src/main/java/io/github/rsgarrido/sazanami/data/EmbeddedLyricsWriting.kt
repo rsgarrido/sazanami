@@ -22,6 +22,7 @@ import org.jaudiotagger.tag.id3.framebody.FrameBodyUSLT
 import org.jaudiotagger.tag.id3.valuepair.TextEncoding
 import org.jaudiotagger.tag.mp4.Mp4Tag
 import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTagField
+import org.jaudiotagger.tag.wav.WavTag
 
 /**
  * Containers lyrics can be written into. Each one is supported on its own evidence: its tag
@@ -263,12 +264,24 @@ internal object EmbeddedLyricsFields {
         format: EmbeddedLyricsFileFormat,
         pictures: Boolean,
         exclusion: (Tag) -> (TagField) -> Boolean
+    ): List<String> = metadataFingerprint(file, format.container, pictures, exclusion)
+
+    /**
+     * [metadataFingerprint] for any container [AudioContainerLayout] checks. For WAV only the ID3
+     * chunk's fields are listed (none when the file has no ID3 chunk), whichever tag the reader
+     * makes active; its INFO list is compared separately ([AudioContainerLayout.wavInfoItems]).
+     */
+    internal fun metadataFingerprint(
+        file: java.io.File,
+        kind: AudioContainerKind,
+        pictures: Boolean,
+        exclusion: (Tag) -> (TagField) -> Boolean
     ): List<String> {
-        val extension = file.extension.ifBlank { format.extensions.first() }
+        val extension = file.extension.ifBlank { kind.extensions.first() }
         val tag = MetadataTagIO.readTag(file, extension)
         val excluded: (TagField) -> Boolean = if (tag != null) exclusion(tag) else { _ -> false }
         val entries = mutableListOf<String>()
-        fun add(kind: String, bytes: ByteArray) { entries += kind + ":" + digest(bytes) }
+        fun add(label: String, bytes: ByteArray) { entries += label + ":" + digest(bytes) }
         when (tag) {
             is FlacTag -> {
                 val comments = tag.vorbisCommentTag
@@ -281,7 +294,10 @@ internal object EmbeddedLyricsFields {
             null -> Unit
             // ID3v1 has no generic field list (jaudiotagger refuses to enumerate it); its fields
             // are compared one by one below, so an MP3 with only a v1 tag is still fully covered.
-            is ID3v1Tag -> check(format == EmbeddedLyricsFileFormat.MP3) { "ID3v1 tag outside an MP3 file" }
+            is ID3v1Tag -> check(kind == AudioContainerKind.MP3) { "ID3v1 tag outside an MP3 file" }
+            is WavTag -> if (tag.isExistingId3Tag) {
+                tag.getID3Tag()?.fields?.forEach { field -> if (!excluded(field)) add("field:" + field.id, raw(field)) }
+            }
             else -> tag.fields.forEach { field ->
                 if (!excluded(field)) add("field:" + field.id, raw(field))
             }
@@ -292,7 +308,7 @@ internal object EmbeddedLyricsFields {
                     artwork.description.orEmpty() + ":" + digest(artwork.binaryData ?: ByteArray(0))
             }
         }
-        if (format == EmbeddedLyricsFileFormat.MP3) {
+        if (kind == AudioContainerKind.MP3) {
             val version1 = (AudioFileIO.readAs(file, extension) as? MP3File)?.iD3v1Tag
             if (version1 != null) {
                 listOf(FieldKey.TITLE, FieldKey.ARTIST, FieldKey.ALBUM, FieldKey.YEAR, FieldKey.COMMENT, FieldKey.GENRE, FieldKey.TRACK)

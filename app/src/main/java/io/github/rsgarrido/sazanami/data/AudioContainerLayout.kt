@@ -12,6 +12,35 @@ internal class AudioContainerMismatchException(message: String) : IOException(me
 internal data class FileRegion(val start: Long, val length: Long)
 
 /**
+ * The containers whose audio and preserved structures [AudioContainerLayout] can check. Lyrics
+ * writing supports only some of them ([EmbeddedLyricsFileFormat]); artwork writes support all.
+ */
+internal enum class AudioContainerKind(val extensions: Set<String>) {
+    MP3(setOf("mp3")),
+    FLAC(setOf("flac")),
+    MP4(setOf("m4a", "mp4")),
+    WAV(setOf("wav")),
+    AIFF(setOf("aif", "aiff")),
+
+    /** Ogg holding a single Vorbis stream; Opus, FLAC or several streams in `.ogg` are refused. */
+    OGG_VORBIS(setOf("ogg"));
+
+    companion object {
+        fun forExtension(extension: String): AudioContainerKind? {
+            val normalized = extension.lowercase(java.util.Locale.ROOT)
+            return entries.firstOrNull { normalized in it.extensions }
+        }
+    }
+}
+
+internal val EmbeddedLyricsFileFormat.container: AudioContainerKind
+    get() = when (this) {
+        EmbeddedLyricsFileFormat.MP3 -> AudioContainerKind.MP3
+        EmbeddedLyricsFileFormat.FLAC -> AudioContainerKind.FLAC
+        EmbeddedLyricsFileFormat.MP4 -> AudioContainerKind.MP4
+    }
+
+/**
  * The parts of an audio file a metadata-only edit must leave byte-for-byte intact, located from
  * container headers alone; audio is never decoded or buffered whole:
  *
@@ -27,6 +56,20 @@ internal data class FileRegion(val start: Long, val length: Long)
  *   tables identical too, each sample is then found at the same place within identical media
  *   data, so the container still locates exactly the same samples. Sample tables that record
  *   other absolute positions (`saio`) are not handled and are refused.
+ * - WAV (RIFF): the `data` chunk, and every other chunk in order except the metadata the tag
+ *   writer rewrites (one `LIST`/`INFO`, one `id3 `/`ID3 `). A `LIST` of another kind (such as
+ *   `adtl` cue labels) is preserved, so a writer that drops it fails the check. RF64, a RIFF size
+ *   that does not match the file, or a second INFO or ID3 chunk (which the writer would drop
+ *   without reading) are refused.
+ * - AIFF/AIFC: the `SSND` chunk, and every other chunk in order except the one `ID3 ` chunk;
+ *   a lowercase `id3 ` chunk (not read by the tag writer, so two tags would remain), a second
+ *   `ID3 ` chunk or a FORM size that does not match the file are refused.
+ * - Ogg Vorbis: compared packet by packet, as pages are renumbered and re-checksummed whenever
+ *   the comment header changes size: the identification and setup headers and every audio
+ *   packet are identical and in order, each audio packet keeps the granule position (and end of
+ *   stream) of the page it completes on, and the stream keeps its serial number. Every page must
+ *   carry a valid checksum and the next sequence number. Several logical streams, another codec,
+ *   or anything after the pages are refused.
  *
  * [payload] keeps file positions, so two layouts also tell whether the audio moved.
  */
@@ -43,22 +86,30 @@ internal class AudioContainerLayout(
     companion object {
         private const val MAX_STRUCTURES = 16_384
 
-        fun read(file: File, format: EmbeddedLyricsFileFormat): AudioContainerLayout =
+        fun read(file: File, format: EmbeddedLyricsFileFormat): AudioContainerLayout = read(file, format.container)
+
+        fun read(file: File, kind: AudioContainerKind): AudioContainerLayout =
             RandomAccessFile(file, "r").use { input ->
-                when (format) {
-                    EmbeddedLyricsFileFormat.MP3 -> mp3(input)
-                    EmbeddedLyricsFileFormat.FLAC -> flac(input)
-                    EmbeddedLyricsFileFormat.MP4 -> mp4(input)
+                when (kind) {
+                    AudioContainerKind.MP3 -> mp3(input)
+                    AudioContainerKind.FLAC -> flac(input)
+                    AudioContainerKind.MP4 -> mp4(input)
+                    AudioContainerKind.WAV -> wav(input)
+                    AudioContainerKind.AIFF -> aiff(input)
+                    AudioContainerKind.OGG_VORBIS -> oggVorbis(input)
                 }
             }
+
+        fun contentPreserved(before: File, after: File, format: EmbeddedLyricsFileFormat): Boolean =
+            contentPreserved(before, after, format.container)
 
         /**
          * Whether [after] carries exactly [before]'s audio and preserved structures. Preserved
          * structures may be reordered by the tag writer but never changed, added or dropped.
          */
-        fun contentPreserved(before: File, after: File, format: EmbeddedLyricsFileFormat): Boolean {
-            val first = read(before, format)
-            val second = read(after, format)
+        fun contentPreserved(before: File, after: File, kind: AudioContainerKind): Boolean {
+            val first = read(before, kind)
+            val second = read(after, kind)
             if (first.payload.size != second.payload.size) return false
             if (first.preserved.size != second.preserved.size) return false
             if (first.structure != second.structure) return false
@@ -256,6 +307,270 @@ internal class AudioContainerLayout(
             }
             return count.toString() + ":" + digest.digest().joinToString("") { "%02x".format(it) }
         }
+
+        /** Prefix of [structure] entries for a WAV `LIST` chunk that is not INFO. */
+        internal const val WAV_OTHER_LIST = "wav:LIST:"
+
+        private fun wav(input: RandomAccessFile): AudioContainerLayout {
+            val length = input.length()
+            if (length < 12 || input.ascii(0, 4) != "RIFF" || input.ascii(8, 4) != "WAVE") {
+                throw AudioContainerMismatchException("Not a RIFF WAVE file")
+            }
+            input.seek(4)
+            if (input.readIntLittleEndian() + 8 != length) throw AudioContainerMismatchException("RIFF size does not match the file")
+            var payload: FileRegion? = null
+            var formats = 0
+            var infos = 0
+            var tags = 0
+            val structure = mutableListOf<String>()
+            iffChunks(input, 12, length, littleEndian = true) { id, body ->
+                when (id) {
+                    "data" -> {
+                        if (payload != null) throw AudioContainerMismatchException("Several WAV data chunks")
+                        payload = body
+                        structure += "wav:data"
+                    }
+                    "LIST" -> {
+                        if (body.length < 4) throw AudioContainerMismatchException("Truncated WAV list")
+                        if (input.ascii(body.start, 4) == "INFO") {
+                            if (++infos > 1) throw AudioContainerMismatchException("Several WAV INFO lists")
+                        } else {
+                            structure += WAV_OTHER_LIST + digest(input, body)
+                        }
+                    }
+                    "id3 ", "ID3 " -> if (++tags > 1) throw AudioContainerMismatchException("Several WAV ID3 chunks")
+                    else -> {
+                        if (id == "fmt ") formats++
+                        structure += "wav:$id:" + digest(input, body)
+                    }
+                }
+            }
+            val audio = payload
+            if (formats != 1 || audio == null) throw AudioContainerMismatchException("WAV without one format and data chunk")
+            return AudioContainerLayout(listOf(audio), structure = structure)
+        }
+
+        private fun aiff(input: RandomAccessFile): AudioContainerLayout {
+            val length = input.length()
+            if (length < 12 || input.ascii(0, 4) != "FORM" || input.ascii(8, 4) !in setOf("AIFF", "AIFC")) {
+                throw AudioContainerMismatchException("Not an AIFF file")
+            }
+            input.seek(4)
+            if ((input.readInt().toLong() and 0xffffffffL) + 8 != length) {
+                throw AudioContainerMismatchException("FORM size does not match the file")
+            }
+            var payload: FileRegion? = null
+            var commons = 0
+            var tags = 0
+            val structure = mutableListOf<String>()
+            iffChunks(input, 12, length, littleEndian = false) { id, body ->
+                when (id) {
+                    "SSND" -> {
+                        if (payload != null) throw AudioContainerMismatchException("Several AIFF sound chunks")
+                        payload = body
+                        structure += "aiff:SSND"
+                    }
+                    "ID3 " -> if (++tags > 1) throw AudioContainerMismatchException("Several AIFF ID3 chunks")
+                    // Not read by the tag writer, which would add a second tag beside it.
+                    "id3 " -> throw AudioContainerMismatchException("Unsupported AIFF id3 chunk")
+                    else -> {
+                        if (id == "COMM") commons++
+                        structure += "aiff:$id:" + digest(input, body)
+                    }
+                }
+            }
+            val audio = payload
+            if (commons != 1 || audio == null) throw AudioContainerMismatchException("AIFF without one common and sound chunk")
+            return AudioContainerLayout(listOf(audio), structure = structure)
+        }
+
+        /**
+         * Calls [chunk] for each chunk from [start] to [end]: its identifier and body. Odd-sized
+         * chunks are followed by a pad byte, which only the last chunk of the file may lack.
+         */
+        private fun iffChunks(
+            input: RandomAccessFile,
+            start: Long,
+            end: Long,
+            littleEndian: Boolean,
+            chunk: (String, FileRegion) -> Unit
+        ) {
+            var position = start
+            var count = 0
+            while (position < end) {
+                if (++count > MAX_STRUCTURES || position + 8 > end) throw AudioContainerMismatchException("Truncated chunk")
+                val id = input.ascii(position, 4)
+                if (id.any { it.code !in 0x20..0x7e }) throw AudioContainerMismatchException("Invalid chunk identifier")
+                input.seek(position + 4)
+                val size = if (littleEndian) input.readIntLittleEndian() else input.readInt().toLong() and 0xffffffffL
+                val body = FileRegion(position + 8, size)
+                if (body.start + size > end) throw AudioContainerMismatchException("Chunk extends past the file")
+                chunk(id, body)
+                position = minOf(body.start + size + (size and 1), end)
+            }
+        }
+
+        /**
+         * The text items of a WAV file's INFO list, as identifier and raw bytes (hex) without
+         * trailing NULs; empty items are left out. Read here rather than through the tag reader,
+         * which decodes every item as UTF-8 and keeps one item per field, so a writer that
+         * re-encodes or merges items is detected.
+         */
+        fun wavInfoItems(file: File): List<Pair<String, String>> = RandomAccessFile(file, "r").use { input ->
+            val length = input.length()
+            val items = mutableListOf<Pair<String, String>>()
+            iffChunks(input, 12, length, littleEndian = true) { id, body ->
+                if (id == "LIST" && body.length >= 4 && input.ascii(body.start, 4) == "INFO") {
+                    var position = body.start + 4
+                    val end = body.start + body.length
+                    while (position + 8 <= end) {
+                        val itemId = input.ascii(position, 4)
+                        input.seek(position + 4)
+                        val size = input.readIntLittleEndian()
+                        if (position + 8 + size > end) throw AudioContainerMismatchException("Truncated WAV INFO item")
+                        val bytes = ByteArray(size.toInt())
+                        input.seek(position + 8)
+                        input.readFully(bytes)
+                        var used = bytes.size
+                        while (used > 0 && bytes[used - 1] == 0.toByte()) used--
+                        if (used > 0) items += itemId to bytes.copyOf(used).joinToString("") { "%02x".format(it) }
+                        position += 8 + size + (size and 1)
+                    }
+                }
+            }
+            items
+        }
+
+        /**
+         * Ogg pages hold one Vorbis stream ([AudioContainerLayout] describes what is compared).
+         * Only [structure] is used: the packets are compared by digest, wherever their pages are.
+         */
+        private fun oggVorbis(input: RandomAccessFile): AudioContainerLayout {
+            val length = input.length()
+            val header = ByteArray(OGG_HEADER_BYTES)
+            val segments = ByteArray(255)
+            val body = ByteArray(255 * 255)
+            val headerPackets = arrayOfNulls<String>(3)
+            val headerPrefixes = Array(3) { StringBuilder() }
+            var headerDigest: MessageDigest? = null
+            val audio = MessageDigest.getInstance("SHA-256")
+            var audioPackets = 0L
+            var packets = 0L
+            var packetLength = 0L
+            var inPacket = false
+            var serial = 0
+            var sequence = 0L
+            var ended = false
+            var position = 0L
+            val trailer = java.nio.ByteBuffer.allocate(17)
+            while (position < length) {
+                if (ended) throw AudioContainerMismatchException("Data after the end of the Ogg stream")
+                if (position + OGG_HEADER_BYTES > length) throw AudioContainerMismatchException("Truncated Ogg page")
+                input.seek(position)
+                input.readFully(header)
+                if (String(header, 0, 4, Charsets.ISO_8859_1) != "OggS" || header[4] != 0.toByte()) {
+                    throw AudioContainerMismatchException("Not an Ogg page")
+                }
+                val flags = header[5].toInt() and 0xff
+                val granule = java.nio.ByteBuffer.wrap(header, 6, 8).order(java.nio.ByteOrder.LITTLE_ENDIAN).long
+                val pageSerial = java.nio.ByteBuffer.wrap(header, 14, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
+                val pageSequence = java.nio.ByteBuffer.wrap(header, 18, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL
+                val storedCrc = java.nio.ByteBuffer.wrap(header, 22, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
+                val segmentCount = header[26].toInt() and 0xff
+                input.readFully(segments, 0, segmentCount)
+                var bodyLength = 0
+                for (index in 0 until segmentCount) bodyLength += segments[index].toInt() and 0xff
+                if (position + OGG_HEADER_BYTES + segmentCount + bodyLength > length) throw AudioContainerMismatchException("Truncated Ogg page")
+                input.readFully(body, 0, bodyLength)
+                for (index in 22 until 26) header[index] = 0
+                var crc = oggCrc(0, header, OGG_HEADER_BYTES)
+                crc = oggCrc(crc, segments, segmentCount)
+                crc = oggCrc(crc, body, bodyLength)
+                if (crc != storedCrc) throw AudioContainerMismatchException("Invalid Ogg page checksum")
+                val first = sequence == 0L
+                if (first) serial = pageSerial
+                if (pageSerial != serial || (flags and 0x02 != 0) != first || pageSequence != sequence) {
+                    throw AudioContainerMismatchException("Not a single Ogg stream")
+                }
+                if ((flags and 0x01 != 0) != inPacket || flags and 0xf8 != 0) throw AudioContainerMismatchException("Invalid Ogg packet continuation")
+                // Packets completed on this page; the last of them carries the page's granule position.
+                var completed = 0
+                var offset = 0
+                var lastEnd = -1
+                for (index in 0 until segmentCount) if ((segments[index].toInt() and 0xff) < 255) lastEnd = index
+                for (index in 0 until segmentCount) {
+                    val size = segments[index].toInt() and 0xff
+                    if (!inPacket) {
+                        inPacket = true
+                        packetLength = 0
+                        headerDigest = if (packets < 3) MessageDigest.getInstance("SHA-256") else null
+                    }
+                    if (packets < 3) {
+                        headerDigest!!.update(body, offset, size)
+                        val prefix = headerPrefixes[packets.toInt()]
+                        var byte = offset
+                        while (prefix.length < 7 && byte < offset + size) prefix.append((body[byte++].toInt() and 0xff).toChar())
+                    } else {
+                        audio.update(body, offset, size)
+                    }
+                    packetLength += size
+                    offset += size
+                    if (size < 255) {
+                        inPacket = false
+                        completed++
+                        val last = index == lastEnd
+                        if (packets < 3) {
+                            headerPackets[packets.toInt()] = headerDigest!!.digest().joinToString("") { "%02x".format(it) }
+                        } else {
+                            // Each packet is closed by its length and where it ends, so the digest is unambiguous.
+                            trailer.clear()
+                            trailer.putLong(packetLength).putLong(if (last) granule else -1L)
+                            trailer.put(((if (last) 1 else 0) or (if (last && flags and 0x04 != 0) 2 else 0)).toByte())
+                            audio.update(trailer.array())
+                            audioPackets++
+                        }
+                        packets++
+                    }
+                }
+                // The identification header is alone on the first page.
+                if (first && (completed != 1 || inPacket)) throw AudioContainerMismatchException("Unexpected first Ogg page")
+                if (flags and 0x04 != 0) ended = true
+                sequence++
+                position += OGG_HEADER_BYTES + segmentCount + bodyLength
+            }
+            if (inPacket || audioPackets == 0L) throw AudioContainerMismatchException("Incomplete Ogg stream")
+            val expected = listOf("\u0001vorbis", "\u0003vorbis", "\u0005vorbis")
+            if ((0 until 3).any { headerPrefixes[it].toString() != expected[it] }) throw AudioContainerMismatchException("Not an Ogg Vorbis stream")
+            return AudioContainerLayout(
+                payload = emptyList(),
+                structure = listOf(
+                    "ogg:serial:$serial",
+                    "ogg:identification:${headerPackets[0]}",
+                    "ogg:setup:${headerPackets[2]}",
+                    "ogg:audio:$audioPackets:" + audio.digest().joinToString("") { "%02x".format(it) }
+                )
+            )
+        }
+
+        private const val OGG_HEADER_BYTES = 27
+
+        private val OGG_CRC_TABLE = IntArray(256) { index ->
+            var value = index shl 24
+            repeat(8) { value = if (value and 0x80000000.toInt() != 0) (value shl 1) xor 0x04c11db7 else value shl 1 }
+            value
+        }
+
+        /** The Ogg page checksum (CRC-32, polynomial 0x04c11db7, unreflected) continued over [count] bytes. */
+        internal fun oggCrc(crc: Int, bytes: ByteArray, count: Int): Int {
+            var value = crc
+            for (index in 0 until count) {
+                value = (value shl 8) xor OGG_CRC_TABLE[((value ushr 24) xor (bytes[index].toInt() and 0xff)) and 0xff]
+            }
+            return value
+        }
+
+        private fun RandomAccessFile.readIntLittleEndian(): Long =
+            (Integer.reverseBytes(readInt()).toLong()) and 0xffffffffL
 
         private fun RandomAccessFile.ascii(position: Long, count: Int): String {
             seek(position)

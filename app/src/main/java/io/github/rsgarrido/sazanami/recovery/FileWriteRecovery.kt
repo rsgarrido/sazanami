@@ -301,6 +301,10 @@ internal fun EmbeddedLyricsRecoveryItem.exportMimeType(): String =
         "flac" -> "audio/flac"
         "m4a" -> "audio/mp4"
         "mp4" -> "audio/mp4"
+        // Artwork writes are journaled for these containers too.
+        "wav" -> "audio/x-wav"
+        "aif", "aiff" -> "audio/x-aiff"
+        "ogg" -> "audio/ogg"
         else -> "application/octet-stream"
     }
 

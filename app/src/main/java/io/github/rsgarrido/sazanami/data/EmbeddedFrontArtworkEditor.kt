@@ -9,6 +9,11 @@ import org.jaudiotagger.tag.id3.Id3SupportingTag
 import org.jaudiotagger.tag.images.ArtworkFactory
 import org.jaudiotagger.tag.mp4.Mp4FieldKey
 import org.jaudiotagger.tag.mp4.Mp4Tag
+import org.jaudiotagger.tag.TagTextField
+import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTag
+import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTagField
+import org.jaudiotagger.tag.vorbiscomment.util.Base64Coder
+import java.nio.ByteBuffer
 
 /** A prepared front cover image to embed. */
 internal class FrontArtworkImageData(
@@ -125,9 +130,15 @@ internal object EmbeddedFrontArtworkEditor {
     private const val FLAC_COLOUR_DEPTH = 24
     private const val FLAC_INDEXED_COLOUR_COUNT = 0
 
+    /** Vorbis comment fields holding pictures; any other field is text. */
+    internal const val VORBIS_PICTURE = "METADATA_BLOCK_PICTURE"
+    internal const val VORBIS_LEGACY_PICTURE = "COVERART"
+    internal const val VORBIS_LEGACY_MIME = "COVERARTMIME"
+
     fun apply(tag: Tag, change: FrontArtworkChange): FrontArtworkEditResult = when (tag) {
         is FlacTag -> applyFlac(tag, change)
         is Mp4Tag -> applyMp4(tag, change)
+        is VorbisCommentTag -> applyVorbis(tag, change)
         is AbstractID3v2Tag -> applyId3(tag, change)
         is Id3SupportingTag -> {
             val id3 = tag.getID3Tag() ?: throw IllegalStateException("The file has no ID3 tag for artwork.")
@@ -235,7 +246,73 @@ internal object EmbeddedFrontArtworkEditor {
     }
 
     /**
-     * Containers without a per-picture edit here (Vorbis comments and any other tag type): the
+     * Ogg Vorbis comments: pictures are base64 `METADATA_BLOCK_PICTURE` fields, listed after at
+     * most one legacy `COVERART` picture. Each is kept or removed on its own, in order, like a
+     * FLAC picture block. The new front cover's field is built here: jaudiotagger's artwork field
+     * decodes the image first, which is not available on Android.
+     *
+     * Refused when a picture cannot be decoded, when the picture list does not describe the
+     * fields one to one (several legacy pictures), or when a kept legacy picture would still be
+     * listed before a new front cover.
+     */
+    private fun applyVorbis(tag: VorbisCommentTag, change: FrontArtworkChange): FrontArtworkEditResult {
+        val blocks = tag.getFields(VORBIS_PICTURE).toList()
+        val decoded = blocks.map { field ->
+            decodeVorbisPicture(field) ?: return FrontArtworkEditResult.Refused(FrontArtworkRefusal.UNREADABLE_PICTURE)
+        }
+        val legacy = tag.getFields(VORBIS_LEGACY_PICTURE).size
+        if (legacy > 1 || tag.getFields(VORBIS_LEGACY_MIME).size > legacy) {
+            return FrontArtworkEditResult.Refused(FrontArtworkRefusal.UNREADABLE_PICTURE)
+        }
+        val entries = EmbeddedPictureInventory.list(tag)
+        // The list a verification reads back must be exactly these fields, legacy picture first.
+        if (entries.size != legacy + blocks.size ||
+            entries.drop(legacy).map(EmbeddedPictureEntry::signature) !=
+            decoded.map { EmbeddedPictureInventory.fromFlacPicture(it).signature }
+        ) {
+            return FrontArtworkEditResult.Refused(FrontArtworkRefusal.UNREADABLE_PICTURE)
+        }
+        val removed = when (val plan = planFrontArtworkRemoval(EmbeddedPictureContainer.VORBIS, entries, change)) {
+            is FrontArtworkRemovalPlan.Refuse -> return FrontArtworkEditResult.Refused(plan.reason)
+            is FrontArtworkRemovalPlan.Remove -> plan.indices
+        }
+        if (change is FrontArtworkChange.Replace && legacy == 1 && 0 !in removed) {
+            return FrontArtworkEditResult.Refused(FrontArtworkRefusal.AMBIGUOUS_FRONT_COVER)
+        }
+        if (legacy == 1 && 0 in removed) {
+            tag.deleteField(VORBIS_LEGACY_PICTURE)
+            tag.deleteField(VORBIS_LEGACY_MIME)
+        }
+        val kept = blocks.filterIndexed { index, _ -> index + legacy !in removed }
+        val newBlock = (change as? FrontArtworkChange.Replace)?.let { replace ->
+            val picture = MetadataBlockDataPicture(
+                replace.artwork.bytes,
+                EmbeddedPictureTypes.FRONT_COVER,
+                replace.artwork.mimeType,
+                "",
+                replace.artwork.width,
+                replace.artwork.height,
+                FLAC_COLOUR_DEPTH,
+                FLAC_INDEXED_COLOUR_COUNT
+            )
+            VorbisCommentTagField(VORBIS_PICTURE, String(Base64Coder.encode(picture.rawContent)))
+        }
+        // Kept fields are re-added as read, so their encoded content is unchanged.
+        if (blocks.isNotEmpty()) tag.deleteField(VORBIS_PICTURE)
+        newBlock?.let { tag.addField(it) }
+        kept.forEach { tag.addField(it) }
+        return applied(change, entries, removed)
+    }
+
+    private fun decodeVorbisPicture(field: TagField): MetadataBlockDataPicture? = try {
+        val content = (field as? TagTextField)?.content
+        if (content == null) null else MetadataBlockDataPicture(ByteBuffer.wrap(Base64Coder.decode(content)))
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Containers without a per-picture edit here (any other tag type): the
      * existing whole-artwork operations are used only when they would remove nothing but the
      * front cover. Otherwise the change is refused.
      */

@@ -30,8 +30,9 @@ enum class TagEditorOutcome(val successful: Boolean = false) {
     ARTWORK_AMBIGUOUS,
 
     /**
-     * Artwork can only be changed with the journaled write in MP3, FLAC and MP4/M4A files for now;
-     * nothing was written. Text-only edits of the file are unaffected.
+     * Artwork can only be changed with the journaled write in containers whose audio it can prove
+     * unchanged ([AudioContainerKind]), and only in a layout that check can follow; nothing was
+     * written. Text-only edits of the file are unaffected.
      */
     ARTWORK_FORMAT_UNSUPPORTED,
 

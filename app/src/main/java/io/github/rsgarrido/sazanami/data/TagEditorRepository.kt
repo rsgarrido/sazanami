@@ -204,7 +204,7 @@ class TagEditorRepository internal constructor(
         artworkUri: Uri
     ): TagEditorResult {
         return try {
-            if (EmbeddedLyricsFileFormat.forExtension(audioFileOnDisk.extension) == null) {
+            if (!ArtworkMetadataFileWriter.supportsExtension(audioFileOnDisk.extension)) {
                 return TagEditorResult(TagEditorOutcome.ARTWORK_FORMAT_UNSUPPORTED)
             }
             val writer = artworkWriter ?: return TagEditorResult(TagEditorOutcome.ARTWORK_NOT_SAVED)
@@ -408,7 +408,7 @@ class TagEditorRepository internal constructor(
             metadataEditValidationMessage(edits)?.let { message ->
                 return ExplicitMetadataPatchResult(false, message, ExplicitPatchFailureKind.WRITE)
             }
-            if (EmbeddedLyricsFileFormat.forExtension(file.extension) == null) {
+            if (!ArtworkMetadataFileWriter.supportsExtension(file.extension)) {
                 return artworkUnsupportedFormat()
             }
             val writer = artworkWriter ?: return ExplicitMetadataPatchResult(
