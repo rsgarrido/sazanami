@@ -15,6 +15,7 @@ import io.github.rsgarrido.sazanami.data.scanBatchMetadataFiles
 import io.github.rsgarrido.sazanami.lyrics.LyricsOverrideStore
 import io.github.rsgarrido.sazanami.lyrics.SongLyricsIdentity
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsProvenance
+import io.github.rsgarrido.sazanami.recovery.fileWriteWorkRoot
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -249,7 +250,7 @@ internal class AndroidOnlineLyricsFileWriting(
     private val context: Context,
     private val overrides: LyricsOverrideStore,
     private val playbackUsage: PlaybackFileUsage = PlaybackFileUsage.shared,
-    private val writer: EmbeddedLyricsFileWriter = EmbeddedLyricsFileWriter(embeddedLyricsWorkRoot(context), playback = playbackUsage),
+    private val writer: EmbeddedLyricsFileWriter = EmbeddedLyricsFileWriter(fileWriteWorkRoot(context), playback = playbackUsage),
     private val io: CoroutineDispatcher = Dispatchers.IO
 ) : OnlineLyricsFileWriting {
     override fun support(song: Song): OnlineLyricsFileWriteSupport =

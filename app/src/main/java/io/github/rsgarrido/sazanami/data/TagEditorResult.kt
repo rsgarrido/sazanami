@@ -22,5 +22,37 @@ enum class TagEditorOutcome(val successful: Boolean = false) {
     PERMISSION_DENIED,
     WRITE_FAILED,
     /** An interrupted embedded lyrics write to the file is unresolved; nothing was written. */
-    RECOVERY_PENDING
+    RECOVERY_PENDING,
+    /**
+     * The file's front cover cannot be told apart from its other embedded pictures (e.g. back
+     * covers), so it was not replaced and nothing was written.
+     */
+    ARTWORK_AMBIGUOUS,
+
+    /**
+     * Artwork can only be changed with the journaled write in MP3, FLAC and MP4/M4A files for now;
+     * nothing was written. Text-only edits of the file are unaffected.
+     */
+    ARTWORK_FORMAT_UNSUPPORTED,
+
+    /** A playback source holds the file (playing, paused or preloaded); nothing was written. */
+    ARTWORK_IN_USE,
+
+    /** The edit did not verify in a private copy, and would not on a retry; nothing was written. */
+    ARTWORK_NOT_VERIFIED,
+
+    /** A transient problem stopped the edit before the file was modified; nothing was written. */
+    ARTWORK_NOT_SAVED,
+
+    /**
+     * Writing the file began but failed or did not verify; the original was restored and verified
+     * byte for byte. Its modification time may have changed.
+     */
+    ARTWORK_RESTORED,
+
+    /**
+     * Writing the file failed and the original could not be restored; the file may be damaged. A
+     * copy of the original is kept for recovery, and the file is not edited again until resolved.
+     */
+    ARTWORK_RECOVERY_REQUIRED
 }

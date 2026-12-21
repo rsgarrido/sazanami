@@ -92,12 +92,20 @@ internal object LyricsAudioFixtures {
         return id3Frame(version, "USLT", body.toByteArray())
     }
 
-    fun id3Apic(version: Int, data: ByteArray): ByteArray {
+    /** An attached picture; by default a PNG front cover (type 3) without a description. */
+    fun id3Apic(
+        version: Int,
+        data: ByteArray,
+        pictureType: Int = 3,
+        description: String = "",
+        mimeType: String = "image/png"
+    ): ByteArray {
         val body = ByteArrayOutputStream()
         body.write(0)
-        body.write("image/png".toByteArray(Charsets.ISO_8859_1))
+        body.write(mimeType.toByteArray(Charsets.ISO_8859_1))
         body.write(0)
-        body.write(3)
+        body.write(pictureType)
+        body.write(description.toByteArray(Charsets.ISO_8859_1))
         body.write(0)
         body.write(data)
         return id3Frame(version, "APIC", body.toByteArray())
@@ -162,7 +170,10 @@ internal object LyricsAudioFixtures {
 
     // --- FLAC ----------------------------------------------------------------------------------
 
-    /** Native FLAC with stream info, seek table, application, comments, picture and padding blocks. */
+    /**
+     * Native FLAC with stream info, seek table, application, comments, picture and padding blocks.
+     * [pictures] (bodies from [flacPicture]), when given, replace the single default [picture].
+     */
     fun flac(
         directory: File,
         name: String = "synthetic.flac",
@@ -170,10 +181,11 @@ internal object LyricsAudioFixtures {
         vendor: String = "Synthetic vendor 1.0",
         picture: Boolean = true,
         padding: Int = 2048,
-        audio: ByteArray = flacFrames()
+        audio: ByteArray = flacFrames(),
+        pictures: List<ByteArray>? = null
     ): File {
         val blocks = mutableListOf(0 to streamInfo(), 3 to seekTable(), 2 to application(), 4 to vorbisComment(vendor, comments))
-        if (picture) blocks += 6 to pictureBlock(ARTWORK)
+        (pictures ?: if (picture) listOf(pictureBlock(ARTWORK)) else emptyList()).forEach { blocks += 6 to it }
         if (padding > 0) blocks += 1 to ByteArray(padding)
         val out = ByteArrayOutputStream()
         out.write("fLaC".toByteArray(Charsets.ISO_8859_1))
@@ -226,11 +238,19 @@ internal object LyricsAudioFixtures {
         return out.toByteArray()
     }
 
-    private fun pictureBlock(data: ByteArray): ByteArray {
-        val mime = "image/png".toByteArray(Charsets.ISO_8859_1)
-        val description = "Front".toByteArray(Charsets.UTF_8)
-        return ByteBuffer.allocate(32 + mime.size + description.size + data.size)
-            .putInt(3).putInt(mime.size).put(mime).putInt(description.size).put(description)
+    private fun pictureBlock(data: ByteArray): ByteArray = flacPicture(data)
+
+    /** A METADATA_BLOCK_PICTURE body; by default a PNG front cover (type 3) described "Front". */
+    fun flacPicture(
+        data: ByteArray,
+        pictureType: Int = 3,
+        description: String = "Front",
+        mimeType: String = "image/png"
+    ): ByteArray {
+        val mime = mimeType.toByteArray(Charsets.ISO_8859_1)
+        val descriptionBytes = description.toByteArray(Charsets.UTF_8)
+        return ByteBuffer.allocate(32 + mime.size + descriptionBytes.size + data.size)
+            .putInt(pictureType).putInt(mime.size).put(mime).putInt(descriptionBytes.size).put(descriptionBytes)
             .putInt(1).putInt(1).putInt(24).putInt(0).putInt(data.size).put(data).array()
     }
 
@@ -241,7 +261,7 @@ internal object LyricsAudioFixtures {
      * 1000-byte samples in two chunks inside `mdat`, and `udta/meta/ilst` with title, artist,
      * cover art and optional lyrics), then `mdat`. [freeInMeta] reserves space after the item
      * list; [chunkOffsetBias] moves the second chunk's recorded offset (to describe samples
-     * outside the media data).
+     * outside the media data). [covers] are the `covr` images, in order (none: no `covr` item).
      */
     fun m4a(
         directory: File,
@@ -249,12 +269,19 @@ internal object LyricsAudioFixtures {
         lyrics: List<String> = emptyList(),
         freeInMeta: Int = 0,
         audio: ByteArray = Random(3).nextBytes(6000),
-        chunkOffsetBias: Int = 0
+        chunkOffsetBias: Int = 0,
+        covers: List<ByteArray> = listOf(ARTWORK)
     ): File {
         val ftyp = box("ftyp", "M4A ".ascii() + int(0) + "M4A ".ascii() + "mp42".ascii() + "isom".ascii())
         val items = mutableListOf(textItem("\u00a9nam", "Synthetic wave 波"), textItem("\u00a9ART", "Synthetic Artist"))
         lyrics.forEach { items += textItem("\u00a9lyr", it) }
-        items += box("covr", box("data", int(14) + int(0) + ARTWORK))
+        if (covers.isNotEmpty()) {
+            // 14: PNG, 13: JPEG.
+            items += box("covr", covers.map { cover ->
+                val type = if (cover.size > 1 && cover[0] == 0xff.toByte() && cover[1] == 0xd8.toByte()) 13 else 14
+                box("data", int(type) + int(0) + cover)
+            }.reduce(ByteArray::plus))
+        }
         val hdlr = box("hdlr", int(0) + int(0) + "mdir".ascii() + "appl".ascii() + int(0) + int(0) + byteArrayOf(0))
         val metaChildren = hdlr + box("ilst", items.reduce(ByteArray::plus)) + if (freeInMeta > 0) box("free", ByteArray(freeInMeta)) else byteArrayOf()
         val udta = box("udta", box("meta", int(0) + metaChildren))

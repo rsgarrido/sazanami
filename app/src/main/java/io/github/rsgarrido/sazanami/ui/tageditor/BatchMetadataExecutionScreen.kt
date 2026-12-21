@@ -283,6 +283,8 @@ private fun BatchTargetStatus.displayLabel(): String = stringResource(when (this
     BatchTargetStatus.PERMISSION_DENIED -> R.string.metadata_status_permission_denied
     BatchTargetStatus.RECOVERY_PENDING -> R.string.metadata_status_recovery_pending
     BatchTargetStatus.NOT_PROCESSED -> R.string.metadata_status_not_processed
+    BatchTargetStatus.IN_USE -> R.string.metadata_status_in_use
+    BatchTargetStatus.RESTORED -> R.string.metadata_status_restored
 })
 
 @Composable

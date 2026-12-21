@@ -22,6 +22,13 @@ internal fun TagEditorResult.localizedMessage(resources: Resources): String {
         TagEditorOutcome.PERMISSION_DENIED -> R.string.metadata_write_permission_denied
         TagEditorOutcome.WRITE_FAILED -> R.string.metadata_tag_write_failed
         TagEditorOutcome.RECOVERY_PENDING -> R.string.metadata_recovery_pending
+        TagEditorOutcome.ARTWORK_AMBIGUOUS -> R.string.metadata_artwork_ambiguous
+        TagEditorOutcome.ARTWORK_FORMAT_UNSUPPORTED -> R.string.metadata_artwork_format_unsupported
+        TagEditorOutcome.ARTWORK_IN_USE -> R.string.metadata_artwork_in_use
+        TagEditorOutcome.ARTWORK_NOT_VERIFIED -> R.string.metadata_artwork_not_verified
+        TagEditorOutcome.ARTWORK_NOT_SAVED -> R.string.metadata_artwork_not_saved
+        TagEditorOutcome.ARTWORK_RESTORED -> R.string.metadata_artwork_restored
+        TagEditorOutcome.ARTWORK_RECOVERY_REQUIRED -> R.string.metadata_artwork_recovery_required
     }
     return resources.getString(message)
 }

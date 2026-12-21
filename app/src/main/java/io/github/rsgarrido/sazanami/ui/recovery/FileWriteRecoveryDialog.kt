@@ -1,4 +1,4 @@
-package io.github.rsgarrido.sazanami.ui.lyrics
+package io.github.rsgarrido.sazanami.ui.recovery
 
 import android.app.Activity
 import android.content.Context
@@ -43,19 +43,20 @@ import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryItem
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryProblem
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryState
-import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileRecoveryController
-import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsRecoveryOutcome
-import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsRecoveryState
-import io.github.rsgarrido.sazanami.online.lyricsearch.exportMimeType
-import io.github.rsgarrido.sazanami.online.lyricsearch.exportName
-import io.github.rsgarrido.sazanami.online.lyricsearch.exportable
-import io.github.rsgarrido.sazanami.online.lyricsearch.restorable
+import io.github.rsgarrido.sazanami.data.JournaledWriteOperation
+import io.github.rsgarrido.sazanami.recovery.FileWriteRecoveryController
+import io.github.rsgarrido.sazanami.recovery.FileWriteRecoveryOutcome
+import io.github.rsgarrido.sazanami.recovery.FileWriteRecoveryState
+import io.github.rsgarrido.sazanami.recovery.exportMimeType
+import io.github.rsgarrido.sazanami.recovery.exportName
+import io.github.rsgarrido.sazanami.recovery.exportable
+import io.github.rsgarrido.sazanami.recovery.restorable
 
-internal const val OnlineLyricsRecoveryTag = "online_lyrics_recovery"
-internal const val OnlineLyricsRecoveryRestoreTag = "online_lyrics_recovery_restore"
-internal const val OnlineLyricsRecoveryExportTag = "online_lyrics_recovery_export"
-internal const val OnlineLyricsRecoveryDiscardTag = "online_lyrics_recovery_discard"
-internal const val OnlineLyricsRecoveryOutcomeTag = "online_lyrics_recovery_outcome"
+internal const val FileWriteRecoveryTag = "file_write_recovery"
+internal const val FileWriteRecoveryRestoreTag = "file_write_recovery_restore"
+internal const val FileWriteRecoveryExportTag = "file_write_recovery_export"
+internal const val FileWriteRecoveryDiscardTag = "file_write_recovery_discard"
+internal const val FileWriteRecoveryOutcomeTag = "file_write_recovery_outcome"
 
 private data class RecoveryExportRequest(val name: String, val mimeType: String)
 
@@ -68,12 +69,13 @@ private class CreateRecoveryDocument : ActivityResultContract<RecoveryExportRequ
 }
 
 /**
- * Offers resolving an interrupted embedded lyrics write: restore (after a new system write
- * permission for exactly that file), export the kept copy through the system's document picker,
- * postpone, or discard after confirmation. Registered globally, so it appears at app start.
+ * Offers resolving an interrupted journaled write (embedded lyrics, or a metadata edit that
+ * changed artwork): restore (after a new system write permission for exactly that file), export
+ * the kept copy through the system's document picker, postpone, or discard after confirmation.
+ * Registered once at the app root, independently of online features, so it appears at app start.
  */
 @Composable
-internal fun OnlineLyricsRecoveryHost(controller: OnlineLyricsFileRecoveryController) {
+internal fun FileWriteRecoveryHost(controller: FileWriteRecoveryController) {
     val state by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Saved, so a result delivered after recreation still reaches the item it was requested for.
@@ -89,7 +91,7 @@ internal fun OnlineLyricsRecoveryHost(controller: OnlineLyricsFileRecoveryContro
         pendingExport = null
         if (id != null) controller.export(id, uri)
     }
-    OnlineLyricsRecoveryDialog(
+    FileWriteRecoveryDialog(
         state = state,
         onRestore = { item ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -98,7 +100,7 @@ internal fun OnlineLyricsRecoveryHost(controller: OnlineLyricsFileRecoveryContro
                     pendingRestore = item.id
                     restoreLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
                 } catch (exception: Exception) {
-                    Log.w("OnlineLyrics", "Could not request write permission for recovery", exception)
+                    Log.w("FileWriteRecovery", "Could not request write permission for recovery", exception)
                     pendingRestore = null
                     controller.restore(item.id, granted = false)
                 }
@@ -112,7 +114,7 @@ internal fun OnlineLyricsRecoveryHost(controller: OnlineLyricsFileRecoveryContro
             try {
                 exportLauncher.launch(RecoveryExportRequest(item.exportName(), item.exportMimeType()))
             } catch (exception: Exception) {
-                Log.w("OnlineLyrics", "Could not open the document picker", exception)
+                Log.w("FileWriteRecovery", "Could not open the document picker", exception)
                 pendingExport = null
             }
         },
@@ -125,8 +127,8 @@ internal fun OnlineLyricsRecoveryHost(controller: OnlineLyricsFileRecoveryContro
 /** Stateless: shows [state]'s current item, or the last outcome once nothing is left to resolve. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun OnlineLyricsRecoveryDialog(
-    state: OnlineLyricsRecoveryState,
+internal fun FileWriteRecoveryDialog(
+    state: FileWriteRecoveryState,
     onRestore: (EmbeddedLyricsRecoveryItem) -> Unit,
     onExport: (EmbeddedLyricsRecoveryItem) -> Unit,
     onPostpone: (EmbeddedLyricsRecoveryItem) -> Unit,
@@ -140,10 +142,10 @@ internal fun OnlineLyricsRecoveryDialog(
     if (item == null) {
         if (outcome == null) return
         AlertDialog(
-            modifier = Modifier.testTag(OnlineLyricsRecoveryTag),
+            modifier = Modifier.testTag(FileWriteRecoveryTag),
             onDismissRequest = onDismissOutcome,
-            title = { Text(stringResource(R.string.online_lyrics_recovery_title)) },
-            text = { OutcomeText(outcome) },
+            title = { Text(stringResource(recoveryTitle(state.outcomeOperation))) },
+            text = { OutcomeText(outcome, state.outcomeOperation) },
             confirmButton = { TextButton(onClick = onDismissOutcome) { Text(stringResource(R.string.online_lyrics_recovery_close)) } }
         )
         return
@@ -152,7 +154,7 @@ internal fun OnlineLyricsRecoveryDialog(
         AlertDialog(
             onDismissRequest = { confirmingRestore = null },
             title = { Text(stringResource(R.string.online_lyrics_recovery_restore_title)) },
-            text = { Text(stringResource(R.string.online_lyrics_recovery_restore_detail)) },
+            text = { Text(stringResource(recoveryRestoreDetail(item.operation))) },
             confirmButton = {
                 TextButton(onClick = { confirmingRestore = null; onRestore(item) }) {
                     Text(stringResource(R.string.online_lyrics_recovery_restore))
@@ -177,17 +179,17 @@ internal fun OnlineLyricsRecoveryDialog(
         return
     }
     AlertDialog(
-        modifier = Modifier.testTag(OnlineLyricsRecoveryTag),
+        modifier = Modifier.testTag(FileWriteRecoveryTag),
         // Never dismissed by accident: the user chooses an action, or Later.
         onDismissRequest = {},
-        title = { Text(stringResource(R.string.online_lyrics_recovery_title)) },
+        title = { Text(stringResource(recoveryTitle(item.operation))) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val name = item.identity.displayName.ifBlank { item.targetPath.substringAfterLast('/') }
                 if (name.isNotBlank()) {
                     Text(stringResource(R.string.online_lyrics_recovery_file, name), style = MaterialTheme.typography.titleSmall)
                 }
-                Text(stringResource(recoveryStateMessage(item.state)))
+                Text(stringResource(recoveryStateMessage(item.state, item.operation)))
                 if (state.busy) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -198,7 +200,7 @@ internal fun OnlineLyricsRecoveryDialog(
                         Text(stringResource(R.string.online_lyrics_recovery_working))
                     }
                 } else if (outcome != null) {
-                    OutcomeText(outcome)
+                    OutcomeText(outcome, state.outcomeOperation)
                 }
             }
         },
@@ -211,20 +213,20 @@ internal fun OnlineLyricsRecoveryDialog(
                 TextButton(
                     onClick = { confirmingDiscard = item.id },
                     enabled = !state.busy,
-                    modifier = Modifier.testTag(OnlineLyricsRecoveryDiscardTag)
+                    modifier = Modifier.testTag(FileWriteRecoveryDiscardTag)
                 ) { Text(stringResource(R.string.online_lyrics_recovery_discard)) }
                 if (item.state.exportable()) {
                     TextButton(
                         onClick = { onExport(item) },
                         enabled = !state.busy,
-                        modifier = Modifier.testTag(OnlineLyricsRecoveryExportTag)
+                        modifier = Modifier.testTag(FileWriteRecoveryExportTag)
                     ) { Text(stringResource(R.string.online_lyrics_recovery_export)) }
                 }
                 if (item.state.restorable()) {
                     TextButton(
                         onClick = { confirmingRestore = item.id },
                         enabled = !state.busy,
-                        modifier = Modifier.testTag(OnlineLyricsRecoveryRestoreTag)
+                        modifier = Modifier.testTag(FileWriteRecoveryRestoreTag)
                     ) { Text(stringResource(R.string.online_lyrics_recovery_restore)) }
                 }
             }
@@ -233,16 +235,34 @@ internal fun OnlineLyricsRecoveryDialog(
 }
 
 @Composable
-private fun OutcomeText(outcome: OnlineLyricsRecoveryOutcome) {
+private fun OutcomeText(outcome: FileWriteRecoveryOutcome, operation: JournaledWriteOperation) {
     Text(
-        stringResource(recoveryOutcomeMessage(outcome)),
-        modifier = Modifier.testTag(OnlineLyricsRecoveryOutcomeTag).semantics { liveRegion = LiveRegionMode.Polite },
+        stringResource(recoveryOutcomeMessage(outcome, operation)),
+        modifier = Modifier.testTag(FileWriteRecoveryOutcomeTag).semantics { liveRegion = LiveRegionMode.Polite },
         color = if (recoveryOutcomeIsProblem(outcome)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     )
 }
 
-internal fun recoveryStateMessage(state: EmbeddedLyricsRecoveryState): Int = when (state) {
-    EmbeddedLyricsRecoveryState.INTERRUPTED -> R.string.online_lyrics_recovery_interrupted
+/** The dialog's title: which kind of write was interrupted. */
+internal fun recoveryTitle(operation: JournaledWriteOperation): Int = when (operation) {
+    JournaledWriteOperation.LYRICS -> R.string.online_lyrics_recovery_title
+    JournaledWriteOperation.ARTWORK -> R.string.file_recovery_artwork_title
+}
+
+/** What restoring undoes, confirmed before anything is written. */
+internal fun recoveryRestoreDetail(operation: JournaledWriteOperation): Int = when (operation) {
+    JournaledWriteOperation.LYRICS -> R.string.online_lyrics_recovery_restore_detail
+    JournaledWriteOperation.ARTWORK -> R.string.file_recovery_artwork_restore_detail
+}
+
+internal fun recoveryStateMessage(
+    state: EmbeddedLyricsRecoveryState,
+    operation: JournaledWriteOperation = JournaledWriteOperation.LYRICS
+): Int = when (state) {
+    EmbeddedLyricsRecoveryState.INTERRUPTED -> when (operation) {
+        JournaledWriteOperation.LYRICS -> R.string.online_lyrics_recovery_interrupted
+        JournaledWriteOperation.ARTWORK -> R.string.file_recovery_artwork_interrupted
+    }
     EmbeddedLyricsRecoveryState.CHANGED -> R.string.online_lyrics_recovery_changed
     EmbeddedLyricsRecoveryState.UNAVAILABLE -> R.string.online_lyrics_recovery_unavailable
     EmbeddedLyricsRecoveryState.BACKUP_DAMAGED -> R.string.online_lyrics_recovery_damaged
@@ -250,11 +270,17 @@ internal fun recoveryStateMessage(state: EmbeddedLyricsRecoveryState): Int = whe
     EmbeddedLyricsRecoveryState.UNCONFIRMED -> R.string.online_lyrics_recovery_unconfirmed
 }
 
-internal fun recoveryOutcomeMessage(outcome: OnlineLyricsRecoveryOutcome): Int = when (outcome) {
-    OnlineLyricsRecoveryOutcome.Restored -> R.string.online_lyrics_recovery_restored
-    is OnlineLyricsRecoveryOutcome.AlreadyResolved ->
-        if (outcome.writeCompleted) R.string.online_lyrics_recovery_already_written else R.string.online_lyrics_recovery_already_original
-    is OnlineLyricsRecoveryOutcome.NotRestored -> when (outcome.problem) {
+internal fun recoveryOutcomeMessage(
+    outcome: FileWriteRecoveryOutcome,
+    operation: JournaledWriteOperation = JournaledWriteOperation.LYRICS
+): Int = when (outcome) {
+    FileWriteRecoveryOutcome.Restored -> R.string.online_lyrics_recovery_restored
+    is FileWriteRecoveryOutcome.AlreadyResolved -> when {
+        !outcome.writeCompleted -> R.string.online_lyrics_recovery_already_original
+        operation == JournaledWriteOperation.ARTWORK -> R.string.file_recovery_artwork_already_written
+        else -> R.string.online_lyrics_recovery_already_written
+    }
+    is FileWriteRecoveryOutcome.NotRestored -> when (outcome.problem) {
         EmbeddedLyricsRecoveryProblem.NOT_FOUND -> R.string.online_lyrics_recovery_not_found
         EmbeddedLyricsRecoveryProblem.TARGET_UNVERIFIED -> R.string.online_lyrics_recovery_not_restored_unverified
         EmbeddedLyricsRecoveryProblem.CHANGED -> R.string.online_lyrics_recovery_not_restored_changed
@@ -265,15 +291,15 @@ internal fun recoveryOutcomeMessage(outcome: OnlineLyricsRecoveryOutcome): Int =
         EmbeddedLyricsRecoveryProblem.PLAYBACK_CONFLICT -> R.string.online_lyrics_recovery_not_restored_in_use
         EmbeddedLyricsRecoveryProblem.NOT_RECORDED -> R.string.online_lyrics_recovery_not_restored_not_recorded
     }
-    OnlineLyricsRecoveryOutcome.RestoreFailed -> R.string.online_lyrics_recovery_restore_failed
-    OnlineLyricsRecoveryOutcome.Exported -> R.string.online_lyrics_recovery_exported
-    OnlineLyricsRecoveryOutcome.ExportFailed -> R.string.online_lyrics_recovery_export_failed
-    OnlineLyricsRecoveryOutcome.Discarded -> R.string.online_lyrics_recovery_discarded
-    OnlineLyricsRecoveryOutcome.DiscardFailed -> R.string.online_lyrics_recovery_discard_failed
+    FileWriteRecoveryOutcome.RestoreFailed -> R.string.online_lyrics_recovery_restore_failed
+    FileWriteRecoveryOutcome.Exported -> R.string.online_lyrics_recovery_exported
+    FileWriteRecoveryOutcome.ExportFailed -> R.string.online_lyrics_recovery_export_failed
+    FileWriteRecoveryOutcome.Discarded -> R.string.online_lyrics_recovery_discarded
+    FileWriteRecoveryOutcome.DiscardFailed -> R.string.online_lyrics_recovery_discard_failed
 }
 
-internal fun recoveryOutcomeIsProblem(outcome: OnlineLyricsRecoveryOutcome): Boolean = when (outcome) {
-    OnlineLyricsRecoveryOutcome.Restored, is OnlineLyricsRecoveryOutcome.AlreadyResolved,
-    OnlineLyricsRecoveryOutcome.Exported, OnlineLyricsRecoveryOutcome.Discarded -> false
+internal fun recoveryOutcomeIsProblem(outcome: FileWriteRecoveryOutcome): Boolean = when (outcome) {
+    FileWriteRecoveryOutcome.Restored, is FileWriteRecoveryOutcome.AlreadyResolved,
+    FileWriteRecoveryOutcome.Exported, FileWriteRecoveryOutcome.Discarded -> false
     else -> true
 }

@@ -250,9 +250,23 @@ internal object EmbeddedLyricsFields {
      * lyrics, so it must hold nothing else). Equal fingerprints before and after a write
      * mean nothing but the lyrics field changed. Order is not significant.
      */
-    fun fingerprint(file: java.io.File, format: EmbeddedLyricsFileFormat, excluding: EmbeddedLyricsField): List<String> {
+    fun fingerprint(file: java.io.File, format: EmbeddedLyricsFileFormat, excluding: EmbeddedLyricsField): List<String> =
+        metadataFingerprint(file, format, pictures = true) { { field -> matches(field, excluding) } }
+
+    /**
+     * [fingerprint] with the excluded fields chosen per tag by [exclusion] (given the tag read
+     * from [file]), and with embedded pictures left out unless [pictures]: an artwork edit verifies
+     * the pictures separately, in order, and excludes their fields ([EmbeddedPictureInventory]).
+     */
+    internal fun metadataFingerprint(
+        file: java.io.File,
+        format: EmbeddedLyricsFileFormat,
+        pictures: Boolean,
+        exclusion: (Tag) -> (TagField) -> Boolean
+    ): List<String> {
         val extension = file.extension.ifBlank { format.extensions.first() }
         val tag = MetadataTagIO.readTag(file, extension)
+        val excluded: (TagField) -> Boolean = if (tag != null) exclusion(tag) else { _ -> false }
         val entries = mutableListOf<String>()
         fun add(kind: String, bytes: ByteArray) { entries += kind + ":" + digest(bytes) }
         when (tag) {
@@ -260,21 +274,23 @@ internal object EmbeddedLyricsFields {
                 val comments = tag.vorbisCommentTag
                 if (comments != null) {
                     entries += "vendor:" + comments.vendor.orEmpty()
-                    comments.fields.forEach { field -> if (!matches(field, excluding)) add("vorbis:" + field.id.uppercase(Locale.ROOT), field.rawContent) }
+                    comments.fields.forEach { field -> if (!excluded(field)) add("vorbis:" + field.id.uppercase(Locale.ROOT), field.rawContent) }
                 }
-                tag.images.forEach { picture -> add("picture", picture.rawContent) }
+                if (pictures) tag.images.forEach { picture -> add("picture", picture.rawContent) }
             }
             null -> Unit
             // ID3v1 has no generic field list (jaudiotagger refuses to enumerate it); its fields
             // are compared one by one below, so an MP3 with only a v1 tag is still fully covered.
             is ID3v1Tag -> check(format == EmbeddedLyricsFileFormat.MP3) { "ID3v1 tag outside an MP3 file" }
             else -> tag.fields.forEach { field ->
-                if (!matches(field, excluding)) add("field:" + field.id, raw(field))
+                if (!excluded(field)) add("field:" + field.id, raw(field))
             }
         }
-        tag?.artworkList.orEmpty().forEach { artwork ->
-            entries += "artwork:" + artwork.pictureType + ":" + artwork.mimeType.orEmpty() + ":" +
-                artwork.description.orEmpty() + ":" + digest(artwork.binaryData ?: ByteArray(0))
+        if (pictures) {
+            tag?.artworkList.orEmpty().forEach { artwork ->
+                entries += "artwork:" + artwork.pictureType + ":" + artwork.mimeType.orEmpty() + ":" +
+                    artwork.description.orEmpty() + ":" + digest(artwork.binaryData ?: ByteArray(0))
+            }
         }
         if (format == EmbeddedLyricsFileFormat.MP3) {
             val version1 = (AudioFileIO.readAs(file, extension) as? MP3File)?.iD3v1Tag

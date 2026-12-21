@@ -205,8 +205,6 @@ private const val NO_AUTHORIZATION = -1L
 @Composable
 internal fun OnlineLyricsSearchDialogHost(currentSong: Song?) {
     val host = LocalOnlineLyricsSearch.current ?: return
-    // Before the feature check: a kept copy is offered even where online lyrics are now unavailable.
-    host.recovery?.let { OnlineLyricsRecoveryHost(it) }
     val source = host.source ?: return
     val visibility by host.visibility.collectAsStateWithLifecycle()
     val context = LocalContext.current

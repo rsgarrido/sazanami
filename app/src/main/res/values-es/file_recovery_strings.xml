@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Recovery of an interrupted metadata edit that changed embedded artwork (journaled write). -->
+    <string name="file_recovery_artwork_title">Cambio de portada interrumpido</string>
+    <string name="file_recovery_artwork_interrupted">Se interrumpió el guardado de un cambio en la portada de este archivo de música, así que el archivo puede estar incompleto. Sazanami conservó una copia del archivo original. Al restaurar, esa copia se vuelve a escribir en el archivo de música.</string>
+    <string name="file_recovery_artwork_restore_detail">El archivo de música se reemplazará por la copia del original que conservó Sazanami. Se quitarán los cambios de portada y etiquetas del guardado interrumpido.</string>
+    <string name="file_recovery_artwork_already_written">El archivo de música ya contiene el cambio de portada completo y verificado. No hacía falta restaurar nada.</string>
+</resources>

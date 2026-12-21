@@ -116,9 +116,6 @@ class OnlineNetworkingArchitectureTest {
         // The explicitly opened lyrics search interface and its pure presentation rules.
         "ui/lyrics/OnlineLyricsSearchScreen.kt",
         "ui/lyrics/OnlineLyricsSearchPresentation.kt",
-        // Local recovery of an interrupted lyrics write into a music file: it uses only the
-        // recovery controller and state in online/lyricsearch, never networking (asserted below).
-        "ui/lyrics/OnlineLyricsRecoveryDialog.kt",
         // The explicitly opened artist picture search, its pure presentation rules, and Picture
         // info with the picture menu that opens the search; no networking (asserted below).
         ARTIST_PICTURE_SEARCH_SCREEN,
@@ -460,11 +457,17 @@ class OnlineNetworkingArchitectureTest {
             "ui/library/ArtistListScreen.kt",
             "data/ArtistFolderArtworkToken.kt",
             "ui/settings/BackupPresentation.kt",
-            // Playback-file coordination and lyrics-write recovery are local file safety only.
+            // Playback-file coordination, journaled lyrics and artwork writes, and their recovery
+            // (its controller, platform access and dialog) are local file safety only: recovery
+            // is composed and offered without any online feature.
             "data/PlaybackFileUsage.kt",
+            "data/JournaledFileCommit.kt",
             "data/EmbeddedLyricsFileWriter.kt",
+            "data/ArtworkMetadataFileWriter.kt",
             "data/EmbeddedLyricsRecovery.kt",
             "data/TagEditorRepository.kt",
+            "recovery/FileWriteRecovery.kt",
+            "ui/recovery/FileWriteRecoveryDialog.kt",
             // Saved artist pictures and their provenance, and their backups, are local data.
             "data/ArtistPictureRepository.kt",
             "data/SavedArtistPictureProvenance.kt",
@@ -482,8 +485,8 @@ class OnlineNetworkingArchitectureTest {
                 """HttpsURLConnection|HttpURLConnection|URLConnection|Socket|okhttp3|OkHttp\w*)\b"""
         )
         listOf(
-            "ui/lyrics/OnlineLyricsRecoveryDialog.kt",
-            "online/lyricsearch/OnlineLyricsFileRecovery.kt",
+            "ui/recovery/FileWriteRecoveryDialog.kt",
+            "recovery/FileWriteRecovery.kt",
             ARTIST_PICTURE_SEARCH_SCREEN,
             ARTIST_PICTURE_SEARCH_PRESENTATION,
             ARTIST_PICTURE_INFO

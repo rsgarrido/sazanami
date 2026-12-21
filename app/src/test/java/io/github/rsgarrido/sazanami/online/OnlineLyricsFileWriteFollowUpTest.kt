@@ -7,8 +7,8 @@ import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryState
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsTargetIdentity
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsDisplayedSource
-import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileRecovering
-import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileRecoveryController
+import io.github.rsgarrido.sazanami.recovery.FileWriteRecovering
+import io.github.rsgarrido.sazanami.recovery.FileWriteRecoveryController
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteStatus
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWritten
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsOverrideRemoval
@@ -41,7 +41,7 @@ class OnlineLyricsFileWriteFollowUpTest {
     )
 
     /** The journals found on disk: none until the write fails to restore. */
-    private class CountingRecovering : OnlineLyricsFileRecovering {
+    private class CountingRecovering : FileWriteRecovering {
         @Volatile var items: List<EmbeddedLyricsRecoveryItem> = emptyList()
         val checks = AtomicInteger()
 
@@ -65,11 +65,11 @@ class OnlineLyricsFileWriteFollowUpTest {
         OnlineLyricsFileWritten(true, false, OnlineLyricsDisplayedSource.EMBEDDED, OnlineLyricsOverrideRemoval.NotApplicable)
     )
 
-    private fun followUpTest(block: suspend (CountingRecovering, OnlineLyricsFileRecoveryController, MutableList<Song>) -> Unit) = runBlocking {
+    private fun followUpTest(block: suspend (CountingRecovering, FileWriteRecoveryController, MutableList<Song>) -> Unit) = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val recovering = CountingRecovering()
-            val recovery = OnlineLyricsFileRecoveryController(scope, recovering)
+            val recovery = FileWriteRecoveryController(scope, recovering)
             block(recovering, recovery, mutableListOf())
         } finally {
             scope.cancel()

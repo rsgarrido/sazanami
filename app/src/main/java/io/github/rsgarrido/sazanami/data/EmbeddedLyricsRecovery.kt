@@ -55,7 +55,13 @@ internal data class EmbeddedLyricsWriteJournal(
     val writtenSize: Long,
     val writtenSha256: String,
     val createdAtMillis: Long,
-    val state: EmbeddedLyricsCommitState = EmbeddedLyricsCommitState.UNVERIFIED
+    val state: EmbeddedLyricsCommitState = EmbeddedLyricsCommitState.UNVERIFIED,
+    /**
+     * What the commit changed. Stored as an optional property of the same version, so a journal
+     * stays readable (and keeps blocking writes and playback) for builds that predate it, and a
+     * journal without it is a lyrics write.
+     */
+    val operation: JournaledWriteOperation = JournaledWriteOperation.LYRICS
 ) {
     /** Durably replaces this journal in [directory] with one in [state]; throws if it cannot. */
     fun record(directory: File, state: EmbeddedLyricsCommitState): EmbeddedLyricsWriteJournal =
@@ -78,6 +84,7 @@ internal data class EmbeddedLyricsWriteJournal(
             setProperty("writtenSha256", writtenSha256)
             setProperty("createdAtMillis", createdAtMillis.toString())
             setProperty("state", state.name)
+            setProperty("operation", operation.key)
         }
         val temporary = File(directory, "$JOURNAL.tmp")
         FileOutputStream(temporary).use { output ->
@@ -117,7 +124,8 @@ internal data class EmbeddedLyricsWriteJournal(
                 createdAtMillis = properties.getProperty("createdAtMillis")!!.toLong(),
                 // Missing (an earlier journal) or unknown: nothing confirms what reached storage.
                 state = EmbeddedLyricsCommitState.entries.firstOrNull { it.name == properties.getProperty("state") }
-                    ?: EmbeddedLyricsCommitState.UNVERIFIED
+                    ?: EmbeddedLyricsCommitState.UNVERIFIED,
+                operation = JournaledWriteOperation.fromKey(properties.getProperty("operation"))
             )
         } catch (_: Exception) {
             null
@@ -183,7 +191,9 @@ data class EmbeddedLyricsRecoveryItem(
     val targetPath: String,
     val identity: EmbeddedLyricsTargetIdentity,
     val state: EmbeddedLyricsRecoveryState,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    /** What the interrupted write changed, so it is described (and followed up) correctly. */
+    val operation: JournaledWriteOperation = JournaledWriteOperation.LYRICS
 )
 
 enum class EmbeddedLyricsRecoveryProblem {
@@ -232,8 +242,9 @@ internal interface EmbeddedLyricsRecoveryHooks {
 }
 
 /**
- * Finds and resolves commits [EmbeddedLyricsFileWriter] could not finish, for example because the
- * process died while the original was being written. A journal is resolved automatically only
+ * Finds and resolves commits [JournaledFileCommit] could not finish (embedded lyrics writes and
+ * artwork-changing metadata edits share its work root), for example because the process died
+ * while the original was being written. A journal is resolved automatically only
  * when the target is byte-identical (by digest) to the recorded original or to the verified new
  * file, and its recorded state says that content is on storage: no byte was written yet, or the
  * new file was synced. An [EmbeddedLyricsCommitState.UNVERIFIED] journal whose target reads as a
@@ -265,7 +276,7 @@ internal class EmbeddedLyricsRecovery(
      * the library can be asked to rescan a file whose interrupted process never did.
      */
     fun pending(
-        onCompleted: (targetPath: String, identity: EmbeddedLyricsTargetIdentity) -> Unit = { _, _ -> }
+        onCompleted: (targetPath: String, identity: EmbeddedLyricsTargetIdentity, operation: JournaledWriteOperation) -> Unit = { _, _, _ -> }
     ): List<EmbeddedLyricsRecoveryItem> = journaled().take(MAX_PENDING).mapNotNull { (directory, journal) ->
         if (journal == null) {
             return@mapNotNull EmbeddedLyricsRecoveryItem(directory.name, "", EmbeddedLyricsTargetIdentity.UNKNOWN,
@@ -286,7 +297,7 @@ internal class EmbeddedLyricsRecovery(
                     } else {
                         directory.deleteRecursively()
                         playback.clearUnresolved(keys)
-                        if (classification == Classification.WRITTEN) onCompleted(journal.targetPath, journal.identity)
+                        if (classification == Classification.WRITTEN) onCompleted(journal.targetPath, journal.identity, journal.operation)
                         return@mapNotNull null
                     }
                 }
@@ -302,7 +313,7 @@ internal class EmbeddedLyricsRecovery(
                 Classification.BACKUP_DAMAGED -> EmbeddedLyricsRecoveryState.BACKUP_DAMAGED.also { playback.settleInterruptedWrite(keys) }
             }
         }
-        EmbeddedLyricsRecoveryItem(directory.name, journal.targetPath, journal.identity, state, journal.createdAtMillis)
+        EmbeddedLyricsRecoveryItem(directory.name, journal.targetPath, journal.identity, state, journal.createdAtMillis, journal.operation)
     }
 
     /**
