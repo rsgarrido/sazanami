@@ -137,7 +137,7 @@ class OnlineHttpTransport internal constructor(
                 connector.prepare(
                     OnlineConnectionRequest(
                         url = endpoint.url,
-                        headers = requestHeaders(request),
+                        headers = requestHeaders(request, endpoint),
                         connectTimeoutMillis = config.connectTimeoutMillis,
                         readTimeoutMillis = config.readTimeoutMillis
                     )
@@ -222,8 +222,9 @@ class OnlineHttpTransport internal constructor(
         }
     }
 
-    private fun requestHeaders(request: OnlineHttpRequest): Map<String, String> = buildMap {
-        putAll(request.headers)
+    private fun requestHeaders(request: OnlineHttpRequest, endpoint: OnlineEndpoint): Map<String, String> = buildMap {
+        // A provider's own headers are meant for its API, not for a host it redirects to.
+        if (!endpoint.isRedirectOnly) putAll(request.headers)
         put("User-Agent", config.userAgent)
         put("Accept", request.acceptedContentTypes.sorted().joinToString(", "))
     }

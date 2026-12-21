@@ -113,6 +113,62 @@ class OnlineEndpointPathPolicyTest {
         policy.narrowedTo(mapOf("media.example.org" to setOf("/files/thumb/"), "open.example.org" to setOf("/a")))
     }
 
+    @Test fun redirectOnlyHostsAreReachedOnlyByRedirectAtAnExactPath() {
+        val provider = OnlineEndpointPolicy(
+            allowedHosts = setOf("api.example.org"),
+            redirectOnlyPaths = mapOf("store.example.org" to setOf("/files/"))
+        )
+        val narrowed = provider.narrowedTo(
+            paths = mapOf("api.example.org" to setOf("/a")),
+            redirectOnly = mapOf("store.example.org" to setOf("/files/a.jpg"))
+        )
+        val from = narrowed.validate("https://api.example.org/a")
+        assertFalse(from.isRedirectOnly)
+        val stored = narrowed.resolveRedirect(from, "https://store.example.org/files/a.jpg")
+        assertTrue(stored.isRedirectOnly)
+        assertFalse(narrowed.resolveRedirect(stored, "https://api.example.org/a").isRedirectOnly)
+
+        fun assertRefused(block: () -> Unit) = try {
+            block()
+            fail("Expected rejection")
+        } catch (_: OnlineEndpointRejectedException) {
+        }
+        assertRefused { narrowed.validate("https://store.example.org/files/a.jpg") }
+        listOf("/files/b.jpg", "/files/", "/files/a.jpg/", "/files/a.jpg?x", "/files/x/../a.jpg", "/files/%61.jpg").forEach { path ->
+            assertRefused { narrowed.resolveRedirect(from, "https://store.example.org$path") }
+        }
+        // The provider's outer limit grants nothing, nor does narrowing that names no destination.
+        listOf(provider, provider.narrowedTo(mapOf("api.example.org" to setOf("/a")))).forEach { policy ->
+            listOf("/files/a.jpg", "/files/").forEach { path ->
+                assertRefused { policy.resolveRedirect(from, "https://store.example.org$path") }
+            }
+        }
+    }
+
+    @Test fun redirectOnlyConfigurationIsValidated() {
+        val provider = OnlineEndpointPolicy(
+            allowedHosts = setOf("api.example.org"),
+            redirectOnlyPaths = mapOf("store.example.org" to setOf("/files/"))
+        )
+        val api = mapOf("api.example.org" to setOf("/a"))
+        listOf<() -> Unit>(
+            { OnlineEndpointPolicy(setOf("api.example.org"), redirectOnlyPaths = mapOf("api.example.org" to setOf("/a"))) },
+            { OnlineEndpointPolicy(setOf("api.example.org"), redirectOnlyPaths = mapOf("*.example.org" to setOf("/a"))) },
+            { OnlineEndpointPolicy(setOf("api.example.org"), redirectOnlyPaths = mapOf("store.example.org" to emptySet())) },
+            { OnlineEndpointPolicy(setOf("api.example.org"), redirectOnlyPaths = mapOf("store.example.org" to setOf("/a/../b"))) },
+            { provider.narrowedTo(api, mapOf("other.example.org" to setOf("/files/a"))) },
+            { provider.narrowedTo(api, mapOf("store.example.org" to setOf("/other/a"))) },
+            { provider.narrowedTo(mapOf("store.example.org" to setOf("/files/a"))) },
+            { policy.narrowedTo(mapOf("api.example.org" to setOf("/w/api.php")), mapOf("store.example.org" to setOf("/files/a"))) }
+        ).forEachIndexed { index, configure ->
+            try {
+                configure()
+                fail("Expected a refusal of case $index")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+    }
+
     @Test fun ruleConfigurationIsValidated() {
         listOf(
             mapOf("other.example.org" to setOf("/a")),

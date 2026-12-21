@@ -98,7 +98,13 @@ class OnlineNetworkingArchitectureTest {
             // Each provider is described once, in a file reviewed against its published terms.
             "Online providers are defined only in their approved descriptor files",
             Regex("""(?<!class )\bOnlineProviderDescriptor\s*\("""),
-            only(LRCLIB_PROVIDER, MUSICBRAINZ_PROVIDER, WIKIMEDIA_PROVIDER)
+            only(LRCLIB_PROVIDER, MUSICBRAINZ_PROVIDER, WIKIMEDIA_PROVIDER, COVER_ART_PROVIDER)
+        ),
+        Rule(
+            // Album artwork is stored on another host than the one that is asked for it.
+            "Only the Cover Art Archive follows redirects to a host it cannot request",
+            Regex("""\b(redirectOnlyPaths|redirectOnly)\s*="""),
+            only("online/OnlineEndpointPolicy.kt", COVER_ART_PROVIDER, COVER_ART_REQUESTS)
         )
     )
 
@@ -147,12 +153,19 @@ class OnlineNetworkingArchitectureTest {
         assertTrue(matches("online/lyrics/LrclibClient.kt", """\bscope\s*\.\s*request\s*\("""))
         assertTrue(matches(MUSICBRAINZ_CLIENT, """\bscope\s*\.\s*request\s*\("""))
         assertTrue(matches(WIKIMEDIA_CLIENT, """\bscope\s*\.\s*request\s*\("""))
+        assertTrue(matches(COVER_ART_PROVIDER, """\bOnlineProviderDescriptor\s*\("""))
+        assertTrue(matches(COVER_ART_PROVIDER, """\bredirectOnlyPaths\s*="""))
+        assertTrue(matches(COVER_ART_REQUESTS, """\bredirectOnly\s*="""))
+        assertTrue(matches(COVER_ART_CLIENT, """\bscope\s*\.\s*request\s*\("""))
     }
 
     @Test
     fun catalogProvidersReachTheNetworkOnlyThroughAuthorizedOperations() {
         val catalogSources = sources.filterKeys { path -> CATALOG_PACKAGES.any(path::startsWith) }
-        listOf(MUSICBRAINZ_PROVIDER, WIKIMEDIA_PROVIDER, MUSICBRAINZ_CLIENT, WIKIMEDIA_CLIENT, ARTIST_PICTURE_SOURCE).forEach { path ->
+        listOf(
+            MUSICBRAINZ_PROVIDER, WIKIMEDIA_PROVIDER, COVER_ART_PROVIDER,
+            MUSICBRAINZ_CLIENT, WIKIMEDIA_CLIENT, COVER_ART_CLIENT, ARTIST_PICTURE_SOURCE
+        ).forEach { path ->
             assertTrue("Expected $path to be found", path in catalogSources)
         }
         // Requests go through OnlineOperationScope, which holds the feature's ticket and uses the
@@ -171,14 +184,14 @@ class OnlineNetworkingArchitectureTest {
                 !bypass.containsMatchIn("val digest = MessageDigest.getInstance(algorithm)")
         )
         // Every client call takes an operation scope; each one sends at most one request.
-        listOf(MUSICBRAINZ_CLIENT, WIKIMEDIA_CLIENT).forEach { path ->
+        listOf(MUSICBRAINZ_CLIENT, WIKIMEDIA_CLIENT, COVER_ART_CLIENT).forEach { path ->
             val code = source(path).code
             val scoped = Regex("""\bsuspend\s+fun\s+\w+\s*\(\s*scope\s*:\s*OnlineOperationScope\b""").findAll(code).count()
             val functions = Regex("""\bsuspend\s+fun\b""").findAll(code).count()
             assertEquals("Every request function in $path needs an operation scope", functions, scoped)
         }
         // Each catalog provider is a single shared descriptor, so all features share its pacing.
-        listOf(MUSICBRAINZ_PROVIDER, WIKIMEDIA_PROVIDER).forEach { path ->
+        listOf(MUSICBRAINZ_PROVIDER, WIKIMEDIA_PROVIDER, COVER_ART_PROVIDER).forEach { path ->
             assertEquals(
                 "$path must define exactly one descriptor",
                 1,
@@ -189,10 +202,10 @@ class OnlineNetworkingArchitectureTest {
 
     @Test
     fun albumArtworkHasNoEntryPointYet() {
-        // Release requests exist for the MusicBrainz client only: no source, session, setting or
+        // The MusicBrainz and Cover Art Archive clients exist, but no source, session, setting or
         // build type starts them, so no build can offer the feature or ask consent for it.
         assertEquals(
-            setOf(MUSICBRAINZ_PROVIDER),
+            setOf(MUSICBRAINZ_PROVIDER, COVER_ART_PROVIDER),
             sources.filter { (_, s) -> Regex("""\bOnlineFeature\s*\.\s*ALBUM_ARTWORK\b""").containsMatchIn(s.code) }.keys
         )
         val releaseCalls = Regex("""\b(searchReleases|lookupRelease)\s*\(""")
@@ -203,8 +216,42 @@ class OnlineNetworkingArchitectureTest {
         listOf("debug", "release", "benchmark").forEach { buildType ->
             assertFalse(releaseCalls.containsMatchIn(buildTypeSource(buildType, ARTIST_PICTURES_DEVELOPMENT_HOOK).code))
         }
-        // Nothing reaches for artwork: no cover provider exists.
-        assertTrue(sources.none { (_, s) -> s.strings.any { it.contains("coverartarchive", ignoreCase = true) } })
+        val coverArt = Regex("""\bCoverArt\w*|\bonline\.coverart\b""")
+        assertEquals(
+            "Nothing outside its package uses the Cover Art Archive",
+            emptySet<String>(),
+            sources.filter { (path, s) -> !path.startsWith(COVER_ART_PACKAGE) && coverArt.containsMatchIn(s.code) }.keys
+        )
+        listOf("debug", "release", "benchmark").forEach { buildType ->
+            val users = buildTypeSources(buildType).filter { (_, s) -> coverArt.containsMatchIn(s.code) || releaseCalls.containsMatchIn(s.code) }
+            assertEquals("$buildType must not register album artwork", emptySet<String>(), users.keys)
+        }
+    }
+
+    @Test
+    fun coverArtRequestsAreBuiltDownloadedAndVerifiedOnlyInTheirPackage() {
+        val coverSources = sources.filterKeys { it.startsWith(COVER_ART_PACKAGE) }
+        listOf(COVER_ART_PROVIDER, COVER_ART_REQUESTS, COVER_ART_CLIENT, COVER_ART_DOWNLOAD).forEach { path ->
+            assertTrue("Expected $path to be found", path in coverSources)
+        }
+        // No assignment, persistence, backup, embedding, image loading or artist picture code.
+        val outOfScope = Regex(
+            """\b(AlbumArtwork\w*|ArtistPicture\w*|Wikimedia\w*|Commons\w*|VisualAsset\w*|AppDatabase|\w+Dao|Backup\w*|""" +
+                """JournaledFileCommit|TagEditorRepository|LibraryController|ContentResolver|contentResolver|Uri|""" +
+                """BitmapFactory|ImageRequest|AsyncImage|coil3?)\b"""
+        )
+        assertEquals(emptySet<String>(), coverSources.filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys)
+        // Requests come only from the builder, so an address in a response can never become one.
+        assertEquals(
+            setOf(COVER_ART_REQUESTS),
+            coverSources.filter { (_, s) -> Regex("""\bOnlineHttpRequest\s*\(""").containsMatchIn(s.code) }.keys
+        )
+        val downloader = source(COVER_ART_DOWNLOAD).code
+        assertTrue(Regex("""\bOnlineImageInspector\s*\.\s*inspect\s*\(""").containsMatchIn(downloader))
+        // The Internet Archive is named once, as an exact host.
+        val archive = sources.flatMap { (path, s) -> s.strings.filter { it.contains("archive.org") }.map { path to it } }
+        assertEquals(setOf(COVER_ART_PROVIDER to "coverartarchive.org", COVER_ART_PROVIDER to "archive.org"), archive.toSet())
+        assertEquals(2, archive.size)
     }
 
     @Test
@@ -257,9 +304,10 @@ class OnlineNetworkingArchitectureTest {
         val importer = source(ARTIST_PICTURE_IMPORT).code
         assertTrue(Regex("""\bstore\s*\.\s*importFile\s*\(""").containsMatchIn(importer))
         assertFalse(Regex("""\.\s*import\s*\(""").containsMatchIn(importer))
-        // Downloads are made by the Wikimedia client alone, into the operation's staging.
+        // Downloads are made by the Wikimedia and Cover Art Archive clients alone, into the
+        // operation's staging.
         val stagers = sources.filter { (_, source) -> Regex("""\.\s*stage\s*\(""").containsMatchIn(source.code) }.keys
-        assertEquals(setOf(WIKIMEDIA_CLIENT), stagers)
+        assertEquals(setOf(WIKIMEDIA_CLIENT, COVER_ART_CLIENT), stagers)
         // Locally produced staging is for the debug build's synthetic source only.
         val localStagers = sources.filter { (path, source) ->
             path != "online/OnlineOperationManager.kt" && Regex("""\bstageLocal\s*\(""").containsMatchIn(source.code)
@@ -553,6 +601,8 @@ class OnlineNetworkingArchitectureTest {
                 // The approved artist-picture endpoint bases.
                 MUSICBRAINZ_PROVIDER,
                 WIKIMEDIA_PROVIDER,
+                // The Cover Art Archive endpoint base; not approved for any release.
+                COVER_ART_PROVIDER,
                 // Base of the license deed links derived for accepted pictures; never fetched.
                 ARTIST_PICTURE_LICENSE
             ),
@@ -572,6 +622,11 @@ class OnlineNetworkingArchitectureTest {
             "Only the fixed Wikidata and Commons API base addresses may appear in their descriptor",
             listOf("https://${'$'}WIKIDATA_HOST", "https://${'$'}COMMONS_HOST"),
             source(WIKIMEDIA_PROVIDER).strings.filter(webAddress::containsMatchIn)
+        )
+        assertEquals(
+            "Only the fixed Cover Art Archive base address may appear in its descriptor",
+            listOf("https://${'$'}HOST"),
+            source(COVER_ART_PROVIDER).strings.filter(webAddress::containsMatchIn)
         )
         assertEquals(
             "Only the fixed Creative Commons base address may appear in the license policy",
@@ -632,6 +687,14 @@ class OnlineNetworkingArchitectureTest {
         return KotlinSource.parse(file.readText())
     }
 
+    /** Every Kotlin source a build type adds to the main ones. */
+    private fun buildTypeSources(buildType: String): Map<String, KotlinSource> {
+        val directory = File(root.path.replace("src/main/java", "src/$buildType/java").replace("src\\main\\java", "src\\$buildType\\java"))
+        check(directory.isDirectory) { "Missing $buildType sources" }
+        return directory.walkTopDown().filter { it.isFile && it.extension == "kt" }
+            .associate { it.relativeTo(directory).invariantSeparatorsPath to KotlinSource.parse(it.readText()) }
+    }
+
     private companion object {
         const val LRCLIB_PROVIDER = "online/lyrics/LrclibProvider.kt"
         const val LYRICS_SEARCH_PACKAGE = "online/lyricsearch/"
@@ -658,11 +721,17 @@ class OnlineNetworkingArchitectureTest {
         const val ARTIST_PICTURE_SEARCH_SCREEN = "ui/library/OnlineArtistPictureSearchScreen.kt"
         const val ARTIST_PICTURE_SEARCH_PRESENTATION = "ui/library/OnlineArtistPicturePresentation.kt"
         const val ARTIST_PICTURE_INFO = "ui/library/ArtistPictureInfo.kt"
+        const val COVER_ART_PACKAGE = "online/coverart/"
+        const val COVER_ART_PROVIDER = "online/coverart/CoverArtArchiveProvider.kt"
+        const val COVER_ART_REQUESTS = "online/coverart/CoverArtRequests.kt"
+        const val COVER_ART_CLIENT = "online/coverart/CoverArtArchiveClient.kt"
+        const val COVER_ART_DOWNLOAD = "online/coverart/CoverArtDownload.kt"
         const val IMAGES_PACKAGE = "online/images/"
         const val IMAGE_INSPECTOR = "online/images/OnlineImageInspector.kt"
         const val MUSICBRAINZ_RELEASE_PARSER = "online/musicbrainz/MusicBrainzReleaseParser.kt"
         const val MUSICBRAINZ_RELEASE_MODELS = "online/musicbrainz/MusicBrainzReleaseModels.kt"
-        val CATALOG_PACKAGES = listOf("online/catalog/", "online/musicbrainz/", "online/wikimedia/", "online/artistpictures/", IMAGES_PACKAGE)
+        val CATALOG_PACKAGES = listOf("online/catalog/", "online/musicbrainz/", "online/wikimedia/", "online/artistpictures/",
+            IMAGES_PACKAGE, COVER_ART_PACKAGE)
     }
 
     /** Kotlin source split into code (comments and literals removed) and string literal contents. */

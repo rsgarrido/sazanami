@@ -208,6 +208,26 @@ class OnlineHttpTransportTest {
         }
     }
 
+    @Test fun requestHeadersAreNotForwardedToARedirectOnlyHost() {
+        val policy = OnlineEndpointPolicy(
+            allowedHosts = setOf("api.example.org", "cdn.example.org"),
+            redirectOnlyPaths = mapOf("store.example.net" to setOf("/a.json"))
+        )
+        val script = ArrayDeque(listOf(redirect("https://cdn.example.org/a"), redirect("https://store.example.net/a.json"), json()))
+        transportTest(respond = { script.removeFirst() }) { env ->
+            val request = OnlineHttpRequest(
+                OnlineFeature.LYRICS, "https://api.example.org/a", policy, setOf("application/json"), 1024L,
+                headers = mapOf("X-Example" to "value")
+            )
+            val result = env.transport.fetchBytes(env.ticket(), request)
+            assertTrue("$result", result is OnlineHttpResult.Success)
+            assertEquals(listOf("api.example.org", "cdn.example.org", "store.example.net"), env.connector.hosts)
+            // The provider's own hosts keep receiving them, as before.
+            assertEquals(listOf("value", "value", null), env.connector.requests.map { it.headers["X-Example"] })
+            assertEquals(setOf("User-Agent", "Accept"), env.connector.requests.last().headers.keys)
+        }
+    }
+
     @Test fun invalidRedirectDestinationsAreNeverConnected() {
         listOf(
             "http://cdn.example.org/a",
