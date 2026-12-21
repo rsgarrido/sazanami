@@ -324,7 +324,9 @@ internal class OnlineArtistPictureAssigner(
 
     /**
      * Drops a pending confirmation and cancels an assignment that has not reached its commit
-     * boundary; its imported asset is deleted. A committed assignment is never undone.
+     * boundary; its imported asset is deleted. A committed assignment is never undone. The
+     * cancelled assignment's outcome is reported only after it has stopped: as assigned if it had
+     * already committed, otherwise once its imported asset has been deleted.
      */
     fun cancel(): Unit = synchronized(lock) {
         pending = null
@@ -412,7 +414,16 @@ internal class OnlineArtistPictureAssigner(
             attempt.operation = operation
             if (attempt.cancelled) operation.cancel()
         }
-        val result = operation.await()
+        val result = try {
+            operation.await()
+        } catch (cancelled: CancellationException) {
+            // Cancelling the attempt cancels its operation, but the outcome is reported only once
+            // that operation has ended: by then a commit it made is recorded in [Attempt.assigned],
+            // and an asset it imported before its commit boundary has already been deleted.
+            operation.cancel()
+            withContext(NonCancellable) { operation.await() }
+            throw cancelled
+        }
         attempt.assigned?.let { return it }
         return when (result) {
             is OnlineOperationResult.Completed -> result.value

@@ -297,9 +297,45 @@ class OnlineArtistPictureAssignerTest {
         respondWithImage()
         store.onImport = { assigner.cancel() }
         assertEquals(ArtistPictureAssignmentProblem.CANCELLED, assigner.confirm(confirmation).await().problem())
-        assertEquals(manualReference, repository.get(key)!!.assetReference)
+        // The outcome is reported only after the cancelled operation has cleaned up after itself.
+        assertEquals(1, store.imported.size)
         assertEquals(store.imported, store.deleted)
         assertTrue(manualReference !in store.deleted)
+        val kept = repository.get(key)!!
+        assertEquals(manualReference, kept.assetReference)
+        assertNull(kept.provenance)
+        assertEquals(0, env.manager.staging().stagedCount)
+    }
+
+    @Test fun cancellingAtTheCommitBoundaryDeletesOnlyTheNewAsset() = assignerTest {
+        assignManualPicture()
+        val confirmation = assigner.assign(target, option).await().confirmation()
+        respondWithImage()
+        // Cancelled after the import, while the commit is about to check its guard.
+        assignments.beforeCommit = { assigner.cancel() }
+        assertEquals(ArtistPictureAssignmentProblem.CANCELLED, assigner.confirm(confirmation).await().problem())
+        assertEquals(1, store.imported.size)
+        assertEquals(store.imported, store.deleted)
+        assertTrue(manualReference !in store.deleted)
+        val kept = repository.get(key)!!
+        assertEquals(manualReference, kept.assetReference)
+        assertNull(kept.provenance)
+        assertEquals(0, env.manager.staging().stagedCount)
+    }
+
+    @Test fun cancellingAfterTheCommitKeepsAndReportsTheSavedPicture() = assignerTest {
+        assignManualPicture()
+        val confirmation = assigner.assign(target, option).await().confirmation()
+        respondWithImage()
+        // Cancelled once the write has happened, before the attempt has recorded it.
+        assignments.afterCommit = { assigner.cancel() }
+        val assigned = assigner.confirm(confirmation).await().assigned()
+        val saved = repository.get(key)!!
+        assertEquals(store.imported.single(), saved.assetReference)
+        assertEquals(assigned.assetReference, saved.assetReference)
+        assertEquals(assigned.provenance, saved.provenance)
+        // Only the replaced manual picture is deleted, never the committed one.
+        assertEquals(listOf(manualReference), store.deleted.toList())
         assertEquals(0, env.manager.staging().stagedCount)
     }
 
