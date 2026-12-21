@@ -39,7 +39,7 @@ object MusicBrainzResponseParser {
     private const val WIKIDATA_RELATION = "wikidata"
     private const val URL_TARGET = "url"
     private val PARTIAL_DATE = Regex("^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$")
-    private val COUNTRY = Regex("^[A-Z]{2}$")
+    internal val COUNTRY = Regex("^[A-Z]{2}$")
 
     fun parseSearch(body: ByteArray, contentType: OnlineContentType?): MusicBrainzArtistSearchPage {
         val root = OnlineCatalogJson.parse(body, contentType) as? JsonObject
@@ -103,14 +103,14 @@ object MusicBrainzResponseParser {
         )
     }
 
-    private fun date(element: JsonElement?): String? =
+    internal fun date(element: JsonElement?): String? =
         element.optionalText(MAX_SHORT_FIELD_LENGTH)?.takeIf(PARTIAL_DATE::matches)
 
     /** An integer 0–100; older responses sent it as a numeric string. Anything else is unknown. */
-    private fun score(element: JsonElement?): Int? =
+    internal fun score(element: JsonElement?): Int? =
         element.optionalPrimitive()?.content?.toIntOrNull()?.takeIf { it in 0..100 }
 
-    private fun count(element: JsonElement?): Int? =
+    internal fun count(element: JsonElement?): Int? =
         element.optionalPrimitive()?.takeUnless { it.isString }?.content?.toIntOrNull()?.takeIf { it >= 0 }
 
     /** Null for any relationship that is not a current Wikidata URL link. */

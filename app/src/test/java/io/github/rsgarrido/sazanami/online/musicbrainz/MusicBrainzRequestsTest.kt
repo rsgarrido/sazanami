@@ -42,7 +42,9 @@ class MusicBrainzRequestsTest {
         val request = valid(search("  Sazanami Test  "))
         assertEquals("https://musicbrainz.org/ws/2/artist?query=Sazanami%20Test&limit=10&fmt=json", request.url)
         assertEquals(feature, request.feature)
-        assertSame(MusicBrainzProvider.descriptor.endpointPolicy, request.endpointPolicy)
+        // The artist part of the shared provider's endpoints, so no redirect can leave it.
+        assertSame(MusicBrainzProvider.artistEndpoints, request.endpointPolicy)
+        assertTrue(request.endpointPolicy.isWithin(MusicBrainzProvider.descriptor.endpointPolicy))
         assertEquals(setOf("application/json"), request.acceptedContentTypes)
         assertEquals(MusicBrainzProvider.MAX_SEARCH_RESPONSE_BYTES, request.maxResponseBytes)
         assertTrue("No extra headers", request.headers.isEmpty())

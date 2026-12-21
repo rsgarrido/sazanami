@@ -13,8 +13,9 @@ import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResult
  * the feature's authorization, and every request goes through the shared MusicBrainz throttle and
  * the online transport. Each call sends at most one request and never retries.
  *
- * Any feature listed in [MusicBrainzProvider.FEATURES] may call these; the operation's feature is
- * what the request is made for. Cancelling the operation cancels the request; if authorization
+ * Artist requests are for [MusicBrainzProvider.ARTIST_FEATURES] and release requests for
+ * [MusicBrainzProvider.RELEASE_FEATURES]: the operation's feature is what the request is made for,
+ * and one feature's consent never covers the other's requests. Cancelling the operation cancels the request; if authorization
  * ends, the scope throws and no result is returned. Nothing is cached, logged or saved here.
  */
 object MusicBrainzClient {
@@ -48,6 +49,49 @@ object MusicBrainzClient {
             is OnlineCatalogRequest.Valid -> built.request
         }
         return when (val result = scope.request(MusicBrainzProvider.descriptor, request, MusicBrainzLookupReader(artist))) {
+            is OnlineHttpResult.Success -> OnlineCatalogResult.Found(result.body)
+            is OnlineHttpResult.HttpError -> if (result.statusCode == HTTP_NOT_FOUND) {
+                OnlineCatalogResult.NotFound
+            } else {
+                OnlineCatalogResult.Failed(OnlineCatalogFailures.http(result, RATE_LIMIT_STATUSES))
+            }
+            is OnlineHttpResult.Failure -> OnlineCatalogResult.Failed(OnlineCatalogFailures.transport(result))
+        }
+    }
+
+    /**
+     * Text-only candidates, each an individual release; an empty page means MusicBrainz found
+     * nothing. Nothing is selected, no broader search follows, and no artwork is looked up.
+     */
+    suspend fun searchReleases(
+        scope: OnlineOperationScope,
+        query: MusicBrainzReleaseSearchQuery
+    ): OnlineCatalogResult<MusicBrainzReleaseSearchPage> {
+        val request = when (val built = MusicBrainzRequests.searchReleases(scope.feature, query)) {
+            is OnlineCatalogRequest.Invalid -> return OnlineCatalogFailures.invalidRequest()
+            is OnlineCatalogRequest.Valid -> built.request
+        }
+        return when (val result = scope.request(MusicBrainzProvider.descriptor, request, MusicBrainzReleaseSearchReader)) {
+            is OnlineHttpResult.Success -> OnlineCatalogResult.Found(result.body)
+            is OnlineHttpResult.HttpError -> OnlineCatalogResult.Failed(OnlineCatalogFailures.http(result, RATE_LIMIT_STATUSES))
+            is OnlineHttpResult.Failure -> OnlineCatalogResult.Failed(OnlineCatalogFailures.transport(result))
+        }
+    }
+
+    /**
+     * The release the user explicitly chose; [OnlineCatalogResult.NotFound] if MusicBrainz has no
+     * such release. Another release in its place is reported as
+     * [MusicBrainzReleaseLookup.DifferentRelease] and never looked up or adopted here.
+     */
+    suspend fun lookupRelease(
+        scope: OnlineOperationScope,
+        release: MusicBrainzId
+    ): OnlineCatalogResult<MusicBrainzReleaseLookup> {
+        val request = when (val built = MusicBrainzRequests.lookupRelease(scope.feature, release)) {
+            is OnlineCatalogRequest.Invalid -> return OnlineCatalogFailures.invalidRequest()
+            is OnlineCatalogRequest.Valid -> built.request
+        }
+        return when (val result = scope.request(MusicBrainzProvider.descriptor, request, MusicBrainzReleaseLookupReader(release))) {
             is OnlineHttpResult.Success -> OnlineCatalogResult.Found(result.body)
             is OnlineHttpResult.HttpError -> if (result.statusCode == HTTP_NOT_FOUND) {
                 OnlineCatalogResult.NotFound

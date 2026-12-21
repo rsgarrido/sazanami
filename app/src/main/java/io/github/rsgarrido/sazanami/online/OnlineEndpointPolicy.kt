@@ -16,11 +16,18 @@ import java.util.Locale
  * path below it, any other entry allows exactly that path. Paths with dot segments, empty
  * segments or encoded separators are never accepted for such a host, so a rule cannot be escaped
  * by path tricks. A host without an entry accepts any path.
+ *
+ * A provider with several kinds of requests can give each a policy of its own with [narrowedTo],
+ * so a redirect cannot lead from one kind of endpoint to another. Narrowing never adds access.
  */
-class OnlineEndpointPolicy(
+class OnlineEndpointPolicy private constructor(
     allowedHosts: Set<String>,
-    allowedPaths: Map<String, Set<String>> = emptyMap()
+    allowedPaths: Map<String, Set<String>>,
+    private val narrowedFrom: OnlineEndpointPolicy?
 ) {
+    constructor(allowedHosts: Set<String>, allowedPaths: Map<String, Set<String>> = emptyMap()) :
+        this(allowedHosts, allowedPaths, narrowedFrom = null)
+
     val allowedHosts: Set<String> = allowedHosts.toSet()
     val allowedPaths: Map<String, Set<String>> = allowedPaths.mapValues { (_, paths) -> paths.toSet() }
 
@@ -37,6 +44,25 @@ class OnlineEndpointPolicy(
             }
         }
     }
+
+    /**
+     * A policy reaching only [paths], which must name hosts of this policy and lie within its path
+     * rules. The result [isWithin] this policy.
+     */
+    internal fun narrowedTo(paths: Map<String, Set<String>>): OnlineEndpointPolicy {
+        paths.forEach { (host, rules) ->
+            require(host in allowedHosts) { "Narrowing cannot add a host" }
+            val outer = allowedPaths[host] ?: return@forEach
+            require(rules.all { rule -> outer.any { rule == it || (it.endsWith("/") && rule.startsWith(it)) } }) {
+                "Narrowing cannot add a path"
+            }
+        }
+        return OnlineEndpointPolicy(paths.keys, paths, narrowedFrom = this)
+    }
+
+    /** True for [other] itself and for policies made from it with [narrowedTo]. */
+    internal fun isWithin(other: OnlineEndpointPolicy): Boolean =
+        this === other || narrowedFrom?.isWithin(other) == true
 
     /** Validates an absolute request URL. */
     fun validate(url: String): OnlineEndpoint {

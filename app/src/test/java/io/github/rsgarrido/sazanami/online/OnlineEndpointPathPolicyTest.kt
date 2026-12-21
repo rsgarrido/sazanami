@@ -2,6 +2,7 @@ package io.github.rsgarrido.sazanami.online
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -74,6 +75,42 @@ class OnlineEndpointPathPolicyTest {
             } catch (_: OnlineEndpointRejectedException) {
             }
         }
+    }
+
+    @Test fun narrowingKeepsRequestsAndRedirectsToTheChosenPaths() {
+        val narrowed = policy.narrowedTo(mapOf("api.example.org" to setOf("/ws/2/artist/")))
+        assertTrue(narrowed.isWithin(policy))
+        assertTrue(policy.isWithin(policy))
+        assertFalse("The wider policy is not within the narrower one", policy.isWithin(narrowed))
+        assertFalse("Equal rules are not enough", OnlineEndpointPolicy(policy.allowedHosts, policy.allowedPaths).isWithin(policy))
+
+        val from = narrowed.validate("https://api.example.org/ws/2/artist/a")
+        assertEquals("api.example.org", narrowed.resolveRedirect(from, "/ws/2/artist/b").host)
+        listOf("/w/api.php", "/ws/2/artist", "https://media.example.org/files/a.jpg", "https://open.example.org/").forEach { location ->
+            try {
+                narrowed.resolveRedirect(from, location)
+                fail("Expected rejection: $location")
+            } catch (_: OnlineEndpointRejectedException) {
+            }
+        }
+    }
+
+    @Test fun narrowingNeverAddsAccess() {
+        listOf(
+            mapOf("other.example.org" to setOf("/a")),
+            mapOf("api.example.org" to setOf("/w/")),
+            mapOf("api.example.org" to setOf("/w/api.php/")),
+            mapOf("api.example.org" to setOf("/ws/2/")),
+            mapOf("media.example.org" to emptySet())
+        ).forEach { rules ->
+            try {
+                policy.narrowedTo(rules)
+                fail("Expected a refusal: $rules")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+        // Below a prefix rule, or on a host that accepts any path.
+        policy.narrowedTo(mapOf("media.example.org" to setOf("/files/thumb/"), "open.example.org" to setOf("/a")))
     }
 
     @Test fun ruleConfigurationIsValidated() {

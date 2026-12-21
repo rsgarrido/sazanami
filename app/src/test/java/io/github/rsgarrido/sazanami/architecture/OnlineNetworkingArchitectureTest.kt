@@ -188,6 +188,39 @@ class OnlineNetworkingArchitectureTest {
     }
 
     @Test
+    fun albumArtworkHasNoEntryPointYet() {
+        // Release requests exist for the MusicBrainz client only: no source, session, setting or
+        // build type starts them, so no build can offer the feature or ask consent for it.
+        assertEquals(
+            setOf(MUSICBRAINZ_PROVIDER),
+            sources.filter { (_, s) -> Regex("""\bOnlineFeature\s*\.\s*ALBUM_ARTWORK\b""").containsMatchIn(s.code) }.keys
+        )
+        val releaseCalls = Regex("""\b(searchReleases|lookupRelease)\s*\(""")
+        assertEquals(
+            setOf(MUSICBRAINZ_CLIENT, "online/musicbrainz/MusicBrainzRequests.kt"),
+            sources.filter { (_, s) -> releaseCalls.containsMatchIn(s.code) }.keys
+        )
+        listOf("debug", "release", "benchmark").forEach { buildType ->
+            assertFalse(releaseCalls.containsMatchIn(buildTypeSource(buildType, ARTIST_PICTURES_DEVELOPMENT_HOOK).code))
+        }
+        // Nothing reaches for artwork: no cover provider exists.
+        assertTrue(sources.none { (_, s) -> s.strings.any { it.contains("coverartarchive", ignoreCase = true) } })
+    }
+
+    @Test
+    fun releaseDiscoveryAndImageInspectionStayNeutral() {
+        val artistSpecific = Regex("""\b(ArtistPicture\w*|Commons\w*|Wikimedia\w*|Wikidata\w*|VisualAssetStore)\b""")
+        listOf(IMAGE_INSPECTOR, MUSICBRAINZ_RELEASE_PARSER, MUSICBRAINZ_RELEASE_MODELS).forEach { path ->
+            assertFalse("$path must not know artist pictures", artistSpecific.containsMatchIn(source(path).code))
+        }
+        // Artist pictures are still verified by the shared checks, not by a copy of them.
+        assertTrue(
+            Regex("""\bOnlineImageInspector\s*\.\s*inspect\s*\(""")
+                .containsMatchIn(source("online/artistpictures/ArtistPictureImageInspector.kt").code)
+        )
+    }
+
+    @Test
     fun artistSearchNeverLooksUpPicturesForItsResults() {
         // Searching yields text-only candidates: the search path names no Wikimedia call, and the
         // only Wikimedia calls are made for explicitly chosen artists through their own methods.
@@ -625,7 +658,11 @@ class OnlineNetworkingArchitectureTest {
         const val ARTIST_PICTURE_SEARCH_SCREEN = "ui/library/OnlineArtistPictureSearchScreen.kt"
         const val ARTIST_PICTURE_SEARCH_PRESENTATION = "ui/library/OnlineArtistPicturePresentation.kt"
         const val ARTIST_PICTURE_INFO = "ui/library/ArtistPictureInfo.kt"
-        val CATALOG_PACKAGES = listOf("online/catalog/", "online/musicbrainz/", "online/wikimedia/", "online/artistpictures/")
+        const val IMAGES_PACKAGE = "online/images/"
+        const val IMAGE_INSPECTOR = "online/images/OnlineImageInspector.kt"
+        const val MUSICBRAINZ_RELEASE_PARSER = "online/musicbrainz/MusicBrainzReleaseParser.kt"
+        const val MUSICBRAINZ_RELEASE_MODELS = "online/musicbrainz/MusicBrainzReleaseModels.kt"
+        val CATALOG_PACKAGES = listOf("online/catalog/", "online/musicbrainz/", "online/wikimedia/", "online/artistpictures/", IMAGES_PACKAGE)
     }
 
     /** Kotlin source split into code (comments and literals removed) and string literal contents. */
