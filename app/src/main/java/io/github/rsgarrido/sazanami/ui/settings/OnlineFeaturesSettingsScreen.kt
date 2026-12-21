@@ -418,7 +418,7 @@ private fun OnlineFeatureDisclosureDialog(
                         Text(text = stringResource(point), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                disclosure.privacyPolicy?.let { policy ->
+                disclosure.privacyPolicies.forEach { policy ->
                     val context = LocalContext.current
                     // Opened in the user's browser only on request; nothing is fetched by the app.
                     TextButton(

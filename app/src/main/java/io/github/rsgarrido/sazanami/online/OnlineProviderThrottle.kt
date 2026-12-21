@@ -138,10 +138,20 @@ class OnlineProviderThrottle internal constructor(
      */
     fun record(provider: OnlineProviderDescriptor, result: OnlineHttpResult<*>) {
         val error = result as? OnlineHttpResult.HttpError ?: return
-        val state = stateFor(provider)
         val delayMillis = error.retryAfter?.delayMillis
-            ?: if (error.isTemporary) state.policy.temporaryFailureCooldownMillis else return
-        val until = clock.nowMillis() + delayMillis + jitterMillis(delayMillis, state.policy.cooldownJitterRatio)
+            ?: if (error.isTemporary) stateFor(provider).policy.temporaryFailureCooldownMillis else return
+        recordCooldown(provider, delayMillis)
+    }
+
+    /**
+     * Defers later requests to [provider] by [delayMillis] (bounded like Retry-After) plus the
+     * provider's jitter, e.g. for a rate limit a provider reports inside a response body. An
+     * existing longer cooldown is kept.
+     */
+    fun recordCooldown(provider: OnlineProviderDescriptor, delayMillis: Long) {
+        val state = stateFor(provider)
+        val bounded = delayMillis.coerceIn(0L, OnlineRetryAfter.MAX_DELAY_MILLIS)
+        val until = clock.nowMillis() + bounded + jitterMillis(bounded, state.policy.cooldownJitterRatio)
         synchronized(state) {
             if (until > state.cooldownUntil) state.cooldownUntil = until
         }

@@ -37,6 +37,8 @@ class OnlineHttpTransport internal constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
+    /** What every request identifies itself as; providers never override it. */
+    internal val userAgent: String get() = config.userAgent
 
     suspend fun fetchBytes(
         ticket: OnlineAuthorizationTicket,

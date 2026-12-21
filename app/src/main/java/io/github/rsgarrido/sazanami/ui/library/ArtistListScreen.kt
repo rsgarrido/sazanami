@@ -18,6 +18,8 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.ListItem
@@ -231,7 +233,14 @@ internal fun artistActionSheetTarget(
     onAddToPlaylistClick: (String, List<Song>) -> Unit,
     homePinAction: LibraryItemAction? = null,
     resolveString: (Int) -> String,
-    resolveArtworkDescription: (String) -> String
+    resolveArtworkDescription: (String) -> String,
+    /**
+     * Opens online picture search; null where it is not offered (see
+     * [rememberOnlineArtistPictureSearchAction]). The search itself rechecks authorization.
+     */
+    onFindPictureOnline: (() -> Unit)? = null,
+    /** Shows Picture info; null where it has nothing to say (see [hasArtistPictureInfo]). */
+    onShowPictureInfo: (() -> Unit)? = null
 ): LibraryItemActionSheetTarget {
     return LibraryItemActionSheetTarget(
         title = artistName,
@@ -288,14 +297,32 @@ internal fun artistActionSheetTarget(
                     icon = Icons.Filled.Image,
                     onClick = { onChoosePicture(artistIdentity) }
                 ))
-                if (hasCustomPicture) {
+                // Directly below choosing a picture from files, as in the picture's own menu.
+                onFindPictureOnline?.let { find ->
                     add(LibraryItemAction(
-                        label = resolveString(AppR.string.library_artist_picture_remove),
-                        icon = Icons.Filled.Delete,
-                        isDestructive = true,
-                        onClick = { onRemovePicture(artistIdentity) }
+                        label = resolveString(AppR.string.artist_picture_find_online),
+                        icon = Icons.Filled.Search,
+                        id = LibraryActionId.FIND_ARTIST_PICTURE_ONLINE,
+                        onClick = find
                     ))
                 }
+            }
+            // Also for Unknown Artist, whose folder artwork can still be described.
+            onShowPictureInfo?.let { show ->
+                add(LibraryItemAction(
+                    label = resolveString(AppR.string.artist_picture_info),
+                    icon = Icons.Outlined.Info,
+                    id = LibraryActionId.ARTIST_PICTURE_INFO,
+                    onClick = show
+                ))
+            }
+            if (artistIdentity.supportsCustomPicture && hasCustomPicture) {
+                add(LibraryItemAction(
+                    label = resolveString(AppR.string.library_artist_picture_remove),
+                    icon = Icons.Filled.Delete,
+                    isDestructive = true,
+                    onClick = { onRemovePicture(artistIdentity) }
+                ))
             }
             homePinAction?.let(::add)
         }

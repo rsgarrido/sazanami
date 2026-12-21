@@ -31,6 +31,7 @@ import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.FolderSelectionMode
 import io.github.rsgarrido.sazanami.data.PlayerTheme
 import io.github.rsgarrido.sazanami.data.preferences.AppFont
+import io.github.rsgarrido.sazanami.online.OnlineConsentLoadStatus
 import io.github.rsgarrido.sazanami.player.IntegratedDirectPlaybackState
 import io.github.rsgarrido.sazanami.player.audio.AudioOffloadPreference
 import io.github.rsgarrido.sazanami.player.replaygain.ReplayGainMode
@@ -46,6 +47,11 @@ import org.junit.Test
 
 class SettingsAdaptiveLayoutTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private companion object {
+        /** The persisted online consent is read from disk once per process. */
+        const val LOAD_TIMEOUT_MILLIS = 5_000L
+    }
 
     @Test
     fun settingsCentersOnlyWideContentAndRetainsScrollValuesAndActions() {
@@ -189,16 +195,28 @@ class SettingsAdaptiveLayoutTest {
         compose.onNodeWithText(text(R.string.online_settings_access_section)).assertIsDisplayed()
         compose.onNodeWithContentDescription(text(R.string.online_settings_master)).assertExists()
         compose.onNodeWithText(text(R.string.settings_export_backup)).assertDoesNotExist()
-        // Nothing is offered that does not work yet, and no feature switch appears while online is
-        // off. The page uses this build's real catalog: empty in release builds, the synthetic
-        // lyrics source in debug builds (the empty catalog's own message is covered statelessly in
-        // OnlineFeaturesSettingsTest.defaultOffShowsNoNetworkOrFeatureControls).
-        compose.onNodeWithText(text(R.string.online_settings_features_section)).assertDoesNotExist()
-        if (OnlineFeatureSettingsCatalog.available().isEmpty()) {
+        // The page is wired to the app's real, persisted consent (OnlineSettingsController.shared),
+        // which this test must not change and which survives reinstalls, so it may be on or off on
+        // the test device. Whichever it is once loaded, feature switches appear only while online
+        // is on, and only for this build's real catalog. Both states are pinned statelessly in
+        // OnlineFeaturesSettingsTest.thisBuildsCatalogIsListedOnlyWhileOnlineIsOn.
+        val controller = OnlineSettingsController.shared(compose.activity.applicationContext)
+        compose.waitUntil(LOAD_TIMEOUT_MILLIS) { controller.state.value.loadStatus != OnlineConsentLoadStatus.LOADING }
+        compose.waitForIdle()
+        val live = compose.runOnIdle { controller.state.value }
+        assertEquals(OnlineFeatureSettingsCatalog.available().map { it.feature }, live.features.map { it.setting.feature })
+        val featureTitles = live.features.map { text(it.setting.titleRes) }
+        if (live.onlineEnabled && live.features.isNotEmpty()) {
+            compose.onNodeWithText(text(R.string.online_settings_features_section)).performScrollTo().assertIsDisplayed()
+            featureTitles.forEach { title -> compose.onNodeWithContentDescription(title).performScrollTo().assertExists() }
+        } else {
+            compose.onNodeWithText(text(R.string.online_settings_features_section)).assertDoesNotExist()
+            featureTitles.forEach { title -> compose.onNodeWithContentDescription(title).assertDoesNotExist() }
+        }
+        if (live.features.isEmpty()) {
             compose.onNodeWithText(text(R.string.online_settings_no_features)).performScrollTo().assertIsDisplayed()
         } else {
             compose.onNodeWithText(text(R.string.online_settings_no_features)).assertDoesNotExist()
-            compose.onNodeWithText(text(R.string.online_settings_lyrics)).assertDoesNotExist()
         }
 
         compose.onNodeWithContentDescription(text(R.string.settings_help_back)).performClick()

@@ -298,6 +298,41 @@ class OnlineFeaturesSettingsTest {
         compose.runOnIdle { assertEquals(listOf("feature:${OnlineFeature.LYRICS.storageId}:false"), actions) }
     }
 
+    /**
+     * This build's real catalog (empty in release builds; synthetic lyrics and artist pictures in
+     * debug builds), independent of the consent stored on the test device: the composed page in
+     * SettingsAdaptiveLayoutTest follows whatever consent the device holds.
+     */
+    @Test fun thisBuildsCatalogIsListedOnlyWhileOnlineIsOn() {
+        val catalog = OnlineFeatureSettingsCatalog.available()
+        val features = catalog.map { OnlineFeatureSettingState(it, enabled = false, saving = false) }
+        state.value = loadedOff.copy(features = features)
+        show()
+        compose.onNodeWithText(text(R.string.online_settings_features_section)).assertDoesNotExist()
+        catalog.forEach { compose.onNodeWithContentDescription(text(it.titleRes)).assertDoesNotExist() }
+        if (catalog.isEmpty()) {
+            compose.onNodeWithText(text(R.string.online_settings_no_features)).performScrollTo().assertIsDisplayed()
+        } else {
+            compose.onNodeWithText(text(R.string.online_settings_no_features)).assertDoesNotExist()
+        }
+
+        compose.runOnIdle { state.value = loadedOff.copy(onlineEnabled = true, features = features) }
+        if (catalog.isEmpty()) {
+            compose.onNodeWithText(text(R.string.online_settings_features_section)).assertDoesNotExist()
+            compose.onNodeWithText(text(R.string.online_settings_no_features)).performScrollTo().assertIsDisplayed()
+        } else {
+            compose.onNodeWithText(text(R.string.online_settings_features_section)).performScrollTo().assertIsDisplayed()
+            catalog.forEach { compose.onNodeWithContentDescription(text(it.titleRes)).performScrollTo().assertIsOff() }
+            compose.onNodeWithText(text(R.string.online_settings_no_features)).assertDoesNotExist()
+        }
+        // Showing the categories turns nothing on.
+        compose.runOnIdle { assertTrue(actions.isEmpty() && enables.isEmpty()) }
+
+        compose.runOnIdle { state.value = loadedOff.copy(features = features) }
+        compose.onNodeWithText(text(R.string.online_settings_features_section)).assertDoesNotExist()
+        catalog.forEach { compose.onNodeWithContentDescription(text(it.titleRes)).assertDoesNotExist() }
+    }
+
     @Test fun wideLayoutsStayReadableAndKeepTheDisclosureOnResize() {
         show(windowed = true)
         // The readable maximum grows with the 1.5 font scale: 840dp * 1.5.

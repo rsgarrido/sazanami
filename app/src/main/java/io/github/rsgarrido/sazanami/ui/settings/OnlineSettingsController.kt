@@ -10,6 +10,8 @@ import io.github.rsgarrido.sazanami.online.OnlineConsentUpdateResult
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineTemporaryData
 import io.github.rsgarrido.sazanami.online.OperationManagerTemporaryData
+import io.github.rsgarrido.sazanami.online.artistpictures.OnlineArtistPictureSource
+import io.github.rsgarrido.sazanami.online.artistpictures.OnlineArtistPicturesFeatureAvailability
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFeatureAvailability
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsSource
 import kotlinx.coroutines.CancellationException
@@ -46,19 +48,29 @@ internal data class OnlineFeatureDisclosure(
     @StringRes val titleRes: Int,
     val points: List<Int>,
     /** The provider's own privacy policy, offered as an explicit external-browser link. */
-    val privacyPolicy: OnlineProviderPolicyLink? = null
-)
+    val privacyPolicy: OnlineProviderPolicyLink? = null,
+    /** Further providers' policies, for a category that uses more than one provider. */
+    val additionalPrivacyPolicies: List<OnlineProviderPolicyLink> = emptyList()
+) {
+    val privacyPolicies: List<OnlineProviderPolicyLink> get() = listOfNotNull(privacyPolicy) + additionalPrivacyPolicies
+}
 
 internal data class OnlineProviderPolicyLink(@StringRes val labelRes: Int, val url: String)
 
 internal object OnlineFeatureSettingsCatalog {
     /**
      * Add a category only together with its provider implementation and provider disclosure.
-     * Until then nothing is listed, so settings never offer a switch that does nothing. Lyrics
-     * are listed only where [OnlineLyricsFeatureAvailability] makes them exist in this build.
+     * Until then nothing is listed, so settings never offer a switch that does nothing. Each
+     * category is listed only where its availability ([OnlineLyricsFeatureAvailability],
+     * [OnlineArtistPicturesFeatureAvailability]) makes it exist in this build.
      */
-    fun available(lyrics: OnlineLyricsFeatureAvailability = OnlineLyricsFeatureAvailability.current): List<OnlineFeatureSetting> =
-        listOfNotNull(lyrics.sourceOrNull?.let(::lyricsSetting))
+    fun available(
+        lyrics: OnlineLyricsFeatureAvailability = OnlineLyricsFeatureAvailability.current,
+        artistPictures: OnlineArtistPicturesFeatureAvailability = OnlineArtistPicturesFeatureAvailability.current
+    ): List<OnlineFeatureSetting> = listOfNotNull(
+        lyrics.sourceOrNull?.let(::lyricsSetting),
+        artistPictures.sourceOrNull?.let(::artistPicturesSetting)
+    )
 
     private fun lyricsSetting(source: OnlineLyricsSource) = OnlineFeatureSetting(
         feature = OnlineFeature.LYRICS,
@@ -66,6 +78,39 @@ internal object OnlineFeatureSettingsCatalog {
         summaryRes = R.string.online_settings_lyrics_summary,
         disclosure = OnlineLyricsDisclosure.content,
         developmentNoticeRes = source.developmentNoticeRes
+    )
+
+    private fun artistPicturesSetting(source: OnlineArtistPictureSource) = OnlineFeatureSetting(
+        feature = OnlineFeature.ARTIST_PICTURES,
+        titleRes = R.string.online_settings_artist_pictures,
+        summaryRes = R.string.online_settings_artist_pictures_summary,
+        disclosure = OnlineArtistPicturesDisclosure.content,
+        developmentNoticeRes = source.developmentNoticeRes
+    )
+}
+
+/**
+ * The MusicBrainz and Wikimedia artist pictures disclosure. The category has never been
+ * grantable before this disclosure existed, so it applies to every grant; the general disclosure
+ * version is unaffected because what it describes has not changed.
+ */
+internal object OnlineArtistPicturesDisclosure {
+    val content = OnlineFeatureDisclosure(
+        titleRes = R.string.online_artist_pictures_disclosure_title,
+        points = listOf(
+            R.string.online_artist_pictures_disclosure_providers,
+            R.string.online_artist_pictures_disclosure_user_initiated,
+            R.string.online_artist_pictures_disclosure_sent,
+            R.string.online_artist_pictures_disclosure_connection,
+            R.string.online_artist_pictures_disclosure_not_uploaded,
+            R.string.online_artist_pictures_disclosure_provider_policies,
+            R.string.online_artist_pictures_disclosure_licenses,
+            R.string.online_artist_pictures_disclosure_offline
+        ),
+        privacyPolicy = OnlineProviderPolicyLink(R.string.online_artist_pictures_musicbrainz_privacy_link, SettingsLinks.METABRAINZ_PRIVACY),
+        additionalPrivacyPolicies = listOf(
+            OnlineProviderPolicyLink(R.string.online_artist_pictures_wikimedia_privacy_link, SettingsLinks.WIKIMEDIA_PRIVACY)
+        )
     )
 }
 

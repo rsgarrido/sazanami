@@ -28,6 +28,7 @@ import io.github.rsgarrido.sazanami.controller.ReconciliationBrowseMode
 import io.github.rsgarrido.sazanami.controller.ReconciliationReviewTab
 import io.github.rsgarrido.sazanami.controller.ReconciliationReviewFilter
 import io.github.rsgarrido.sazanami.controller.ReconciliationSortOption
+import io.github.rsgarrido.sazanami.data.ArtistFolderArtworkToken
 import io.github.rsgarrido.sazanami.data.LocalReconciliationTarget
 import io.github.rsgarrido.sazanami.data.ListeningHistoryAutomaticReconciler
 import io.github.rsgarrido.sazanami.data.Song
@@ -87,6 +88,7 @@ import io.github.rsgarrido.sazanami.data.backup.BackupRepository
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreCompletion
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreSummary
 import io.github.rsgarrido.sazanami.data.backup.BACKUP_RESTORE_LOG_TAG
+import io.github.rsgarrido.sazanami.online.OnlineArtistPictureSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost
 import io.github.rsgarrido.sazanami.online.lyricsearch.embeddedLyricsWorkRoot
 import io.github.rsgarrido.sazanami.online.OnlineRestoreReset
@@ -733,6 +735,21 @@ class MusicViewModel(
         // title, artist or album reference is rewritten; publishing the refreshed library
         // reconciles favorites, playlists and history through their usual path.
         refreshLibrary = { libraryController.scanLibrary() }
+    )
+
+    /**
+     * Online artist pictures, composed here like [onlineLyricsSearch]: its session survives
+     * configuration changes and ends with this ViewModel, and creating it initializes nothing
+     * online; see [OnlineArtistPictureSearchHost]. A saved picture is an ordinary artist picture
+     * assignment, so the library shows it through its usual observation of assignments.
+     */
+    internal val onlineArtistPictureSearch = OnlineArtistPictureSearchHost.forApplication(
+        context = appContext,
+        scope = viewModelScope,
+        // The folder artwork the library currently shows for the artist, with its live metadata.
+        folderArtwork = { artistKey ->
+            ArtistFolderArtworkToken.read(appContext, libraryController.uiState.value.localArtistArtwork[artistKey])
+        }
     )
     val librarySelectionUiState = librarySelectionController.uiState
 
@@ -1487,6 +1504,8 @@ class MusicViewModel(
             // after its database commit, withdraws online consent. Nothing changed otherwise.
             // Restored lyrics replace whatever an open lyrics search compared or would save against.
             if (databaseCommitted) onlineLyricsSearch.close()
+            // Restored artist pictures replace whatever an open picture search would replace.
+            if (databaseCommitted) onlineArtistPictureSearch.close()
             val onlineReset = if (databaseCommitted) onlineRestoreReset.reset() else null
             if (onlineReset == OnlineRestoreResetOutcome.NOT_SAVED) {
                 Log.w(BACKUP_RESTORE_LOG_TAG, "Online features were turned off, but that could not be saved")

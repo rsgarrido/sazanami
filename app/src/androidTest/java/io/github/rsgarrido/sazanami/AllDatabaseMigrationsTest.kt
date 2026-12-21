@@ -19,7 +19,7 @@ class AllDatabaseMigrationsTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val migrations = allMigrations()
 
-        for (startVersion in 1..20) {
+        for (startVersion in 1..21) {
             val databaseName = "all-migrations-$startVersion-${System.nanoTime()}.db"
             val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
                 .name(databaseName)
@@ -115,6 +115,7 @@ class AllDatabaseMigrationsTest {
         DatabaseProvider.MIGRATION_17_18,
         DatabaseProvider.MIGRATION_18_19,
         DatabaseProvider.MIGRATION_19_20,
-                DatabaseProvider.MIGRATION_20_21
+                DatabaseProvider.MIGRATION_20_21,
+                DatabaseProvider.MIGRATION_21_22
     )
 }

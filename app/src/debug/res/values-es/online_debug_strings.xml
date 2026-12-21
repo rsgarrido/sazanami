@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: identifies the synthetic online lyrics source. -->
+<!-- Debug builds only: identifies the synthetic online lyrics and artist picture sources. -->
 <resources>
     <string name="online_lyrics_synthetic_notice">Compilación de depuración: estos son resultados de prueba sintéticos. No se envía nada a LRCLIB y ninguna de estas letras es real.</string>
+    <string name="online_artist_pictures_synthetic_notice">Compilación de depuración: estos son artistas e imágenes de prueba sintéticos. No se envía nada a MusicBrainz ni a Wikimedia, y ninguno de estos artistas, imágenes, créditos o licencias es real.</string>
 </resources>

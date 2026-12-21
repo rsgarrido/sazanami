@@ -1,0 +1,60 @@
+package io.github.rsgarrido.sazanami.online.musicbrainz
+
+import io.github.rsgarrido.sazanami.online.OnlineHttpResult
+import io.github.rsgarrido.sazanami.online.OnlineOperationScope
+import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
+import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogFailures
+import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogRequest
+import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResult
+
+/**
+ * MusicBrainz requests, available only inside an explicitly started operation of
+ * [io.github.rsgarrido.sazanami.online.OnlineOperationManager]: the [OnlineOperationScope] carries
+ * the feature's authorization, and every request goes through the shared MusicBrainz throttle and
+ * the online transport. Each call sends at most one request and never retries.
+ *
+ * Any feature listed in [MusicBrainzProvider.FEATURES] may call these; the operation's feature is
+ * what the request is made for. Cancelling the operation cancels the request; if authorization
+ * ends, the scope throws and no result is returned. Nothing is cached, logged or saved here.
+ */
+object MusicBrainzClient {
+    /** MusicBrainz reports exceeding its rate limit with 503 (and 429 is treated alike). */
+    private val RATE_LIMIT_STATUSES = setOf(429, 503)
+    private const val HTTP_NOT_FOUND = 404
+
+    /** Text-only candidates; an empty page means MusicBrainz found nothing. */
+    suspend fun searchArtists(
+        scope: OnlineOperationScope,
+        query: MusicBrainzArtistSearchQuery
+    ): OnlineCatalogResult<MusicBrainzArtistSearchPage> {
+        val request = when (val built = MusicBrainzRequests.searchArtists(scope.feature, query)) {
+            is OnlineCatalogRequest.Invalid -> return OnlineCatalogFailures.invalidRequest()
+            is OnlineCatalogRequest.Valid -> built.request
+        }
+        return when (val result = scope.request(MusicBrainzProvider.descriptor, request, MusicBrainzSearchReader)) {
+            is OnlineHttpResult.Success -> OnlineCatalogResult.Found(result.body)
+            is OnlineHttpResult.HttpError -> OnlineCatalogResult.Failed(OnlineCatalogFailures.http(result, RATE_LIMIT_STATUSES))
+            is OnlineHttpResult.Failure -> OnlineCatalogResult.Failed(OnlineCatalogFailures.transport(result))
+        }
+    }
+
+    /** The artist the user explicitly chose; [OnlineCatalogResult.NotFound] if MusicBrainz has no such artist. */
+    suspend fun lookupArtist(
+        scope: OnlineOperationScope,
+        artist: MusicBrainzId
+    ): OnlineCatalogResult<MusicBrainzArtistDetails> {
+        val request = when (val built = MusicBrainzRequests.lookupArtist(scope.feature, artist)) {
+            is OnlineCatalogRequest.Invalid -> return OnlineCatalogFailures.invalidRequest()
+            is OnlineCatalogRequest.Valid -> built.request
+        }
+        return when (val result = scope.request(MusicBrainzProvider.descriptor, request, MusicBrainzLookupReader(artist))) {
+            is OnlineHttpResult.Success -> OnlineCatalogResult.Found(result.body)
+            is OnlineHttpResult.HttpError -> if (result.statusCode == HTTP_NOT_FOUND) {
+                OnlineCatalogResult.NotFound
+            } else {
+                OnlineCatalogResult.Failed(OnlineCatalogFailures.http(result, RATE_LIMIT_STATUSES))
+            }
+            is OnlineHttpResult.Failure -> OnlineCatalogResult.Failed(OnlineCatalogFailures.transport(result))
+        }
+    }
+}

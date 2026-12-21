@@ -22,8 +22,10 @@ import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 
 object AppBackupJson {
-    const val CURRENT_SCHEMA_VERSION = 19
+    const val CURRENT_SCHEMA_VERSION = 20
     internal const val FIRST_PRESET_SCHEMA_VERSION = 19
+    /** The first schema that can carry the provenance of online artist pictures. */
+    internal const val FIRST_ARTIST_PICTURE_PROVENANCE_SCHEMA_VERSION = 20
     private const val OLDEST_SUPPORTED_SCHEMA_VERSION = 1
 
     private val json = Json {
@@ -126,6 +128,14 @@ object AppBackupJson {
         } else {
             migrated.preferences.requirePresetCatalog(allowLegacy = false)
         }
+        if (migrated.schemaVersion == 19) {
+            // Earlier schemas had only manual artist pictures. One claiming online provenance was
+            // not written by Sazanami; it is rejected rather than restored without attribution.
+            require(migrated.visualAssets.all { it.artistPictureProvenance == null }) {
+                "Sazanami backup schema 19 cannot contain online artist picture provenance."
+            }
+            migrated = migrated.copy(schemaVersion = FIRST_ARTIST_PICTURE_PROVENANCE_SCHEMA_VERSION)
+        }
         migrated = migrated.copy(
             preferences = migrated.preferences.copy(
                 crossfadeDurationMs = CrossfadePreferences.clampDurationMs(
@@ -141,6 +151,7 @@ object AppBackupJson {
         SongRatingBackupValidator.validate(migrated.songRatings, history)
         validateSmartPlaylists(migrated.playlists)
         LyricsBackup.validate(migrated.lyricsOverrides)
+        ArtistPictureProvenanceBackup.validateStructure(migrated.visualAssets)
         return migrated
     }
 

@@ -181,6 +181,13 @@ class OnlineOperationManager internal constructor(
 
     internal fun ticketIsValid(ticket: OnlineAuthorizationTicket): Boolean = policy.isValid(ticket)
 
+    /**
+     * The feature's current authorization, without starting anything: binds a pending user
+     * decision (e.g. a replacement confirmation) to the authorization it was made under, so a
+     * later revocation makes it stale even if access is granted again.
+     */
+    internal fun authorize(feature: OnlineFeature): OnlineAuthorizationTicket? = policy.authorize(feature)
+
     internal suspend fun <T> request(
         ticket: OnlineAuthorizationTicket,
         provider: OnlineProviderDescriptor,
@@ -191,6 +198,9 @@ class OnlineOperationManager internal constructor(
         require(ticket.feature in provider.features) { "Provider does not serve this feature" }
         require(request.feature == ticket.feature) { "Request is for another feature" }
         require(request.endpointPolicy === provider.endpointPolicy) { "Request must use the provider's endpoint policy" }
+        require(!provider.requiresIdentifyingUserAgent || OnlineUserAgent.isIdentifying(transport.userAgent)) {
+            "Provider requires an identifying User-Agent"
+        }
         ensureAuthorized()
         val permit = when (val decision = throttle.acquire(provider, ensureAuthorized)) {
             is OnlineProviderThrottle.Decision.Cooldown -> return OnlineHttpResult.Failure(
@@ -206,6 +216,12 @@ class OnlineOperationManager internal constructor(
         }
         throttle.record(provider, result)
         return result
+    }
+
+    /** A rate limit [provider] stated in a response body; see [OnlineOperationScope.recordProviderCooldown]. */
+    internal fun recordCooldown(ticket: OnlineAuthorizationTicket, provider: OnlineProviderDescriptor, delayMillis: Long) {
+        require(ticket.feature in provider.features) { "Provider does not serve this feature" }
+        throttle.recordCooldown(provider, delayMillis)
     }
 
     internal fun staging(): OnlineDownloadStaging =
@@ -352,6 +368,16 @@ class OnlineOperationScope internal constructor(
         return result
     }
 
+    /**
+     * Reports a rate limit that [provider] stated inside a successful response (such as a
+     * MediaWiki API `ratelimited` error), so later requests to it wait exactly as after an HTTP
+     * 429: for [retryAfter] when given, otherwise the provider's temporary-failure cooldown.
+     * Nothing is retried.
+     */
+    internal fun recordProviderCooldown(provider: OnlineProviderDescriptor, retryAfter: OnlineRetryAfter?) {
+        manager.recordCooldown(ticket, provider, retryAfter?.delayMillis ?: provider.ratePolicy.temporaryFailureCooldownMillis)
+    }
+
     suspend fun fetchBytes(provider: OnlineProviderDescriptor, request: OnlineHttpRequest): OnlineHttpResult<ByteArray> =
         request(provider, request, OnlineByteArrayReader)
 
@@ -369,6 +395,23 @@ class OnlineOperationScope internal constructor(
         val result = reservation.use { request(provider, request, it.reader) }
         if (result is OnlineHttpResult.Success) synchronized(stagedFiles) { stagedFiles += result.body }
         return result
+    }
+
+    /**
+     * Stages [bytes] that were produced on the device rather than downloaded (development-build
+     * synthetic previews), with exactly the ownership, size limits and cleanup of [stage]: the
+     * file is deleted if this operation fails, is cancelled or loses authorization. Nothing is
+     * sent anywhere. Returns null when staging has no room.
+     */
+    internal fun stageLocal(bytes: ByteArray, mediaType: String): OnlineStagedFile? {
+        val contentType = requireNotNull(OnlineContentType.parse(mediaType)) { "Invalid media type" }
+        require(bytes.isNotEmpty())
+        ensureAuthorized()
+        val reservation = manager.staging().reserve(ticket, bytes.size.toLong()) ?: return null
+        val staged = reservation.use { it.reader.read(bytes.inputStream(), contentType) }
+        synchronized(stagedFiles) { stagedFiles += staged }
+        ensureAuthorized()
+        return staged
     }
 
     /**

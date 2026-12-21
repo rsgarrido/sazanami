@@ -35,7 +35,8 @@ class ListeningHistoryMigrationTest {
                 DatabaseProvider.MIGRATION_17_18,
                 DatabaseProvider.MIGRATION_18_19,
                 DatabaseProvider.MIGRATION_19_20,
-                DatabaseProvider.MIGRATION_20_21
+                DatabaseProvider.MIGRATION_20_21,
+                DatabaseProvider.MIGRATION_21_22
             )
             .build()
         try {

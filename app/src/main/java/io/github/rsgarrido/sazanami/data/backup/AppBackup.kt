@@ -23,7 +23,12 @@ data class AppBackup(
     val lyricsOverrides: List<BackupLyricsOverride> = emptyList(),
     val preferences: BackupPreferences = BackupPreferences(),
     val visualAssets: List<BackupVisualAsset> = emptyList(),
-    @Transient val visualAssetPayloads: List<BackupVisualAssetPayload> = emptyList()
+    @Transient val visualAssetPayloads: List<BackupVisualAssetPayload> = emptyList(),
+    /**
+     * Not written to the archive: online artist pictures left out of this backup because their
+     * recorded provenance could not be read, reported to the user after exporting.
+     */
+    @Transient val artistPicturesWithoutProvenance: Int = 0
 )
 
 @Serializable
@@ -33,7 +38,9 @@ data class BackupVisualAsset(
     val assetReference: String,
     val normalizedArtistName: String? = null,
     val thumbnailEntry: String,
-    val displayEntry: String
+    val displayEntry: String,
+    /** Schema 20: set for an artist picture saved from an online source; null for a manual one. */
+    val artistPictureProvenance: BackupArtistPictureProvenance? = null
 )
 
 data class BackupVisualAssetPayload(

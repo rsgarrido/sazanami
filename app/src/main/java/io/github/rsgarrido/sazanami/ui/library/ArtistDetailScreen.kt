@@ -45,7 +45,9 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -151,9 +153,18 @@ fun ArtistDetailScreen(
         }
     }
     var shuffleMenuExpanded by remember { mutableStateOf(false) }
+    var pictureMenuExpanded by remember { mutableStateOf(false) }
+    var pictureInfoVisible by rememberSaveable { mutableStateOf(false) }
+    if (pictureInfoVisible) {
+        ArtistPictureInfoDialog(artistGroup.identity, onDismiss = { pictureInfoVisible = false })
+    }
     var actionSheetTarget by remember {
         mutableStateOf<LibraryItemActionSheetTarget?>(null)
     }
+    // The same rules as the picture's own menu: offered only while available and authorized,
+    // and Picture info only when there is a picture or folder artwork to describe.
+    val findPictureOnline = rememberOnlineArtistPictureSearchAction(artistGroup.identity, displayName)
+    val pictureInfoAvailable = hasArtistPictureInfo(artistGroup.identity)
 
     val albumCountText = if (albums.size == 1) {
         "1 album"
@@ -195,7 +206,13 @@ fun ArtistDetailScreen(
                     },
                     homePinAction = homePinUi.actionForArtist(artistGroup),
                     resolveString = resources::getString,
-                    resolveArtworkDescription = { resources.getString(R.string.library_artist_artwork_for, it) }
+                    resolveArtworkDescription = { resources.getString(R.string.library_artist_artwork_for, it) },
+                    onFindPictureOnline = findPictureOnline,
+                    onShowPictureInfo = if (pictureInfoAvailable) {
+                        { pictureInfoVisible = true }
+                    } else {
+                        null
+                    }
                 )
             }
         )
@@ -230,18 +247,42 @@ fun ArtistDetailScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             val artistImageSize = artistDetailHeroImageSize(maxWidth)
-                            ArtistPicture(
-                                identity = artistGroup.identity,
-                                fallbackModel = artistSongs.firstOrNull()?.albumArtUri,
-                                contentDescription = stringResource(R.string.library_artist_picture_of, displayName),
-                                modifier = Modifier
-                                    .size(artistImageSize)
-                                    .librarySharedArtwork(
-                                        artistDetailSharedArtworkKey(artistGroup.key)
-                                    )
-                                    .clip(RoundedCornerShape(26.dp)),
-                                variant = VisualAssetVariant.DISPLAY
-                            )
+                            // The enlarged picture opens its own options: choose, find online,
+                            // Picture info and remove. Unknown Artist has none of its own, but
+                            // still offers Picture info when its folder has artwork.
+                            val pictureOptionsAvailable = artistGroup.identity.supportsCustomPicture ||
+                                hasArtistPictureInfo(artistGroup.identity)
+                            Box {
+                                ArtistPicture(
+                                    identity = artistGroup.identity,
+                                    fallbackModel = artistSongs.firstOrNull()?.albumArtUri,
+                                    contentDescription = stringResource(R.string.library_artist_picture_of, displayName),
+                                    modifier = Modifier
+                                        .size(artistImageSize)
+                                        .librarySharedArtwork(
+                                            artistDetailSharedArtworkKey(artistGroup.key)
+                                        )
+                                        .clip(RoundedCornerShape(26.dp))
+                                        .then(
+                                            if (pictureOptionsAvailable) {
+                                                Modifier.clickable(
+                                                    onClickLabel = stringResource(R.string.artist_picture_options),
+                                                    role = Role.Button
+                                                ) { pictureMenuExpanded = true }
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
+                                    variant = VisualAssetVariant.DISPLAY
+                                )
+                                ArtistPictureMenu(
+                                    expanded = pictureMenuExpanded,
+                                    identity = artistGroup.identity,
+                                    displayName = displayName,
+                                    onDismiss = { pictureMenuExpanded = false },
+                                    onShowInfo = { pictureInfoVisible = true }
+                                )
+                            }
                         }
                         Text(
                             text = displayName,

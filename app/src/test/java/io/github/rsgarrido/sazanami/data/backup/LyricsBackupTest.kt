@@ -37,7 +37,7 @@ class LyricsBackupTest {
     @Test fun schema17AndOlderBackupsMigrateWithNoOverrides() {
         val previous = AppBackup(schemaVersion = 17, createdAt = 1)
         val decoded = AppBackupJson.decodeBackup(AppBackupJson.encodeBackup(previous))
-        assertEquals(19, decoded.schemaVersion)
+        assertEquals(AppBackupJson.CURRENT_SCHEMA_VERSION, decoded.schemaVersion)
         assertTrue(decoded.lyricsOverrides.isEmpty())
     }
 
@@ -59,7 +59,10 @@ class LyricsBackupTest {
     }
 
     @Test fun schemaNewerThanSupportedIsRejectedRatherThanReadAsOldBackup() {
-        val json = AppBackupJson.encodeBackup(AppBackup(createdAt = 1)).replace("\"schemaVersion\":19", "\"schemaVersion\":20")
+        val current = AppBackupJson.encodeBackup(AppBackup(createdAt = 1))
+        val json = current.replace("\"schemaVersion\":${AppBackupJson.CURRENT_SCHEMA_VERSION}", "\"schemaVersion\":${AppBackupJson.CURRENT_SCHEMA_VERSION + 1}")
+        // Guards against the substitution silently becoming a no-op when the schema advances.
+        assertNotEquals(current, json)
         reject { AppBackupJson.decodeBackup(json) }
     }
 
