@@ -161,6 +161,10 @@ fun ArtistDetailScreen(
     var actionSheetTarget by remember {
         mutableStateOf<LibraryItemActionSheetTarget?>(null)
     }
+    // The same rules as the picture's own menu: offered only while available and authorized,
+    // and Picture info only when there is a picture or folder artwork to describe.
+    val findPictureOnline = rememberOnlineArtistPictureSearchAction(artistGroup.identity, displayName)
+    val pictureInfoAvailable = hasArtistPictureInfo(artistGroup.identity)
 
     val albumCountText = if (albums.size == 1) {
         "1 album"
@@ -202,7 +206,13 @@ fun ArtistDetailScreen(
                     },
                     homePinAction = homePinUi.actionForArtist(artistGroup),
                     resolveString = resources::getString,
-                    resolveArtworkDescription = { resources.getString(R.string.library_artist_artwork_for, it) }
+                    resolveArtworkDescription = { resources.getString(R.string.library_artist_artwork_for, it) },
+                    onFindPictureOnline = findPictureOnline,
+                    onShowPictureInfo = if (pictureInfoAvailable) {
+                        { pictureInfoVisible = true }
+                    } else {
+                        null
+                    }
                 )
             }
         )

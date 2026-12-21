@@ -4,10 +4,12 @@ import android.net.Uri
 import io.github.rsgarrido.sazanami.R
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
+import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.artistIdentity
 import io.github.rsgarrido.sazanami.data.UNKNOWN_ARTIST_IDENTITY
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.mock
 
@@ -61,6 +63,85 @@ class LibraryActionSheetTargetTest {
             emptyList<String>(),
             unknownTarget.actions.map { it.label }.filter { "artist picture" in it.lowercase() }
         )
+    }
+
+    private fun pictureTarget(
+        identity: ArtistIdentity = artistIdentity("Artist"),
+        hasCustomPicture: Boolean = false,
+        onFindPictureOnline: (() -> Unit)? = null,
+        onShowPictureInfo: (() -> Unit)? = null
+    ): LibraryItemActionSheetTarget {
+        val noOp: (String, List<Song>) -> Unit = { _, _ -> }
+        return artistActionSheetTarget(
+            artistName = "Artist",
+            subtitle = "1 song",
+            artworkUri = null,
+            artistIdentity = identity,
+            hasCustomPicture = hasCustomPicture,
+            onChoosePicture = {},
+            onRemovePicture = {},
+            artistSongs = listOf(testSong()),
+            onPlayClick = noOp,
+            onShuffleClick = noOp,
+            onPlayNextClick = noOp,
+            onAddToQueueClick = noOp,
+            onAddToPlaylistClick = noOp,
+            resolveString = ::testActionString,
+            resolveArtworkDescription = { "Artwork for $it" },
+            onFindPictureOnline = onFindPictureOnline,
+            onShowPictureInfo = onShowPictureInfo
+        )
+    }
+
+    @Test
+    fun findPictureOnlineFollowsSetArtistPictureOnlyWhereOffered() {
+        // Unavailable, unauthorized or a release build: not offered, and nothing else moves.
+        val withoutOnline = pictureTarget()
+        assertEquals(null, withoutOnline.actions.firstOrNull { it.id == LibraryActionId.FIND_ARTIST_PICTURE_ONLINE })
+
+        var opened = 0
+        val offered = pictureTarget(onFindPictureOnline = { opened++ })
+        val labels = offered.actions.map { it.label }
+        assertEquals(labels.indexOf("Set artist picture") + 1, labels.indexOf("Find picture online"))
+        assertEquals(withoutOnline.actions.map { it.label }, labels.filterNot { it == "Find picture online" })
+        offered.actions.single { it.id == LibraryActionId.FIND_ARTIST_PICTURE_ONLINE }.onClick()
+        assertEquals(1, opened)
+
+        // Also directly below the choice when it reads "Change", and before removing.
+        val changing = pictureTarget(hasCustomPicture = true, onFindPictureOnline = {}).actions.map { it.label }
+        assertEquals(changing.indexOf("Change artist picture") + 1, changing.indexOf("Find picture online"))
+        assertTrue(changing.indexOf("Find picture online") < changing.indexOf("Remove artist picture"))
+
+        // Unknown Artist has no picture of its own to find, even if a caller supplied the action.
+        val unknown = pictureTarget(identity = UNKNOWN_ARTIST_IDENTITY, onFindPictureOnline = {})
+        assertEquals(null, unknown.actions.firstOrNull { it.id == LibraryActionId.FIND_ARTIST_PICTURE_ONLINE })
+    }
+
+    @Test
+    fun pictureInfoIsOfferedWhenApplicableIncludingForUnknownArtist() {
+        assertEquals(null, pictureTarget().actions.firstOrNull { it.id == LibraryActionId.ARTIST_PICTURE_INFO })
+
+        var shown = 0
+        // A saved online picture: info is offered whether or not online search is (e.g. offline).
+        val saved = pictureTarget(hasCustomPicture = true, onShowPictureInfo = { shown++ })
+        val labels = saved.actions.map { it.label }
+        assertTrue("Picture info" in labels)
+        assertTrue(labels.indexOf("Change artist picture") < labels.indexOf("Picture info"))
+        assertTrue(labels.indexOf("Picture info") < labels.indexOf("Remove artist picture"))
+        saved.actions.single { it.id == LibraryActionId.ARTIST_PICTURE_INFO }.onClick()
+        assertEquals(1, shown)
+
+        // Online search sits between choosing and info when both are offered.
+        val both = pictureTarget(onFindPictureOnline = {}, onShowPictureInfo = {}).actions.map { it.label }
+        assertEquals(
+            listOf("Set artist picture", "Find picture online", "Picture info"),
+            both.filter { it in setOf("Set artist picture", "Find picture online", "Picture info") }
+        )
+        assertEquals(both.indexOf("Set artist picture") + 2, both.indexOf("Picture info"))
+
+        // Unknown Artist's folder artwork can still be described; nothing else is added for it.
+        val unknown = pictureTarget(identity = UNKNOWN_ARTIST_IDENTITY, onShowPictureInfo = {}).actions.map { it.label }
+        assertEquals(listOf("Picture info"), unknown.filter { "picture" in it.lowercase() })
     }
 
     @Test
@@ -309,6 +390,8 @@ class LibraryActionSheetTargetTest {
         R.string.library_artist_picture_change -> "Change artist picture"
         R.string.library_artist_picture_set -> "Set artist picture"
         R.string.library_artist_picture_remove -> "Remove artist picture"
+        R.string.artist_picture_find_online -> "Find picture online"
+        R.string.artist_picture_info -> "Picture info"
         R.string.library_album_edit_metadata -> "Edit album metadata"
         else -> error("Unexpected resource: $id")
     }

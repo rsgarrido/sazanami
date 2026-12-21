@@ -1,7 +1,9 @@
 package io.github.rsgarrido.sazanami.online.artistpicturesearch
 
 import io.github.rsgarrido.sazanami.data.ArtistPictureAssignment
+import io.github.rsgarrido.sazanami.data.ArtistPictureBaseline
 import io.github.rsgarrido.sazanami.data.ArtistPictureRepository
+import io.github.rsgarrido.sazanami.data.ArtistPictureWriteResult
 import io.github.rsgarrido.sazanami.data.FakeArtistPictureStorage
 import io.github.rsgarrido.sazanami.data.artistIdentity
 import io.github.rsgarrido.sazanami.data.visual.ImportedVisualAsset
@@ -11,6 +13,7 @@ import io.github.rsgarrido.sazanami.data.visual.VisualAssetReplacementCoordinato
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.artistpictureassignment.ArtistPictureAssignmentProblem
+import io.github.rsgarrido.sazanami.online.artistpictureassignment.ArtistPictureAssignments
 import io.github.rsgarrido.sazanami.online.artistpictureassignment.ExistingArtistPicture
 import io.github.rsgarrido.sazanami.online.artistpictureassignment.OnlineArtistPictureAssigner
 import io.github.rsgarrido.sazanami.online.artistpictureassignment.RepositoryArtistPictureAssignments
@@ -33,6 +36,8 @@ import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzArtistSearchPa
 import io.github.rsgarrido.sazanami.online.onlineClientTest
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,7 +65,15 @@ class OnlineArtistPictureSearchControllerTest {
         val imported = CopyOnWriteArrayList<String>()
         val deleted = CopyOnWriteArrayList<String>()
 
+        /** When set, an import signals [importStarted] and then waits for this latch. */
+        @Volatile var importGate: CountDownLatch? = null
+        val importStarted = CountDownLatch(1)
+
         override fun importFile(ownerKey: String, source: File): ImportedVisualAsset {
+            importGate?.let { gate ->
+                importStarted.countDown()
+                check(gate.await(10, TimeUnit.SECONDS)) { "Import gate was never opened" }
+            }
             val reference = "artist-$ownerKey-online-${imported.size + 1}.image"
             imported += reference
             return ImportedVisualAsset(
@@ -84,6 +97,10 @@ class OnlineArtistPictureSearchControllerTest {
         val controller: OnlineArtistPictureSearchController
     ) {
         @Volatile var folderArtwork: String? = null
+        @Volatile var decoder = ArtistPicturePreviewDecoder { _, _ -> ArtistPicturePreview("preview", 640, 480) }
+
+        /** Runs right after the assignment's write transaction, still inside the commit. */
+        @Volatile var afterCommit: (suspend () -> Unit)? = null
         val state: ArtistPictureSearchState get() = controller.state.value
         fun count(call: String) = source.calls.count { it == call }
     }
@@ -110,7 +127,17 @@ class OnlineArtistPictureSearchControllerTest {
             val assigner = OnlineArtistPictureAssigner(
                 manager = env.manager,
                 source = source,
-                assignments = RepositoryArtistPictureAssignments(repository),
+                assignments = object : ArtistPictureAssignments {
+                    private val delegate = RepositoryArtistPictureAssignments(repository)
+
+                    override suspend fun read(artistKey: String) = delegate.read(artistKey)
+
+                    override suspend fun commit(
+                        assignment: ArtistPictureAssignment,
+                        baseline: ArtistPictureBaseline,
+                        guard: () -> Boolean
+                    ): ArtistPictureWriteResult = delegate.commit(assignment, baseline, guard).also { fixture.afterCommit?.invoke() }
+                },
                 assets = store,
                 folderArtwork = { fixture.folderArtwork },
                 scope = scope,
@@ -122,7 +149,7 @@ class OnlineArtistPictureSearchControllerTest {
                 manager = env.manager,
                 source = source,
                 assigner = assigner,
-                previews = { _, _ -> ArtistPicturePreview("preview", 640, 480) },
+                previews = { file, maxDimension -> fixture.decoder.decode(file, maxDimension) },
                 scope = scope,
                 ioDispatcher = Dispatchers.IO
             )
@@ -458,5 +485,90 @@ class OnlineArtistPictureSearchControllerTest {
         assertNull(state.inspection)
         assertFalse(controller.confirmReplacement(confirming.confirmation))
         assertEquals("manual.image", repository.get(target.key)?.assetReference)
+    }
+
+    @Test
+    fun aPreviewThatFailsToDecodeStillReleasesItsDownload() = searchTest {
+        controller.open(target, "Synthetic Artist")
+        searchAndWait()
+        selectAndWait()
+        var decodedFile: File? = null
+        decoder = ArtistPicturePreviewDecoder { file, _ ->
+            decodedFile = file
+            assertTrue("The verified download is staged while it is decoded", file.exists())
+            throw IllegalStateException("Synthetic decoder failure")
+        }
+        val failed = inspectAndWait() as ArtistPicturePreviewStatus.Failed
+        assertEquals(ArtistPictureSearchFailureKind.INTERNAL, failed.failure.kind)
+        assertEquals(1, count("download"))
+        // The staged file is released although decoding threw, and nothing was kept or saved.
+        env.eventually { env.manager.staging().stagedCount == 0 }
+        assertFalse(decodedFile!!.exists())
+        assertFalse(state.canSave)
+        assertFalse(controller.save())
+        assertTrue(store.imported.isEmpty())
+        assertNull(repository.get(target.key))
+
+        // The preview may be requested again and then succeeds.
+        decoder = ArtistPicturePreviewDecoder { _, _ -> ArtistPicturePreview("preview", 640, 480) }
+        assertTrue(inspectAndWait() is ArtistPicturePreviewStatus.Ready)
+        env.eventually { env.manager.staging().stagedCount == 0 }
+    }
+
+    // --- Closing while saving ----------------------------------------------------------------
+
+    @Test
+    fun closingBeforeTheCommitCancelsTheSaveAndDeletesItsImportedAsset() = searchTest {
+        readyToSave()
+        val gate = CountDownLatch(1)
+        store.importGate = gate
+        assertTrue(controller.save())
+        assertEquals(ArtistPictureSaveStatus.Saving, state.save)
+        assertTrue("The save reached its import", store.importStarted.await(10, TimeUnit.SECONDS))
+
+        controller.close()
+        assertNull(state.target)
+        gate.countDown()
+
+        // The import finished after the session ended: its asset is deleted, nothing is assigned.
+        env.eventually { store.imported.size == 1 && store.deleted.toList() == store.imported.toList() }
+        env.eventually { env.manager.staging().stagedCount == 0 }
+        assertNull(repository.get(target.key))
+        // The ended session reports nothing, and a new one starts clean.
+        assertEquals(ArtistPictureSearchState(), state)
+        assertTrue(controller.open(target, "Synthetic Artist"))
+        assertEquals(ArtistPictureSaveStatus.Idle, state.save)
+        assertNull(state.inspection)
+    }
+
+    @Test
+    fun closingAfterTheCommitKeepsTheSavedPicture() = searchTest {
+        repository.upsert(ArtistPictureAssignment(target.key, target.normalizedName, "manual.image", 1L))
+        readyToSave()
+        val confirming = saveAndWait() as ArtistPictureSaveStatus.Confirming
+        val committed = CompletableDeferred<Unit>()
+        val closed = CompletableDeferred<Unit>()
+        afterCommit = {
+            committed.complete(Unit)
+            closed.await()
+        }
+        assertTrue(controller.confirmReplacement(confirming.confirmation))
+        committed.await()
+
+        // The user closes while the committed save has not yet reported back.
+        controller.close()
+        assertNull(state.target)
+        closed.complete(Unit)
+
+        // Past the commit boundary nothing is undone: the picture is the artist's, with its
+        // provenance, and only the replaced manual picture's asset is deleted.
+        env.eventually { "manual.image" in store.deleted }
+        val saved = repository.get(target.key)
+        assertNotNull(saved?.provenance)
+        assertEquals(store.imported.single(), saved!!.assetReference)
+        assertEquals(listOf("manual.image"), store.deleted.toList())
+        env.eventually { env.manager.staging().stagedCount == 0 }
+        // The ended session shows no outcome.
+        assertEquals(ArtistPictureSearchState(), state)
     }
 }

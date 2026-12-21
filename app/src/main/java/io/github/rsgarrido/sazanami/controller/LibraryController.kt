@@ -10,10 +10,9 @@ import androidx.room.withTransaction
 import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.ArtworkResolutionCache
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
-import io.github.rsgarrido.sazanami.data.ArtistPictureAssignment
 import io.github.rsgarrido.sazanami.data.ArtistPictureReplacements
 import io.github.rsgarrido.sazanami.data.ArtistPictureRepository
-import io.github.rsgarrido.sazanami.data.ArtistPictureWriteResult
+import io.github.rsgarrido.sazanami.data.ManualArtistPictureChange
 import io.github.rsgarrido.sazanami.data.DuplicateListeningHistoryResolution
 import io.github.rsgarrido.sazanami.data.CURRENT_EMBEDDED_METADATA_ENRICHMENT_VERSION
 import io.github.rsgarrido.sazanami.data.FavoritesRepository
@@ -1093,48 +1092,29 @@ class LibraryController(
         val generation = artistPictureReplacements.begin(identity.key)
         coroutineScope.launch {
             val result = runCatching {
-                val imported = withContext(Dispatchers.IO) {
-                    artistVisualAssetStore.import(
-                        ownerType = VisualAssetOwnerType.ARTIST_IMAGE,
-                        ownerKey = identity.key,
-                        source = source
-                    )
-                }
-                // A manual picture carries no provenance, so replacing an online picture clears
-                // its attribution together with its asset. The generation is checked inside the
-                // write transaction, and the asset deleted afterwards is exactly the one replaced.
-                val written = try {
-                    artistPictureRepository.replace(
-                        ArtistPictureAssignment(
-                            artistKey = identity.key,
-                            normalizedArtistName = identity.normalizedName,
-                            assetReference = imported.reference,
-                            updatedAt = System.currentTimeMillis()
-                        )
-                    ) { artistPictureReplacements.isCurrent(identity.key, generation) }
-                } catch (failure: Throwable) {
-                    withContext(Dispatchers.IO) {
-                        artistVisualAssetStore.delete(
-                            VisualAssetOwnerType.ARTIST_IMAGE,
-                            identity.key,
-                            imported.reference
-                        )
+                // Superseded by a later change or removal, or by a backup restore that ran
+                // meanwhile: nothing is assigned and only the newly imported asset is deleted.
+                ManualArtistPictureChange.apply(
+                    repository = artistPictureRepository,
+                    replacements = artistPictureReplacements,
+                    identity = identity,
+                    generation = generation,
+                    importAsset = {
+                        withContext(Dispatchers.IO) {
+                            artistVisualAssetStore.import(
+                                ownerType = VisualAssetOwnerType.ARTIST_IMAGE,
+                                ownerKey = identity.key,
+                                source = source
+                            ).reference
+                        }
+                    },
+                    deleteAsset = { reference ->
+                        withContext(Dispatchers.IO) {
+                            artistVisualAssetStore.delete(VisualAssetOwnerType.ARTIST_IMAGE, identity.key, reference)
+                        }
                     }
-                    throw failure
-                }
-                val superseded = when (written) {
-                    is ArtistPictureWriteResult.Written ->
-                        written.previous?.assetReference?.takeIf { it != imported.reference }
-                    // Not current any more: only the asset this change imported is removed.
-                    else -> imported.reference
-                }
-                withContext(Dispatchers.IO) {
-                    artistVisualAssetStore.delete(
-                        VisualAssetOwnerType.ARTIST_IMAGE,
-                        identity.key,
-                        superseded
-                    )
-                }
+                )
+                Unit
             }.onFailure { failure ->
                 Log.e("ArtistPicture", "Unable to change artist picture", failure)
             }

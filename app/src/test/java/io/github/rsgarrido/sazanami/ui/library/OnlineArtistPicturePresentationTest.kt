@@ -15,6 +15,7 @@ import io.github.rsgarrido.sazanami.online.artistpicturesearch.ArtistPictureSear
 import io.github.rsgarrido.sazanami.online.artistpicturesearch.ArtistSearchStatus
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogQueryProblem
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzArtistCandidate
+import io.github.rsgarrido.sazanami.ui.lyrics.OnlineLyricsSearchLayout
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -167,5 +168,18 @@ class OnlineArtistPicturePresentationTest {
         assertTrue(origin.attribution.isSynthetic)
         assertNull(origin.attribution.sourceUrl)
         assertNull(origin.attribution.licenseUrl)
+    }
+
+    @Test
+    fun theDevelopmentNoticeIsShownOncePerScreen() {
+        // Any resource id: the notice itself exists only in debug builds.
+        val notice = R.string.online_artist_picture_title
+        // Side by side, the artists pane carries the notice; the detail pane does not repeat it.
+        assertNull(detailPaneNoticeRes(notice, OnlineLyricsSearchLayout.EXPANDED))
+        // Alone on screen, the pictures or inspection pane keeps it.
+        assertEquals(notice, detailPaneNoticeRes(notice, OnlineLyricsSearchLayout.COMPACT))
+        assertEquals(notice, detailPaneNoticeRes(notice, OnlineLyricsSearchLayout.MEDIUM))
+        // A real source has no notice anywhere.
+        OnlineLyricsSearchLayout.entries.forEach { layout -> assertNull(detailPaneNoticeRes(null, layout)) }
     }
 }

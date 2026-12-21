@@ -2,9 +2,11 @@ package io.github.rsgarrido.sazanami.ui.library
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -12,11 +14,22 @@ import androidx.compose.ui.test.performScrollTo
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.ArtistPictureAssignment
 import io.github.rsgarrido.sazanami.data.artistIdentity
+import io.github.rsgarrido.sazanami.online.artistpictures.ArtistPictureEligibility
+import io.github.rsgarrido.sazanami.online.artistpictures.OnlineArtistPicturesFeatureAvailability
+import io.github.rsgarrido.sazanami.online.artistpicturesearch.ArtistPictureInspection
+import io.github.rsgarrido.sazanami.online.artistpicturesearch.ArtistPicturePreviewStatus
 import io.github.rsgarrido.sazanami.online.artistpicturesearch.ArtistPictureSearchState
+import io.github.rsgarrido.sazanami.online.artistpicturesearch.ArtistPicturesStatus
 import io.github.rsgarrido.sazanami.online.artistpicturesearch.ArtistPictureSearchTarget
 import io.github.rsgarrido.sazanami.online.artistpicturesearch.ArtistSearchStatus
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
+import io.github.rsgarrido.sazanami.online.catalog.WikidataEntityId
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzArtistCandidate
+import io.github.rsgarrido.sazanami.online.wikimedia.CommonsFileName
+import io.github.rsgarrido.sazanami.online.wikimedia.CommonsImageInfo
+import io.github.rsgarrido.sazanami.online.wikimedia.CommonsImageMetadata
+import io.github.rsgarrido.sazanami.online.wikimedia.CommonsThumbnail
+import io.github.rsgarrido.sazanami.online.wikimedia.WikimediaUrls
 import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import io.github.rsgarrido.sazanami.ui.lyrics.OnlineLyricsSearchLayout
 import org.junit.Assert.assertEquals
@@ -53,12 +66,45 @@ class OnlineArtistPictureSearchScreenTest {
         onOpenLink = { calls += "link" }
     )
 
-    private fun show(state: ArtistPictureSearchState, notice: Int? = null) {
+    private fun show(
+        state: ArtistPictureSearchState,
+        notice: Int? = null,
+        layout: OnlineLyricsSearchLayout = OnlineLyricsSearchLayout.COMPACT
+    ) {
         compose.setContent {
             MaterialTheme {
-                OnlineArtistPictureSearchContent(state, OnlineLyricsSearchLayout.COMPACT, notice, actions)
+                OnlineArtistPictureSearchContent(state, layout, notice, actions)
             }
         }
+    }
+
+    /** A synthetic picture the user is inspecting, its preview still loading. */
+    private fun inspecting(): ArtistPictureSearchState {
+        val file = CommonsFileName.parse("Synthetic band portrait.png")!!
+        val name = file.value.replace(' ', '_')
+        val info = CommonsImageInfo(
+            file = file,
+            descriptionPageUrl = WikimediaUrls.filePage(file),
+            mediaType = "image/png",
+            width = 2400,
+            height = 1800,
+            sizeBytes = 1_080_000L,
+            thumbnail = CommonsThumbnail(WikimediaUrls.mediaAddress("/wikipedia/commons/thumb/0/00/$name/1280px-$name")!!, 1280, 960),
+            metadata = CommonsImageMetadata(
+                "CC BY-SA 4.0", null, "cc-by-sa-4.0", "Synthetic Photographer", "Synthetic work",
+                "Creative Commons Attribution-Share Alike 4.0", true, true, emptySet()
+            )
+        )
+        val entity = WikidataEntityId.parse("Q999999999901")!!
+        val decision = ArtistPictureEligibility.evaluate(OnlineArtistPicturesFeatureAvailability.SYNTHETIC_SOURCE_ID, first, entity, info)
+        val option = (decision as ArtistPictureEligibility.Decision.Eligible).option
+        return ArtistPictureSearchState(
+            target = target,
+            search = ArtistSearchStatus.Results(1L, listOf(candidate(first, "synthetic test group")), truncated = false, skippedRecords = 0),
+            selectedArtist = candidate(first, "synthetic test group"),
+            pictures = ArtistPicturesStatus.Found(listOf(option), rejectedCount = 0, truncated = false),
+            inspection = ArtistPictureInspection(option, ArtistPicturePreviewStatus.Loading)
+        )
     }
 
     @Test
@@ -92,6 +138,23 @@ class OnlineArtistPictureSearchScreenTest {
     @Test
     fun syntheticResultsAreMarked() {
         show(ArtistPictureSearchState(target = target), notice = R.string.online_artist_pictures_synthetic_notice)
+        compose.onNodeWithTag(OnlineArtistPictureSyntheticNoticeTag).assertIsDisplayed()
+    }
+
+    @Test
+    fun sideBySideTheSyntheticNoticeIsShownOnceWhileInspecting() {
+        show(inspecting(), notice = R.string.online_artist_pictures_synthetic_notice, layout = OnlineLyricsSearchLayout.EXPANDED)
+        // Both panes are on screen: the artists pane carries the notice, the inspection does not repeat it.
+        compose.onNodeWithTag(OnlineArtistPictureInspectionTag).assertIsDisplayed()
+        compose.onAllNodesWithTag(OnlineArtistPictureSyntheticNoticeTag).assertCountEquals(1)
+        // The picture itself is still marked as synthetic in its credits.
+        compose.onNodeWithText(text(R.string.online_artist_picture_synthetic_picture)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aloneOnScreenTheInspectionKeepsTheSyntheticNotice() {
+        show(inspecting(), notice = R.string.online_artist_pictures_synthetic_notice)
+        compose.onAllNodesWithTag(OnlineArtistPictureSyntheticNoticeTag).assertCountEquals(1)
         compose.onNodeWithTag(OnlineArtistPictureSyntheticNoticeTag).assertIsDisplayed()
     }
 

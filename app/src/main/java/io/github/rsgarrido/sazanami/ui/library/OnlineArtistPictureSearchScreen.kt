@@ -243,10 +243,13 @@ internal fun OnlineArtistPictureSearchContent(
         }
         val detail: @Composable (Boolean, Modifier) -> Unit = { showBack, modifier ->
             val inspection = state.inspection
+            // Side by side, the artists pane already shows the full development notice; the
+            // detail pane shows it only when it is the one pane on screen.
+            val detailNoticeRes = detailPaneNoticeRes(developmentNoticeRes, layout)
             if (inspection != null) {
-                InspectionPane(state, inspection, developmentNoticeRes, showBack = true, actions, modifier)
+                InspectionPane(state, inspection, detailNoticeRes, showBack = true, actions, modifier)
             } else {
-                PicturesPane(state, developmentNoticeRes, showBack, actions, modifier)
+                PicturesPane(state, detailNoticeRes, showBack, actions, modifier)
             }
         }
         when {
@@ -475,7 +478,7 @@ private fun PicturesPane(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (showBack) item(key = "back") { BackRow(R.string.online_artist_picture_back_to_artists, actions.onBackToArtists) }
-        if (developmentNoticeRes != null && showBack) item(key = "notice") { SyntheticNotice(developmentNoticeRes) }
+        if (developmentNoticeRes != null) item(key = "notice") { SyntheticNotice(developmentNoticeRes) }
         item(key = "artist") {
             Column {
                 Text(artist.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,

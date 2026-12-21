@@ -15,6 +15,7 @@ import io.github.rsgarrido.sazanami.online.artistpicturesearch.ArtistPicturesSta
 import io.github.rsgarrido.sazanami.online.artistpicturesearch.ArtistSearchStatus
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogQueryProblem
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzArtistCandidate
+import io.github.rsgarrido.sazanami.ui.lyrics.OnlineLyricsSearchLayout
 import java.util.Locale
 
 /**
@@ -34,6 +35,14 @@ internal data class ArtistPictureMessage(
             ArtistPictureMessage(plural = plural, quantity = quantity, error = error)
     }
 }
+
+/**
+ * The development notice for the pictures or inspection pane: none in the side-by-side layout,
+ * where the artists pane beside it already shows the same full notice, so it is never shown
+ * twice at once. A single-pane layout shows the detail pane alone, so it keeps the notice.
+ */
+internal fun detailPaneNoticeRes(developmentNoticeRes: Int?, layout: OnlineLyricsSearchLayout): Int? =
+    developmentNoticeRes.takeUnless { layout == OnlineLyricsSearchLayout.EXPANDED }
 
 /** The status line of the artist search, or null when the results speak for themselves. */
 internal fun artistSearchMessage(status: ArtistSearchStatus): ArtistPictureMessage? = when (status) {
