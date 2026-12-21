@@ -34,6 +34,8 @@ class MigrationContractTest {
         assertEquals(21, DatabaseProvider.MIGRATION_20_21.endVersion)
         assertEquals(21, DatabaseProvider.MIGRATION_21_22.startVersion)
         assertEquals(22, DatabaseProvider.MIGRATION_21_22.endVersion)
+        assertEquals(22, DatabaseProvider.MIGRATION_22_23.startVersion)
+        assertEquals(23, DatabaseProvider.MIGRATION_22_23.endVersion)
         assertEquals(2, io.github.rsgarrido.sazanami.data.backup.BackupListeningHistoryV2.CURRENT_FORMAT_VERSION)
         assertEquals(1, BackupSongRatings.CURRENT_FORMAT_VERSION)
     }

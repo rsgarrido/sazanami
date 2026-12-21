@@ -30,6 +30,7 @@ import androidx.room.TypeConverters
         GeneratedPlaylistStateEntity::class,
         GeneratedPlaylistSongEntity::class,
         ArtistPictureAssignmentEntity::class,
+        AlbumArtworkAssignmentEntity::class,
         PlaybackQueueEntity::class,
         PlaybackQueueEntryEntity::class,
         PlaybackQueueStateEntity::class,
@@ -37,7 +38,7 @@ import androidx.room.TypeConverters
         LyricsDraftEntity::class,
         LyricsStorageEpochEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = true
 )
 @TypeConverters(ListeningHistoryTypeConverters::class, PlaybackQueueTypeConverters::class)
@@ -62,5 +63,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun listeningImportBatchEventDao(): ListeningImportBatchEventDao
     abstract fun smartPlaylistDao(): SmartPlaylistDao
     abstract fun artistPictureAssignmentDao(): ArtistPictureAssignmentDao
+    abstract fun albumArtworkAssignmentDao(): AlbumArtworkAssignmentDao
     abstract fun playbackQueueDao(): PlaybackQueueDao
 }

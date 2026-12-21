@@ -2,6 +2,7 @@ package io.github.rsgarrido.sazanami.ui
 
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.resolveAlbumDiscNumbers
+import io.github.rsgarrido.sazanami.data.sortSongsInAlbumOrder
 import io.github.rsgarrido.sazanami.data.trackNumberWithinDisc
 import io.github.rsgarrido.sazanami.ui.library.LibrarySortDirection
 import io.github.rsgarrido.sazanami.ui.library.buildLibraryAlbumGroups
@@ -77,18 +78,8 @@ fun filterSongsByAlbumSearch(
         .distinctBy(Song::membershipKey)
 }
 
-fun sortSongsByAlbumOrder(songs: List<Song>): List<Song> {
-    val resolvedDiscNumbers = resolveAlbumDiscNumbers(songs)
-    return songs.sortedWith(
-        compareBy<Song> { song ->
-            resolvedDiscNumbers[song.membershipKey()] ?: Int.MAX_VALUE
-        }.thenBy { song ->
-            song.trackNumberWithinDisc() ?: Int.MAX_VALUE
-        }.thenBy { song ->
-            song.title.lowercase()
-        }
-    )
-}
+/** Album order (disc, then track, then title), as defined with the album grouping rules. */
+fun sortSongsByAlbumOrder(songs: List<Song>): List<Song> = sortSongsInAlbumOrder(songs)
 
 fun getDisplayTrackNumber(trackNumber: Int): String {
     if (trackNumber <= 0) {

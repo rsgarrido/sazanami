@@ -46,7 +46,7 @@ class ArtistPictureProvenanceMigrationTest {
         FrameworkSQLiteOpenHelperFactory().create(configuration).use { it.writableDatabase }
 
         val database = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(DatabaseProvider.MIGRATION_21_22)
+            .addMigrations(DatabaseProvider.MIGRATION_21_22, DatabaseProvider.MIGRATION_22_23)
             .build()
         try {
             val sqlite = database.openHelper.writableDatabase

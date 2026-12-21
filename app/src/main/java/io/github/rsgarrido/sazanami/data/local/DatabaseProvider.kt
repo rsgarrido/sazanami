@@ -43,7 +43,8 @@ object DatabaseProvider {
                     MIGRATION_18_19,
                     MIGRATION_19_20,
                     MIGRATION_20_21,
-                    MIGRATION_21_22
+                    MIGRATION_21_22,
+                    MIGRATION_22_23
                 )
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
@@ -60,6 +61,8 @@ object DatabaseProvider {
     val MIGRATION_20_21 = LYRICS_MIGRATION_20_21
 
     val MIGRATION_21_22 = ARTIST_PICTURE_PROVENANCE_MIGRATION_21_22
+
+    val MIGRATION_22_23 = ALBUM_ARTWORK_MIGRATION_22_23
 
     val MIGRATION_1_2 = object : Migration(1, 2) {
         override fun migrate(db: SupportSQLiteDatabase) {
