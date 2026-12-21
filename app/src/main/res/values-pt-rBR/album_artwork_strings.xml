@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared artwork viewer: front and back sides -->
+    <string name="artwork_viewer_side_front">Frente</string>
+    <string name="artwork_viewer_side_back">Verso</string>
+    <string name="artwork_viewer_no_front_cover">Sem capa</string>
+    <string name="artwork_viewer_no_back_cover">Sem contracapa</string>
+    <string name="artwork_viewer_back_cover_for">Contracapa de %1$s</string>
+
+    <!-- Album artwork management -->
+    <string name="album_artwork_view">Ver capas do álbum</string>
+    <string name="album_artwork_manage">Gerenciar capas</string>
+    <string name="album_artwork_manage_title">Capas do álbum</string>
+    <string name="album_artwork_manage_close">Fechar capas do álbum</string>
+    <string name="album_artwork_manage_notice">As imagens que você escolher aqui são salvas dentro do Sazanami. Seus arquivos de música, as capas incorporadas neles e as imagens das pastas dos seus álbuns nunca são alterados.</string>
+    <string name="album_artwork_side_front_title">Capa</string>
+    <string name="album_artwork_side_back_title">Contracapa</string>
+    <string name="album_artwork_view_front">Ver capa</string>
+    <string name="album_artwork_view_back">Ver contracapa</string>
+    <string name="album_artwork_source_label">Origem: %1$s</string>
+    <string name="album_artwork_source_managed">Salva no Sazanami</string>
+    <string name="album_artwork_source_embedded">Incorporada no arquivo de música</string>
+    <string name="album_artwork_source_folder">Imagem na pasta do álbum</string>
+    <string name="album_artwork_source_none">Nenhuma</string>
+    <string name="album_artwork_carried_over">Mantida do local anterior deste álbum.</string>
+    <string name="album_artwork_managed_unreadable">Não é possível ler a imagem salva no Sazanami, então a capa dos seus arquivos é exibida.</string>
+    <string name="album_artwork_reveals">Sem ela: %1$s</string>
+    <string name="album_artwork_reveals_none_front">Sem ela, o álbum fica sem capa.</string>
+    <string name="album_artwork_reveals_none_back">Sem ela, o álbum fica sem contracapa.</string>
+    <string name="album_artwork_choose">Escolher imagem</string>
+    <string name="album_artwork_replace">Substituir imagem</string>
+    <string name="album_artwork_remove_front">Remover capa</string>
+    <string name="album_artwork_remove_back">Remover contracapa</string>
+    <string name="album_artwork_loading">Carregando capas do álbum…</string>
+    <string name="album_artwork_unavailable">Este álbum não está mais na sua biblioteca.</string>
+    <string name="album_artwork_saving">Salvando…</string>
+    <string name="album_artwork_removing">Removendo…</string>
+    <string name="album_artwork_preview_title_front">Usar como capa?</string>
+    <string name="album_artwork_preview_title_back">Usar como contracapa?</string>
+    <string name="album_artwork_preview_body">A imagem será salva dentro do Sazanami. Seus arquivos de música não serão alterados.</string>
+    <string name="album_artwork_preview_unreadable">Não é possível ler esta imagem. Escolha outra.</string>
+    <string name="album_artwork_preview_description">Imagem escolhida</string>
+    <string name="album_artwork_save">Salvar</string>
+    <string name="album_artwork_cancel">Cancelar</string>
+    <string name="album_artwork_remove_title_front">Remover a capa salva?</string>
+    <string name="album_artwork_remove_title_back">Remover a contracapa salva?</string>
+    <string name="album_artwork_remove_body">A imagem salva no Sazanami será excluída. Seus arquivos de música e as imagens das suas pastas não serão alterados.</string>
+    <string name="album_artwork_remove_confirm">Remover</string>
+    <string name="album_artwork_saved_front">Capa salva no Sazanami.</string>
+    <string name="album_artwork_saved_back">Contracapa salva no Sazanami.</string>
+    <string name="album_artwork_removed_front">Capa salva removida.</string>
+    <string name="album_artwork_removed_back">Contracapa salva removida.</string>
+    <string name="album_artwork_nothing_to_remove">Não havia nenhuma capa salva para remover.</string>
+    <string name="album_artwork_album_changed">Este álbum mudou na sua biblioteca. Confira as capas e tente de novo.</string>
+    <string name="album_artwork_superseded">Uma alteração mais recente desta capa ficou no lugar.</string>
+    <string name="album_artwork_changed_elsewhere">Esta capa foi alterada nesse meio-tempo. Confira e tente de novo.</string>
+    <string name="album_artwork_backup_restored">Um backup foi restaurado nesse meio-tempo, então as capas dele foram mantidas.</string>
+    <string name="album_artwork_save_failed">Não foi possível salvar a capa. Tente outra imagem.</string>
+    <string name="album_artwork_remove_failed">Não foi possível remover a capa. Tente de novo.</string>
+    <string name="album_artwork_pick_stale">O álbum mudou enquanto você escolhia uma imagem. Tente de novo.</string>
+</resources>

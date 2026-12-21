@@ -104,6 +104,11 @@ internal object AlbumArtworkChange {
      * [generation] comes from [AlbumArtworkReplacements.coordinator]'s `begin` for this side's
      * [AlbumArtworkReplacements.key], taken when the user made the choice. [guard] is evaluated in
      * the write transaction, immediately before the write.
+     *
+     * [supersede] lists rows of the same side under other owner keys that apply (or would apply)
+     * to [target] by rebinding, such as the row of the album before it moved: they are removed in
+     * the same transaction and their assets released after the commit, so that an older dormant
+     * assignment can never reappear once this one is removed. See [AlbumArtworkRepository.replaceIfUnchanged].
      */
     suspend fun replace(
         repository: AlbumArtworkRepository,
@@ -115,6 +120,7 @@ internal object AlbumArtworkChange {
         importAsset: suspend (reference: String) -> Unit,
         provenance: AlbumArtworkProvenanceRecord? = null,
         guard: () -> Boolean = { true },
+        supersede: Collection<AlbumArtworkAssignment> = emptyList(),
         now: () -> Long = System::currentTimeMillis,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     ): AlbumArtworkChangeOutcome {
@@ -139,9 +145,9 @@ internal object AlbumArtworkChange {
             )
             // Past this point the outcome is decided here, whatever happens to the caller.
             val outcome = withContext(NonCancellable) {
-                val written = repository.replaceIfUnchanged(assignment, baseline) {
+                val written = repository.replaceIfUnchanged(assignment, baseline, guard = {
                     job?.isActive != false && replacements.isCurrent(replacementKey, generation) && guard()
-                }
+                }, supersede = supersede)
                 when (written) {
                     is AlbumArtworkWriteResult.Written -> {
                         val assigned = AlbumArtworkChangeOutcome.Assigned(assignment, written.previous)
@@ -149,6 +155,9 @@ internal object AlbumArtworkChange {
                         // Only after the commit: the replaced asset of this side is no longer assigned.
                         written.previous?.assetReference?.takeIf { it != reference }?.let { previous ->
                             deleteQuietly(assets, albumKey, side, previous, ioDispatcher)
+                        }
+                        written.superseded.forEach { row ->
+                            deleteQuietly(assets, row.albumKey, row.side, row.assetReference, ioDispatcher)
                         }
                         assigned
                     }
@@ -186,6 +195,36 @@ internal object AlbumArtworkChange {
             val removed = repository.remove(albumKey, side)
             removed?.let { deleteQuietly(assets, albumKey, side, it.assetReference, ioDispatcher) }
             removed
+        }
+    }
+
+    /**
+     * Removes the app-managed artwork that applies to [side] of the library album [albumKey]: its
+     * own row and every row of [supersede] (rows of moved albums bound to exactly this album, see
+     * [AlbumArtworkRepository.removeApplied]), then exactly the assets of the rows removed.
+     * Supersedes any change of the same side still in progress; the other side and every
+     * unrelated or ambiguous row are untouched. Not interrupted by cancellation once started.
+     */
+    suspend fun removeApplied(
+        repository: AlbumArtworkRepository,
+        assets: AlbumArtworkAssetStore,
+        replacements: VisualAssetReplacementCoordinator,
+        albumKey: String,
+        side: AlbumArtworkSide,
+        supersede: Collection<AlbumArtworkAssignment>,
+        restoreEpoch: String,
+        guard: () -> Boolean = { true },
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    ): AlbumArtworkRemovalResult {
+        replacements.invalidate(AlbumArtworkReplacements.key(albumKey, side))
+        return withContext(NonCancellable) {
+            val result = repository.removeApplied(albumKey, side, supersede, restoreEpoch, guard)
+            if (result is AlbumArtworkRemovalResult.Removed) {
+                result.removed.forEach { row ->
+                    deleteQuietly(assets, row.albumKey, row.side, row.assetReference, ioDispatcher)
+                }
+            }
+            result
         }
     }
 

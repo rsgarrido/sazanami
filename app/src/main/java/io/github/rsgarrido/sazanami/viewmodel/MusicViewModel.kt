@@ -34,6 +34,10 @@ import io.github.rsgarrido.sazanami.data.LocalReconciliationTarget
 import io.github.rsgarrido.sazanami.data.ListeningHistoryAutomaticReconciler
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.ResolvedAlbumArtworkSides
+import io.github.rsgarrido.sazanami.data.AlbumArtworkActionOutcome
+import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementSnapshot
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import io.github.rsgarrido.sazanami.data.AlbumArtworkTarget
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecovery
@@ -140,6 +144,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -625,6 +630,25 @@ class MusicViewModel(
     internal suspend fun resolveAlbumArtworkFor(song: Song): ResolvedAlbumArtworkSides? =
         libraryController.resolveAlbumArtworkFor(song)
 
+    /** Album artwork management; see [LibraryController.readAlbumArtworkManagement]. */
+    internal suspend fun readAlbumArtworkManagement(albumKey: String): AlbumArtworkManagementSnapshot? =
+        libraryController.readAlbumArtworkManagement(albumKey)
+
+    /** Saves app-managed artwork for one album side; music files are never modified. */
+    internal fun changeAlbumArtwork(
+        target: AlbumArtworkTarget,
+        side: AlbumArtworkSide,
+        source: Uri,
+        onComplete: (AlbumArtworkActionOutcome) -> Unit
+    ) = libraryController.changeAlbumArtwork(target, side, source, onComplete)
+
+    /** Removes the app-managed artwork of one album side, revealing its file-derived artwork. */
+    internal fun removeAlbumArtwork(
+        target: AlbumArtworkTarget,
+        side: AlbumArtworkSide,
+        onComplete: (AlbumArtworkActionOutcome) -> Unit
+    ) = libraryController.removeAlbumArtwork(target, side, onComplete)
+
     /** Metadata editors read the file-derived artwork ([Song.albumArtUri]), never app-managed artwork. */
     fun readEditableSongTags(song: Song): EditableSongTags = tagEditorRepository.readTags(song)
 
@@ -907,6 +931,12 @@ class MusicViewModel(
     }
 
     val libraryUiState = libraryController.uiState
+
+    /**
+     * Changes with every stored album artwork change; see [LibraryController.albumArtworkRevision].
+     * Declared after [libraryController], whose construction it depends on.
+     */
+    internal val albumArtworkRevision: StateFlow<Int> = libraryController.albumArtworkRevision
     val playbackUiState = playbackController.uiState
     val playbackProgressUiState = playbackController.progressState
     val audioOutputUiState = playbackController.audioOutputState

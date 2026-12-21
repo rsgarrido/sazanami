@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared artwork viewer: front and back sides -->
+    <string name="artwork_viewer_side_front">Delantera</string>
+    <string name="artwork_viewer_side_back">Trasera</string>
+    <string name="artwork_viewer_no_front_cover">Sin portada</string>
+    <string name="artwork_viewer_no_back_cover">Sin contraportada</string>
+    <string name="artwork_viewer_back_cover_for">Contraportada de %1$s</string>
+
+    <!-- Album artwork management -->
+    <string name="album_artwork_view">Ver portadas del álbum</string>
+    <string name="album_artwork_manage">Administrar portadas</string>
+    <string name="album_artwork_manage_title">Portadas del álbum</string>
+    <string name="album_artwork_manage_close">Cerrar portadas del álbum</string>
+    <string name="album_artwork_manage_notice">Las imágenes que elijas aquí se guardan dentro de Sazanami. Tus archivos de música, sus portadas incrustadas y las imágenes de las carpetas de tus álbumes nunca se modifican.</string>
+    <string name="album_artwork_side_front_title">Portada</string>
+    <string name="album_artwork_side_back_title">Contraportada</string>
+    <string name="album_artwork_view_front">Ver portada</string>
+    <string name="album_artwork_view_back">Ver contraportada</string>
+    <string name="album_artwork_source_label">Origen: %1$s</string>
+    <string name="album_artwork_source_managed">Guardada en Sazanami</string>
+    <string name="album_artwork_source_embedded">Incrustada en el archivo de música</string>
+    <string name="album_artwork_source_folder">Imagen en la carpeta del álbum</string>
+    <string name="album_artwork_source_none">Ninguno</string>
+    <string name="album_artwork_carried_over">Conservada de la ubicación anterior de este álbum.</string>
+    <string name="album_artwork_managed_unreadable">No se puede leer la imagen guardada en Sazanami, así que se muestra la portada de tus archivos.</string>
+    <string name="album_artwork_reveals">Sin ella: %1$s</string>
+    <string name="album_artwork_reveals_none_front">Sin ella, el álbum no tiene portada.</string>
+    <string name="album_artwork_reveals_none_back">Sin ella, el álbum no tiene contraportada.</string>
+    <string name="album_artwork_choose">Elegir imagen</string>
+    <string name="album_artwork_replace">Reemplazar imagen</string>
+    <string name="album_artwork_remove_front">Quitar portada</string>
+    <string name="album_artwork_remove_back">Quitar contraportada</string>
+    <string name="album_artwork_loading">Cargando portadas del álbum…</string>
+    <string name="album_artwork_unavailable">Este álbum ya no está en tu biblioteca.</string>
+    <string name="album_artwork_saving">Guardando…</string>
+    <string name="album_artwork_removing">Quitando…</string>
+    <string name="album_artwork_preview_title_front">¿Usar como portada?</string>
+    <string name="album_artwork_preview_title_back">¿Usar como contraportada?</string>
+    <string name="album_artwork_preview_body">La imagen se guardará dentro de Sazanami. Tus archivos de música no se modificarán.</string>
+    <string name="album_artwork_preview_unreadable">No se puede leer esta imagen. Elige otra.</string>
+    <string name="album_artwork_preview_description">Imagen elegida</string>
+    <string name="album_artwork_save">Guardar</string>
+    <string name="album_artwork_cancel">Cancelar</string>
+    <string name="album_artwork_remove_title_front">¿Quitar la portada guardada?</string>
+    <string name="album_artwork_remove_title_back">¿Quitar la contraportada guardada?</string>
+    <string name="album_artwork_remove_body">Se eliminará la imagen guardada en Sazanami. Tus archivos de música y las imágenes de tus carpetas no se modificarán.</string>
+    <string name="album_artwork_remove_confirm">Quitar</string>
+    <string name="album_artwork_saved_front">Portada guardada en Sazanami.</string>
+    <string name="album_artwork_saved_back">Contraportada guardada en Sazanami.</string>
+    <string name="album_artwork_removed_front">Se quitó la portada guardada.</string>
+    <string name="album_artwork_removed_back">Se quitó la contraportada guardada.</string>
+    <string name="album_artwork_nothing_to_remove">No había ninguna portada guardada que quitar.</string>
+    <string name="album_artwork_album_changed">Este álbum cambió en tu biblioteca. Revisa las portadas y vuelve a intentarlo.</string>
+    <string name="album_artwork_superseded">Un cambio más reciente de esta portada ocupó su lugar.</string>
+    <string name="album_artwork_changed_elsewhere">Esta portada cambió mientras tanto. Revísala y vuelve a intentarlo.</string>
+    <string name="album_artwork_backup_restored">Se restauró una copia de seguridad mientras tanto, así que se conservaron sus portadas.</string>
+    <string name="album_artwork_save_failed">No se pudo guardar la portada. Prueba con otra imagen.</string>
+    <string name="album_artwork_remove_failed">No se pudo quitar la portada. Vuelve a intentarlo.</string>
+    <string name="album_artwork_pick_stale">El álbum cambió mientras elegías una imagen. Vuelve a intentarlo.</string>
+</resources>

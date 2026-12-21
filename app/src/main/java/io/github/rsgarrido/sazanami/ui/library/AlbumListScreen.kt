@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.ListItem
@@ -344,7 +345,8 @@ internal fun albumActionSheetTarget(
     onEditMetadataClick: (() -> Unit)? = null,
     homePinAction: LibraryItemAction? = null,
     resolveString: (Int) -> String,
-    resolveArtworkDescription: (String) -> String
+    resolveArtworkDescription: (String) -> String,
+    onManageArtworkClick: (() -> Unit)? = null
 ): LibraryItemActionSheetTarget {
     return LibraryItemActionSheetTarget(
         title = albumTitle,
@@ -394,6 +396,14 @@ internal fun albumActionSheetTarget(
                     label = resolveString(AppR.string.library_album_edit_metadata),
                     icon = Icons.Filled.EditNote,
                     id = LibraryActionId.EDIT_ALBUM_METADATA,
+                    onClick = onClick
+                ))
+            }
+            onManageArtworkClick?.let { onClick ->
+                add(LibraryItemAction(
+                    label = resolveString(AppR.string.album_artwork_manage),
+                    icon = Icons.Filled.Image,
+                    id = LibraryActionId.MANAGE_ALBUM_ARTWORK,
                     onClick = onClick
                 ))
             }

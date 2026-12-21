@@ -24,15 +24,16 @@ internal const val ArtworkViewerTiltMaxDragFraction = 0.375f
 private const val ArtworkViewerTiltDegreesPerDimension = ArtworkViewerTiltLimit / ArtworkViewerTiltMaxDragFraction
 internal enum class ArtworkViewerLoadStatus { LOADING, READY, ERROR }
 
-internal class ArtworkViewerImageState(private val request: NowPlayingArtworkViewerRequest) {
+/** The loading state of one opening (or one side of one opening), identified by reference. */
+internal class ArtworkViewerImageState(private val request: Any) {
     var status by mutableStateOf(ArtworkViewerLoadStatus.LOADING)
         private set
     var intrinsicSize by mutableStateOf(IntSize.Zero)
         private set
-    fun update(source: NowPlayingArtworkViewerRequest, next: ArtworkViewerLoadStatus) {
+    fun update(source: Any, next: ArtworkViewerLoadStatus) {
         if (source === request) status = next
     }
-    fun resolvedSize(source: NowPlayingArtworkViewerRequest, size: IntSize) {
+    fun resolvedSize(source: Any, size: IntSize) {
         if (source === request) intrinsicSize = size
     }
 }

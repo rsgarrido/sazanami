@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared artwork viewer: front and back sides -->
+    <string name="artwork_viewer_side_front">Front</string>
+    <string name="artwork_viewer_side_back">Back</string>
+    <string name="artwork_viewer_no_front_cover">No front cover</string>
+    <string name="artwork_viewer_no_back_cover">No back cover</string>
+    <string name="artwork_viewer_back_cover_for">Back cover for %1$s</string>
+
+    <!-- Album artwork management -->
+    <string name="album_artwork_view">View album artwork</string>
+    <string name="album_artwork_manage">Manage artwork</string>
+    <string name="album_artwork_manage_title">Album artwork</string>
+    <string name="album_artwork_manage_close">Close album artwork</string>
+    <string name="album_artwork_manage_notice">Images you choose here are saved within Sazanami. Your music files, their embedded artwork and the images in your album folders are never changed.</string>
+    <string name="album_artwork_side_front_title">Front cover</string>
+    <string name="album_artwork_side_back_title">Back cover</string>
+    <string name="album_artwork_view_front">View front cover</string>
+    <string name="album_artwork_view_back">View back cover</string>
+    <string name="album_artwork_source_label">Source: %1$s</string>
+    <string name="album_artwork_source_managed">Saved in Sazanami</string>
+    <string name="album_artwork_source_embedded">Embedded in music file</string>
+    <string name="album_artwork_source_folder">Image in album folder</string>
+    <string name="album_artwork_source_none">None</string>
+    <string name="album_artwork_carried_over">Kept from this album\'s previous location.</string>
+    <string name="album_artwork_managed_unreadable">The image saved in Sazanami can\'t be read, so the artwork from your files is shown.</string>
+    <string name="album_artwork_reveals">Without it: %1$s</string>
+    <string name="album_artwork_reveals_none_front">Without it, the album has no front cover.</string>
+    <string name="album_artwork_reveals_none_back">Without it, the album has no back cover.</string>
+    <string name="album_artwork_choose">Choose image</string>
+    <string name="album_artwork_replace">Replace image</string>
+    <string name="album_artwork_remove_front">Remove front cover</string>
+    <string name="album_artwork_remove_back">Remove back cover</string>
+    <string name="album_artwork_loading">Loading album artwork…</string>
+    <string name="album_artwork_unavailable">This album is no longer in your library.</string>
+    <string name="album_artwork_saving">Saving…</string>
+    <string name="album_artwork_removing">Removing…</string>
+    <string name="album_artwork_preview_title_front">Use as front cover?</string>
+    <string name="album_artwork_preview_title_back">Use as back cover?</string>
+    <string name="album_artwork_preview_body">The image will be saved within Sazanami. Your music files won\'t be changed.</string>
+    <string name="album_artwork_preview_unreadable">This image can\'t be read. Choose another one.</string>
+    <string name="album_artwork_preview_description">Chosen image</string>
+    <string name="album_artwork_save">Save</string>
+    <string name="album_artwork_cancel">Cancel</string>
+    <string name="album_artwork_remove_title_front">Remove saved front cover?</string>
+    <string name="album_artwork_remove_title_back">Remove saved back cover?</string>
+    <string name="album_artwork_remove_body">The image saved in Sazanami will be deleted. Your music files and folder images won\'t be changed.</string>
+    <string name="album_artwork_remove_confirm">Remove</string>
+    <string name="album_artwork_saved_front">Front cover saved in Sazanami.</string>
+    <string name="album_artwork_saved_back">Back cover saved in Sazanami.</string>
+    <string name="album_artwork_removed_front">Saved front cover removed.</string>
+    <string name="album_artwork_removed_back">Saved back cover removed.</string>
+    <string name="album_artwork_nothing_to_remove">There was no saved artwork to remove.</string>
+    <string name="album_artwork_album_changed">This album changed in your library. Check the artwork and try again.</string>
+    <string name="album_artwork_superseded">A newer change to this artwork took its place.</string>
+    <string name="album_artwork_changed_elsewhere">This artwork was changed meanwhile. Check it and try again.</string>
+    <string name="album_artwork_backup_restored">A backup was restored meanwhile, so its artwork was kept.</string>
+    <string name="album_artwork_save_failed">The artwork couldn\'t be saved. Try another image.</string>
+    <string name="album_artwork_remove_failed">The artwork couldn\'t be removed. Try again.</string>
+    <string name="album_artwork_pick_stale">The album changed while you were choosing an image. Try again.</string>
+</resources>

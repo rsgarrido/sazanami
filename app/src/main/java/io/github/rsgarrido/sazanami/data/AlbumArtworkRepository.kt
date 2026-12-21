@@ -69,8 +69,14 @@ data class AlbumArtworkReplacementState(
 )
 
 sealed class AlbumArtworkWriteResult {
-    /** Written. [previous] is the assignment it replaced on the same side, whose asset the caller now owns. */
-    data class Written(val previous: AlbumArtworkAssignment?) : AlbumArtworkWriteResult()
+    /**
+     * Written. [previous] is the assignment it replaced on the same side, and [superseded] the
+     * rows of other owner keys removed with it; the caller now owns all of their assets.
+     */
+    data class Written(
+        val previous: AlbumArtworkAssignment?,
+        val superseded: List<AlbumArtworkAssignment> = emptyList()
+    ) : AlbumArtworkWriteResult()
 
     /** The caller's guard refused; nothing was written. */
     data object Refused : AlbumArtworkWriteResult()
@@ -80,6 +86,18 @@ sealed class AlbumArtworkWriteResult {
 
     /** A backup was restored since the baseline was read; nothing was written. */
     data object Restored : AlbumArtworkWriteResult()
+}
+
+/** How a guarded removal of one album side ended. */
+sealed class AlbumArtworkRemovalResult {
+    /** Removed. Every removed row is listed (possibly none), so its asset can be released. */
+    data class Removed(val removed: List<AlbumArtworkAssignment>) : AlbumArtworkRemovalResult()
+
+    /** The caller's guard refused; nothing was removed. */
+    data object Refused : AlbumArtworkRemovalResult()
+
+    /** A backup was restored since the removal was planned; nothing was removed. */
+    data object Restored : AlbumArtworkRemovalResult()
 }
 
 /** The database transaction and restore epoch that guarded album artwork writes run under. */
@@ -173,24 +191,80 @@ class AlbumArtworkRepository(
     /**
      * [replace], only if the side's row and the restore epoch are still those of [baseline]: the
      * commit boundary for a replacement started from that baseline.
+     *
+     * [supersede] lists rows of the same side under other owner keys (for example, the row of a
+     * moved album that applied to this album by rebinding) to remove in the same transaction, so
+     * that none of them can apply to the album again later. Each is removed only while it is
+     * still exactly as listed; if any changed or disappeared, nothing is written.
      */
     suspend fun replaceIfUnchanged(
         assignment: AlbumArtworkAssignment,
         baseline: AlbumArtworkBaseline,
+        // Before [guard], so existing callers keep passing the guard as a trailing lambda.
+        supersede: Collection<AlbumArtworkAssignment> = emptyList(),
         guard: () -> Boolean
     ): AlbumArtworkWriteResult {
         require(baseline.albumKey == assignment.albumKey && baseline.side == assignment.side) {
             "The baseline belongs to another album side"
         }
+        requireSupersedable(assignment.albumKey, assignment.side, supersede)
         val entity = assignment.toEntity()
         return transactions.inTransaction {
             if (transactions.restoreEpoch() != baseline.restoreEpoch) return@inTransaction AlbumArtworkWriteResult.Restored
             val previous = dao.get(assignment.albumKey, assignment.side.name)
             if (!baseline.matches(previous)) return@inTransaction AlbumArtworkWriteResult.Changed(previous?.toDomain())
+            if (supersede.any { !isStillStored(it) }) {
+                return@inTransaction AlbumArtworkWriteResult.Changed(previous?.toDomain())
+            }
             if (!guard()) return@inTransaction AlbumArtworkWriteResult.Refused
             dao.upsert(entity)
-            AlbumArtworkWriteResult.Written(previous?.toDomain())
+            supersede.forEach { dao.delete(it.albumKey, it.side.name) }
+            AlbumArtworkWriteResult.Written(previous?.toDomain(), supersede.toList())
         }
+    }
+
+    /**
+     * Removes [side] of [albumKey] (whatever it is now) and every row of [supersede] that is still
+     * exactly as listed, in one transaction, if no backup was restored since [restoreEpoch] was
+     * read and [guard] (evaluated inside the transaction) allows it. A listed row that another
+     * writer changed meanwhile is left as it is: nothing is removed that was not seen.
+     */
+    suspend fun removeApplied(
+        albumKey: String,
+        side: AlbumArtworkSide,
+        supersede: Collection<AlbumArtworkAssignment>,
+        restoreEpoch: String,
+        guard: () -> Boolean = { true }
+    ): AlbumArtworkRemovalResult {
+        requireSupersedable(albumKey, side, supersede)
+        return transactions.inTransaction {
+            if (transactions.restoreEpoch() != restoreEpoch) return@inTransaction AlbumArtworkRemovalResult.Restored
+            if (!guard()) return@inTransaction AlbumArtworkRemovalResult.Refused
+            val removed = mutableListOf<AlbumArtworkAssignment>()
+            dao.get(albumKey, side.name)?.let { own ->
+                dao.delete(albumKey, side.name)
+                own.toDomain()?.let(removed::add)
+            }
+            supersede.forEach { row ->
+                if (isStillStored(row)) {
+                    dao.delete(row.albumKey, row.side.name)
+                    removed += row
+                }
+            }
+            AlbumArtworkRemovalResult.Removed(removed)
+        }
+    }
+
+    private suspend fun isStillStored(row: AlbumArtworkAssignment): Boolean {
+        val current = dao.get(row.albumKey, row.side.name) ?: return false
+        return current.assetReference == row.assetReference && current.updatedAt == row.updatedAt
+    }
+
+    private fun requireSupersedable(albumKey: String, side: AlbumArtworkSide, supersede: Collection<AlbumArtworkAssignment>) {
+        require(supersede.all { it.side == side && it.albumKey != albumKey }) {
+            "Only rows of the same side under other owner keys can be superseded"
+        }
+        require(supersede.distinctBy(AlbumArtworkAssignment::albumKey).size == supersede.size) { "Superseded rows are distinct" }
     }
 
     /** Removes one side in one transaction and returns what was removed, for its asset. */
