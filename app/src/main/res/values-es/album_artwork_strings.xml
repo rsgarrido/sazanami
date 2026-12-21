@@ -59,6 +59,19 @@
     <string name="album_artwork_remove_failed">No se pudo quitar la portada. Vuelve a intentarlo.</string>
     <string name="album_artwork_pick_stale">El álbum cambió mientras elegías una imagen. Vuelve a intentarlo.</string>
 
+    <!-- Portadas guardadas de otro álbum en el mismo lugar (mismas carpetas, mismo lado) -->
+    <string name="album_artwork_occupied_title_front">¿Reemplazar la portada de otro álbum?</string>
+    <string name="album_artwork_occupied_title_back">¿Reemplazar la contraportada de otro álbum?</string>
+    <string name="album_artwork_occupied_body_front_named">Sazanami todavía conserva una portada guardada para %1$s, un álbum distinto que antes estaba en esta carpeta. No se muestra para este álbum.</string>
+    <string name="album_artwork_occupied_body_back_named">Sazanami todavía conserva una contraportada guardada para %1$s, un álbum distinto que antes estaba en esta carpeta. No se muestra para este álbum.</string>
+    <string name="album_artwork_occupied_body_front">Sazanami todavía conserva una portada guardada para un álbum distinto que antes estaba en esta carpeta. No se muestra para este álbum.</string>
+    <string name="album_artwork_occupied_body_back">Sazanami todavía conserva una contraportada guardada para un álbum distinto que antes estaba en esta carpeta. No se muestra para este álbum.</string>
+    <string name="album_artwork_occupant_album_by">«%1$s» de %2$s</string>
+    <string name="album_artwork_occupant_album">«%1$s»</string>
+    <string name="album_artwork_occupied_consequence">Si guardas esta imagen, la imagen del otro álbum se eliminará de forma permanente. Si cancelas, no cambiará nada.</string>
+    <string name="album_artwork_occupied_confirm">Reemplazar</string>
+    <string name="album_artwork_occupied_unconfirmed">En este lugar hay una portada guardada para otro álbum, así que no se cambió nada. Vuelve a elegir la imagen para revisarlo.</string>
+
     <!-- Backup and restore of album artwork saved in Sazanami -->
     <string name="backup_album_artwork_keeps_current">Esta copia es de una versión anterior y no incluye ilustraciones de álbum. Se conservarán las portadas de álbum guardadas ahora en Sazanami.</string>
     <plurals name="backup_album_artwork_exported">

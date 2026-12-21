@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -63,10 +64,14 @@ class ArtworkViewerSidesTest {
                     motionPolicy = ArtworkViewerMotionPolicy(animationsEnabled = false, touchExploration = false),
                     imageContent = { model, modifier, description, onStatus ->
                         Box(modifier.background(Color.Blue).semantics { contentDescription = description })
-                        SideEffect {
-                            (model.data as? Uri)?.let { if (shownUris.lastOrNull() != it) shownUris += it }
-                            onStatus(ArtworkViewerLoadStatus.READY)
+                        // One entry per distinct image request handed to the image composable:
+                        // exactly what the production image (Coil's AsyncImage) executes as a
+                        // load. Recomposition does not re-run it; a new request does.
+                        DisposableEffect(model) {
+                            (model.data as? Uri)?.let { shownUris += it }
+                            onDispose { }
                         }
+                        SideEffect { onStatus(ArtworkViewerLoadStatus.READY) }
                     }
                 )
             }
@@ -94,13 +99,49 @@ class ArtworkViewerSidesTest {
         composeRule.onNodeWithTag(ArtworkViewerMissingTag).assertDoesNotExist()
     }
 
-    @Test fun eachSideShowsItsOwnImageAndDescription() {
+    @Test fun eachSideShowsItsOwnImageAndDescriptionAndSwitchingNeverLoadsAgain() {
         viewer(back = ArtworkViewerSideContent.Available(backUri))
+        composeRule.onNodeWithContentDescription("Front of Album").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back of Album").assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.artwork_viewer_side_back)).performClick()
         composeRule.onNodeWithContentDescription("Back of Album").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Front of Album").assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.artwork_viewer_side_front)).performClick()
         composeRule.onNodeWithContentDescription("Front of Album").assertIsDisplayed()
-        composeRule.runOnIdle { assertEquals(listOf(frontUri, backUri, frontUri), shownUris) }
+        // Each side is requested once per opening, whichever side is shown or how often it changes.
+        composeRule.runOnIdle { assertEquals(listOf(frontUri, backUri), shownUris) }
+    }
+
+    @Test fun aChangedArtworkUriIsRequestedOnceAndTheOtherSideIsNot() {
+        val front = mutableStateOf<ArtworkViewerSideContent>(ArtworkViewerSideContent.Available(frontUri))
+        val opening = Any()
+        composeRule.setContent {
+            MaterialTheme {
+                ArtworkViewerDialog(
+                    opening = opening,
+                    front = front.value,
+                    back = ArtworkViewerSideContent.Available(backUri),
+                    frontDescription = "Front of Album",
+                    backDescription = "Back of Album",
+                    onDismiss = {},
+                    motionPolicy = ArtworkViewerMotionPolicy(animationsEnabled = false, touchExploration = false),
+                    imageContent = { model, modifier, description, onStatus ->
+                        Box(modifier.semantics { contentDescription = description })
+                        DisposableEffect(model) {
+                            (model.data as? Uri)?.let { shownUris += it }
+                            onDispose { }
+                        }
+                        SideEffect { onStatus(ArtworkViewerLoadStatus.READY) }
+                    }
+                )
+            }
+        }
+        composeRule.runOnIdle { assertEquals(listOf(frontUri, backUri), shownUris) }
+        // As when the album's resolved front replaces the one the page showed.
+        val resolvedFront = Uri.parse("content://test/resolved-front")
+        composeRule.runOnIdle { front.value = ArtworkViewerSideContent.Available(resolvedFront) }
+        composeRule.onNodeWithContentDescription("Front of Album").assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(listOf(frontUri, backUri, resolvedFront), shownUris) }
     }
 
     @Test fun aBackCoverStillBeingResolvedShowsProgress() {

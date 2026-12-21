@@ -16,6 +16,7 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagedSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementPlanner
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementSnapshot
+import io.github.rsgarrido.sazanami.data.AlbumArtworkOccupant
 import io.github.rsgarrido.sazanami.data.AlbumArtworkReplacements
 import io.github.rsgarrido.sazanami.data.AlbumArtworkRepository
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
@@ -482,7 +483,9 @@ class LibraryController(
      * what each side shows, the file-derived artwork a removal would reveal, and whether
      * app-managed artwork applies. Null when the album is not in the library or has no identity.
      * Read from the database (not the last observed assignments), so it is never older than a
-     * change that has just completed.
+     * change that has just completed. Saved artwork of a different album occupying a side is
+     * reported with the restore epoch read before it, so a confirmation to replace it can never
+     * outlive a backup restore.
      */
     suspend fun readAlbumArtworkManagement(albumKey: String): AlbumArtworkManagementSnapshot? =
         withContext(Dispatchers.IO) {
@@ -490,6 +493,8 @@ class LibraryController(
             val album = albums.firstOrNull { it.key == albumKey } ?: return@withContext null
             val identities = albumArtworkIdentities(albums)
             val identity = identities[album.key] ?: return@withContext null
+            // Read first: rows restored after this point are never confirmed with this epoch.
+            val restoreEpoch = albumArtworkRepository.restoreEpoch()
             val assignments = albumArtworkRepository.getAll()
             val resolver = albumArtworkSideResolver()
             fun side(side: AlbumArtworkSide): AlbumArtworkManagedSide {
@@ -506,7 +511,8 @@ class LibraryController(
                     shown = shown,
                     underlying = underlying,
                     hasManagedArtwork = plan.hasManagedArtwork,
-                    isCarriedOver = plan.isCarriedOver
+                    isCarriedOver = plan.isCarriedOver,
+                    occupant = plan.dormantOwn?.let { AlbumArtworkOccupant.of(it, restoreEpoch) }
                 )
             }
             AlbumArtworkManagementSnapshot(
@@ -522,11 +528,16 @@ class LibraryController(
      * Replaces the side's app-managed artwork, including artwork kept from the album's previous
      * location, and only that side. Refused when the album is no longer the one the user chose.
      * Playback continues: only the published artwork changes.
+     *
+     * Saved artwork of a different album that occupies the side (kept dormant, see
+     * [AlbumArtworkOccupant]) is replaced only when [confirmedOccupant] is the user's confirmation
+     * of exactly that artwork; otherwise nothing changes and the outcome asks for a new decision.
      */
     fun changeAlbumArtwork(
         target: AlbumArtworkTarget,
         side: AlbumArtworkSide,
         source: Uri,
+        confirmedOccupant: AlbumArtworkOccupant? = null,
         onComplete: (AlbumArtworkActionOutcome) -> Unit = {}
     ) {
         // The user's choice: supersedes any change or removal of this side still in progress.
@@ -553,7 +564,10 @@ class LibraryController(
                             }
                         },
                         guard = { isAlbumArtworkTargetCurrent(target) },
-                        supersede = plan.superseded
+                        supersede = plan.superseded,
+                        // The side's own row, recorded for a different album in these folders.
+                        occupies = { own -> !AlbumArtworkCompatibility.appliesTo(own, identity) },
+                        confirmedOccupant = confirmedOccupant?.takeIf { it.albumKey == identity.ownerKey && it.side == side }
                     )
                     AlbumArtworkActionOutcome.of(changed, withContext(Dispatchers.Default) { isAlbumArtworkTargetCurrent(target) })
                 }

@@ -77,6 +77,7 @@ import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.AlbumArtworkActionOutcome
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagedSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementSnapshot
+import io.github.rsgarrido.sazanami.data.AlbumArtworkOccupant
 import io.github.rsgarrido.sazanami.data.AlbumArtworkOrigin
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkTarget
@@ -89,6 +90,8 @@ internal const val AlbumArtworkManagementTag = "album_artwork_management"
 internal const val AlbumArtworkManagementStatusTag = "album_artwork_management_status"
 internal const val AlbumArtworkPreviewTag = "album_artwork_preview"
 internal const val AlbumArtworkRemoveConfirmationTag = "album_artwork_remove_confirmation"
+internal const val AlbumArtworkReplaceOccupantTag = "album_artwork_replace_occupant"
+internal const val AlbumArtworkReplaceOccupantConfirmTag = "album_artwork_replace_occupant_confirm"
 
 internal fun albumArtworkSideCardTag(side: AlbumArtworkSide) = "album_artwork_side_${side.name.lowercase()}"
 internal fun albumArtworkChooseTag(side: AlbumArtworkSide) = "album_artwork_choose_${side.name.lowercase()}"
@@ -137,6 +140,9 @@ internal fun AlbumArtworkManagementDialog(
     var pendingPick by rememberSaveable(stateSaver = AlbumArtworkPickRequest.StateSaver) { mutableStateOf<AlbumArtworkPickRequest?>(null) }
     var preview by rememberSaveable(stateSaver = AlbumArtworkPreviewSaver) { mutableStateOf<AlbumArtworkPickResult.Chosen?>(null) }
     var confirmingRemoval by rememberSaveable { mutableStateOf<AlbumArtworkSide?>(null) }
+    var confirmingReplacement by rememberSaveable(stateSaver = AlbumArtworkReplacementConfirmation.StateSaver) {
+        mutableStateOf<AlbumArtworkReplacementConfirmation?>(null)
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         // A result can arrive before the album is read again (after the app was recreated while
@@ -157,6 +163,13 @@ internal fun AlbumArtworkManagementDialog(
             message = albumArtworkOutcomeMessage(outcome, side, removing)
             reloads++
         }
+    }
+
+    fun save(chosen: AlbumArtworkPickResult.Chosen, confirmedOccupant: AlbumArtworkOccupant?) {
+        val side = chosen.request.side
+        activity[side] = AlbumArtworkSideActivity.SAVING
+        message = null
+        ui.onChange(chosen.request.target, side, chosen.uri, confirmedOccupant, finish(side, removing = false))
     }
 
     val actions = AlbumArtworkManagementActions(
@@ -201,19 +214,34 @@ internal fun AlbumArtworkManagementDialog(
             uri = chosen.uri,
             onSave = {
                 preview = null
-                val side = chosen.request.side
                 // The album may have changed while the preview was open: never save it elsewhere.
                 // (The controller checks again when it commits.)
                 when (val result = resolveAlbumArtworkPick(chosen.request, chosen.uri, snapshot?.target)) {
                     is AlbumArtworkPickResult.Chosen -> {
-                        activity[side] = AlbumArtworkSideActivity.SAVING
-                        message = null
-                        ui.onChange(result.request.target, side, result.uri, finish(side, removing = false))
+                        // Another album's saved artwork in this place is never replaced silently.
+                        val confirmation = albumArtworkReplacementConfirmationFor(result, snapshot)
+                        if (confirmation != null) confirmingReplacement = confirmation else save(result, confirmedOccupant = null)
                     }
                     else -> message = R.string.album_artwork_pick_stale
                 }
             },
             onCancel = { preview = null }
+        )
+    }
+
+    confirmingReplacement?.let { confirmation ->
+        AlbumArtworkReplaceOccupantDialog(
+            occupant = confirmation.occupant,
+            onConfirm = {
+                confirmingReplacement = null
+                when (val result = resolveAlbumArtworkPick(confirmation.chosen.request, confirmation.chosen.uri, snapshot?.target)) {
+                    // Authorizes exactly the artwork shown; the controller refuses any other.
+                    is AlbumArtworkPickResult.Chosen -> save(result, confirmation.occupant)
+                    else -> message = R.string.album_artwork_pick_stale
+                }
+            },
+            // Nothing was imported or written: the other album's artwork stays as it is.
+            onCancel = { confirmingReplacement = null }
         )
     }
 
@@ -579,6 +607,54 @@ private fun AlbumArtworkRemoveDialog(
                 onClick = onConfirm,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
             ) { Text(stringResource(R.string.album_artwork_remove_confirm)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.album_artwork_cancel)) }
+        }
+    )
+}
+
+/**
+ * Confirms permanently replacing saved artwork of a different album, which occupies this side's
+ * place without applying to this album. Says which side, and which album when it is recorded.
+ */
+@Composable
+internal fun AlbumArtworkReplaceOccupantDialog(
+    occupant: AlbumArtworkOccupant,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val isFront = occupant.side == AlbumArtworkSide.FRONT
+    val previousAlbum = occupant.previousTitle?.let { title ->
+        occupant.previousArtist?.let { artist -> stringResource(R.string.album_artwork_occupant_album_by, title, artist) }
+            ?: stringResource(R.string.album_artwork_occupant_album, title)
+    }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        modifier = Modifier.testTag(AlbumArtworkReplaceOccupantTag),
+        title = {
+            Text(stringResource(if (isFront) R.string.album_artwork_occupied_title_front else R.string.album_artwork_occupied_title_back))
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    when {
+                        previousAlbum == null -> stringResource(
+                            if (isFront) R.string.album_artwork_occupied_body_front else R.string.album_artwork_occupied_body_back
+                        )
+                        isFront -> stringResource(R.string.album_artwork_occupied_body_front_named, previousAlbum)
+                        else -> stringResource(R.string.album_artwork_occupied_body_back_named, previousAlbum)
+                    }
+                )
+                Text(stringResource(R.string.album_artwork_occupied_consequence), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.testTag(AlbumArtworkReplaceOccupantConfirmTag)
+            ) { Text(stringResource(R.string.album_artwork_occupied_confirm)) }
         },
         dismissButton = {
             TextButton(onClick = onCancel) { Text(stringResource(R.string.album_artwork_cancel)) }

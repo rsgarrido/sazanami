@@ -59,6 +59,19 @@
     <string name="album_artwork_remove_failed">The artwork couldn\'t be removed. Try again.</string>
     <string name="album_artwork_pick_stale">The album changed while you were choosing an image. Try again.</string>
 
+    <!-- Saved artwork of a different album kept in the same place (same folders, same side) -->
+    <string name="album_artwork_occupied_title_front">Replace another album\'s front cover?</string>
+    <string name="album_artwork_occupied_title_back">Replace another album\'s back cover?</string>
+    <string name="album_artwork_occupied_body_front_named">Sazanami still keeps a front cover saved for %1$s, a different album that used to be in this folder. It isn\'t shown for this album.</string>
+    <string name="album_artwork_occupied_body_back_named">Sazanami still keeps a back cover saved for %1$s, a different album that used to be in this folder. It isn\'t shown for this album.</string>
+    <string name="album_artwork_occupied_body_front">Sazanami still keeps a front cover saved for a different album that used to be in this folder. It isn\'t shown for this album.</string>
+    <string name="album_artwork_occupied_body_back">Sazanami still keeps a back cover saved for a different album that used to be in this folder. It isn\'t shown for this album.</string>
+    <string name="album_artwork_occupant_album_by">“%1$s” by %2$s</string>
+    <string name="album_artwork_occupant_album">“%1$s”</string>
+    <string name="album_artwork_occupied_consequence">If you save this image, the other album\'s image will be deleted permanently. If you cancel, nothing changes.</string>
+    <string name="album_artwork_occupied_confirm">Replace</string>
+    <string name="album_artwork_occupied_unconfirmed">Artwork saved for another album is kept in this place, so nothing was changed. Choose the image again to review it.</string>
+
     <!-- Backup and restore of album artwork saved in Sazanami -->
     <string name="backup_album_artwork_keeps_current">This backup is from an earlier version and has no album artwork. The album covers saved in Sazanami now will be kept.</string>
     <plurals name="backup_album_artwork_exported">

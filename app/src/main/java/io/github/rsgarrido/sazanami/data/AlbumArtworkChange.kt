@@ -75,6 +75,12 @@ sealed interface AlbumArtworkChangeOutcome {
 
     /** The caller's own commit guard refused (e.g. an authorization that is no longer valid). */
     data object Refused : AlbumArtworkChangeOutcome
+
+    /**
+     * The side's row is saved artwork of a different album ([occupant], as observed now), and this
+     * change had no confirmation for exactly that row: nothing was imported or written.
+     */
+    data class ConfirmationRequired(val occupant: AlbumArtworkOccupant) : AlbumArtworkChangeOutcome
 }
 
 /**
@@ -88,8 +94,12 @@ sealed interface AlbumArtworkChangeOutcome {
  * - The new asset's reference is chosen before the import starts, so whatever the import leaves
  *   behind can be deleted on failure or cancellation, even if the import completed just before.
  *
+ * - Saved artwork of a different album occupying the side's row (see [AlbumArtworkOccupant]) is
+ *   never replaced silently: only with a confirmation of exactly that row under the same restore
+ *   epoch, checked before the import and held by the baseline until the commit.
+ *
  * Exactly one asset is released per change: the replaced one after a commit, otherwise the one
- * this change imported. Nothing of the other side, and no dormant assignment, is touched.
+ * this change imported. Nothing of the other side, and no other dormant assignment, is touched.
  */
 internal object AlbumArtworkChange {
     /**
@@ -109,6 +119,13 @@ internal object AlbumArtworkChange {
      * to [target] by rebinding, such as the row of the album before it moved: they are removed in
      * the same transaction and their assets released after the commit, so that an older dormant
      * assignment can never reappear once this one is removed. See [AlbumArtworkRepository.replaceIfUnchanged].
+     *
+     * [occupies] tells whether the side's current row (always [target]'s own owner key) is saved
+     * artwork of a different album. Such a row is replaced only if [confirmedOccupant] names
+     * exactly it, observed under the current restore epoch; otherwise the outcome is
+     * [AlbumArtworkChangeOutcome.ConfirmationRequired] (or [AlbumArtworkChangeOutcome.BackupRestored]
+     * when a backup was restored since the confirmation), before anything is imported. The
+     * baseline read here then refuses the commit if that row changes or a backup is restored.
      */
     suspend fun replace(
         repository: AlbumArtworkRepository,
@@ -121,13 +138,26 @@ internal object AlbumArtworkChange {
         provenance: AlbumArtworkProvenanceRecord? = null,
         guard: () -> Boolean = { true },
         supersede: Collection<AlbumArtworkAssignment> = emptyList(),
+        occupies: (AlbumArtworkAssignment) -> Boolean = { false },
+        confirmedOccupant: AlbumArtworkOccupant? = null,
         now: () -> Long = System::currentTimeMillis,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     ): AlbumArtworkChangeOutcome {
         val albumKey = target.ownerKey
         val replacementKey = AlbumArtworkReplacements.key(albumKey, side)
         val job = currentCoroutineContext()[Job]
-        val baseline = repository.readForReplacement(albumKey, side).baseline
+        val state = repository.readForReplacement(albumKey, side)
+        val baseline = state.baseline
+        state.current?.takeIf(occupies)?.let { occupying ->
+            val observed = AlbumArtworkOccupant.of(occupying, baseline.restoreEpoch)
+            when {
+                confirmedOccupant == null -> return AlbumArtworkChangeOutcome.ConfirmationRequired(observed)
+                // Given before a restore: whatever it saw may no longer be what is there.
+                confirmedOccupant.restoreEpoch != baseline.restoreEpoch -> return AlbumArtworkChangeOutcome.BackupRestored
+                // Another row took its place since: that one was never confirmed.
+                !confirmedOccupant.isExactly(occupying) -> return AlbumArtworkChangeOutcome.ConfirmationRequired(observed)
+            }
+        }
         val reference = assets.newReference(albumKey, side)
         // Cleanup deletes this reference: it must never name the asset currently assigned.
         check(reference != baseline.assetReference) { "The new asset reference is already assigned" }

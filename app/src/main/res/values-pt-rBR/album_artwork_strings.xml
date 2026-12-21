@@ -59,6 +59,19 @@
     <string name="album_artwork_remove_failed">Não foi possível remover a capa. Tente de novo.</string>
     <string name="album_artwork_pick_stale">O álbum mudou enquanto você escolhia uma imagem. Tente de novo.</string>
 
+    <!-- Capas salvas de outro álbum no mesmo lugar (mesmas pastas, mesmo lado) -->
+    <string name="album_artwork_occupied_title_front">Substituir a capa de outro álbum?</string>
+    <string name="album_artwork_occupied_title_back">Substituir a contracapa de outro álbum?</string>
+    <string name="album_artwork_occupied_body_front_named">O Sazanami ainda mantém uma capa salva para %1$s, um álbum diferente que antes estava nesta pasta. Ela não é exibida para este álbum.</string>
+    <string name="album_artwork_occupied_body_back_named">O Sazanami ainda mantém uma contracapa salva para %1$s, um álbum diferente que antes estava nesta pasta. Ela não é exibida para este álbum.</string>
+    <string name="album_artwork_occupied_body_front">O Sazanami ainda mantém uma capa salva para um álbum diferente que antes estava nesta pasta. Ela não é exibida para este álbum.</string>
+    <string name="album_artwork_occupied_body_back">O Sazanami ainda mantém uma contracapa salva para um álbum diferente que antes estava nesta pasta. Ela não é exibida para este álbum.</string>
+    <string name="album_artwork_occupant_album_by">“%1$s”, de %2$s</string>
+    <string name="album_artwork_occupant_album">“%1$s”</string>
+    <string name="album_artwork_occupied_consequence">Se você salvar esta imagem, a imagem do outro álbum será excluída permanentemente. Se cancelar, nada muda.</string>
+    <string name="album_artwork_occupied_confirm">Substituir</string>
+    <string name="album_artwork_occupied_unconfirmed">Há uma capa salva para outro álbum neste lugar, então nada foi alterado. Escolha a imagem de novo para revisar.</string>
+
     <!-- Backup and restore of album artwork saved in Sazanami -->
     <string name="backup_album_artwork_keeps_current">Este backup é de uma versão anterior e não inclui artes de álbum. As capas de álbum salvas agora no Sazanami serão mantidas.</string>
     <plurals name="backup_album_artwork_exported">

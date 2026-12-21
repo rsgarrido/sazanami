@@ -50,7 +50,7 @@ class NowPlayingArtworkViewerDialogTest {
     private var viewerDismissals = 0
     private val visible = mutableStateOf(true)
     private val status = mutableStateOf(ArtworkViewerLoadStatus.READY)
-    private val tilt = ArtworkViewerTiltState()
+    private val flip = ArtworkViewerFlipState()
     private var viewerWindow: Window? = null
     private var viewerView: View? = null
     private var hostVisibilityRequest: State<PlayerSystemBarVisibility?>? = null
@@ -74,7 +74,7 @@ class NowPlayingArtworkViewerDialogTest {
                 if (visible.value) NowPlayingArtworkViewerDialog(request, {
                     viewerDismissals++
                     visible.value = false
-                }, motion, tilt, useLightStatusIcons = useLightStatusIcons,
+                }, motion, flip, useLightStatusIcons = useLightStatusIcons,
                     imageContent = { _, modifier, description, onStatus ->
                         val view = LocalView.current
                         Box(modifier.background(Color.Blue).semantics { contentDescription = description })
@@ -304,29 +304,20 @@ class NowPlayingArtworkViewerDialogTest {
         composeRule.runOnIdle { assertEquals(0, playerClicks) }
     }
 
-    @Test fun artworkTapsAndTiltDoNotDismissAndReleaseSpringsToNeutral() {
+    @Test fun artworkTapsAndDragsWithoutABackSideNeitherDismissNorTurnTheArtwork() {
         content()
         composeRule.onNodeWithTag(ArtworkViewerInputTag).performTouchInput { click(center) }
         composeRule.onNodeWithTag(ArtworkViewerDialogTag).assertExists()
+        // The single-image viewer has nothing to turn over to: no decorative motion either.
         composeRule.onNodeWithTag(ArtworkViewerInputTag).performTouchInput {
             down(center)
-            moveBy(Offset(150f, 100f))
+            moveBy(Offset(width * 0.75f, 100f))
         }
-        composeRule.runOnIdle {
-            assertTrue(tilt.dragging)
-            assertTrue(kotlin.math.abs(tilt.rotationX) <= 16f)
-            assertTrue(kotlin.math.abs(tilt.rotationY) <= 16f)
-        }
+        composeRule.runOnIdle { assertFalse(flip.dragging); assertEquals(0f, flip.rotation, 0f) }
         composeRule.onNodeWithTag(ArtworkViewerInputTag).performTouchInput { up() }
-        composeRule.mainClock.advanceTimeBy(1_000)
-        composeRule.runOnIdle { assertFalse(tilt.dragging); assertEquals(0f, tilt.rotationX, 0f); assertEquals(0f, tilt.rotationY, 0f) }
+        composeRule.onNodeWithTag(ArtworkViewerSideSelectorTag).assertDoesNotExist()
         composeRule.onNodeWithTag(ArtworkViewerDialogTag).assertExists()
-        composeRule.runOnIdle { assertEquals(0, playerClicks) }
-        composeRule.onNodeWithTag(ArtworkViewerInputTag).performTouchInput { down(center); moveBy(Offset(-100f, 100f)) }
-        composeRule.onNodeWithTag(ArtworkViewerInputTag).performTouchInput { cancel() }
-        composeRule.mainClock.advanceTimeBy(1_000)
-        composeRule.runOnIdle { assertFalse(tilt.dragging); assertEquals(0f, tilt.rotationX, 0f); assertEquals(0f, tilt.rotationY, 0f) }
-        composeRule.onNodeWithTag(ArtworkViewerDialogTag).assertExists()
+        composeRule.runOnIdle { assertEquals(0, playerClicks); assertEquals(0, viewerDismissals) }
     }
 
     @Test fun closeKeepsTheModalMountedUntilItsAnimationCompletes() {
@@ -341,20 +332,20 @@ class NowPlayingArtworkViewerDialogTest {
         composeRule.onNodeWithTag(ArtworkViewerDialogTag).assertDoesNotExist()
     }
 
-    @Test fun failureShowsLocalizedErrorDisablesTiltAndKeepsCloseWorking() {
+    @Test fun failureShowsLocalizedErrorAndKeepsCloseWorking() {
         status.value = ArtworkViewerLoadStatus.ERROR
         content()
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.player_artwork_unavailable)).assertExists()
-        composeRule.onNodeWithTag(ArtworkViewerInputTag).performTouchInput { swipe(center, center + Offset(100f, 100f)) }
-        composeRule.runOnIdle { assertFalse(tilt.dragging); assertEquals(0f, tilt.rotationY, 0f) }
+        composeRule.onNodeWithTag(ArtworkViewerInputTag).performTouchInput { swipe(center, center + Offset(width * 0.75f, 0f)) }
+        composeRule.runOnIdle { assertFalse(flip.dragging); assertEquals(0f, flip.rotation, 0f) }
         composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.common_close)).performClick()
         composeRule.onNodeWithTag(ArtworkViewerDialogTag).assertDoesNotExist()
     }
 
     @Test fun reducedMotionAndTouchExplorationLeaveArtworkNeutral() {
         content(ArtworkViewerMotionPolicy(false, true))
-        composeRule.onNodeWithTag(ArtworkViewerInputTag).performTouchInput { swipe(center, center + Offset(100f, 100f)) }
-        composeRule.runOnIdle { assertFalse(tilt.dragging); assertEquals(0f, tilt.rotationX, 0f) }
+        composeRule.onNodeWithTag(ArtworkViewerInputTag).performTouchInput { swipe(center, center + Offset(width * 0.75f, 0f)) }
+        composeRule.runOnIdle { assertFalse(flip.dragging); assertEquals(0f, flip.rotation, 0f) }
         composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.common_close)).performClick()
         composeRule.onNodeWithTag(ArtworkViewerDialogTag).assertDoesNotExist()
     }

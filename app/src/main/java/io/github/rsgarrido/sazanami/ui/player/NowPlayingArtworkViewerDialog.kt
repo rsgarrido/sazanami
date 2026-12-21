@@ -2,12 +2,10 @@ package io.github.rsgarrido.sazanami.ui.player
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
@@ -34,10 +32,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,13 +45,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
@@ -67,6 +70,7 @@ import coil.request.ImageRequest
 import coil.size.Scale
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import kotlinx.coroutines.launch
 
 internal const val ArtworkViewerDialogTag = "now_playing_artwork_viewer"
 internal const val ArtworkViewerBackdropTag = "artwork_viewer_backdrop"
@@ -92,15 +96,15 @@ internal sealed interface ArtworkViewerSideContent {
 
 /**
  * The Now Playing artwork viewer. Without [back] it is exactly the single-image viewer; with it,
- * a Front/Back selector is added below the artwork, Front selected, and [back] shows when chosen
- * (including when the album has no back cover, which is then said so).
+ * the artwork can be flipped over and a Front/Back selector is added below it, Front selected,
+ * and [back] shows when chosen (including when the album has no back cover, which is then said so).
  */
 @Composable
 internal fun NowPlayingArtworkViewerDialog(
     request: NowPlayingArtworkViewerRequest,
     onDismiss: () -> Unit,
     motionPolicy: ArtworkViewerMotionPolicy? = null,
-    tiltState: ArtworkViewerTiltState? = null,
+    flipState: ArtworkViewerFlipState? = null,
     useLightStatusIcons: Boolean = false,
     imageContent: @Composable (ImageRequest, Modifier, String, (ArtworkViewerLoadStatus) -> Unit) -> Unit = { model, modifier, description, onStatus ->
         ArtworkViewerCoilImage(model, modifier, description, onStatus)
@@ -115,7 +119,7 @@ internal fun NowPlayingArtworkViewerDialog(
         backDescription = stringResource(R.string.artwork_viewer_back_cover_for, request.song.title),
         onDismiss = onDismiss,
         motionPolicy = motionPolicy,
-        tiltState = tiltState,
+        flipState = flipState,
         useLightStatusIcons = useLightStatusIcons,
         imageContent = imageContent
     )
@@ -123,11 +127,18 @@ internal fun NowPlayingArtworkViewerDialog(
 
 /**
  * The enlarged artwork viewer shared by Now Playing and album pages: the whole image, fitted
- * without cropping, over a dark scrim, with the same tilt, motion and system bar behavior.
+ * without cropping, over a dark scrim, with the same motion and system bar behavior.
  *
  * [opening] identifies one opening (referential identity), so reopening starts fresh. When [back]
- * is not null, both sides can be chosen explicitly, each with its own loading state; a side the
- * album does not have is shown as missing rather than hidden.
+ * is not null, the artwork can be turned over like an album sleeve: a horizontal drag rotates it
+ * in perspective under the finger, and a committed gesture (past edge-on, or flung onward)
+ * settles flat on the other side while anything less settles back. The Front/Back selector
+ * switches sides without dragging, and is the only way while touch exploration is on. With
+ * reduced motion, sides change at once. Each side has its own loading state, and a side the album
+ * does not have is shown as missing rather than hidden or imitated.
+ *
+ * Both sides are composed once per opening (the hidden one undrawn and outside the semantics
+ * tree), so a gesture never loads or decodes an image; only the shown side shows progress.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,38 +151,84 @@ internal fun ArtworkViewerDialog(
     onDismiss: () -> Unit,
     initialSide: AlbumArtworkSide = AlbumArtworkSide.FRONT,
     motionPolicy: ArtworkViewerMotionPolicy? = null,
-    tiltState: ArtworkViewerTiltState? = null,
+    flipState: ArtworkViewerFlipState? = null,
     useLightStatusIcons: Boolean = false,
+    /** Called with the side shown once it is settled (after a flip or a selection). */
+    onSideChange: (AlbumArtworkSide) -> Unit = {},
     imageContent: @Composable (ImageRequest, Modifier, String, (ArtworkViewerLoadStatus) -> Unit) -> Unit = { model, modifier, description, onStatus ->
         ArtworkViewerCoilImage(model, modifier, description, onStatus)
     }
 ) {
     val showsSides = back != null
     var selectedSide by remember(opening) { mutableStateOf(if (showsSides) initialSide else AlbumArtworkSide.FRONT) }
-    val content = if (selectedSide == AlbumArtworkSide.BACK && back != null) back else front
-    val description = if (selectedSide == AlbumArtworkSide.BACK && back != null) backDescription else frontDescription
-    // Each side of each opening has its own loading state: a late result of the other side never applies.
-    val sideOpening = remember(opening, selectedSide, content) { Any() }
     val motion = motionPolicy ?: rememberArtworkViewerMotionPolicy()
-    val image = remember(sideOpening) { ArtworkViewerImageState(sideOpening) }
-    // Entrance, closing, tilt and system bars belong to the opening, whichever side is shown.
+    // Each side of each opening has its own loading state: a late result of the other side,
+    // or of the content a side showed before, never applies.
+    val frontToken = remember(opening, front) { Any() }
+    val frontImage = remember(frontToken) { ArtworkViewerImageState(frontToken) }
+    val backToken = remember(opening, back) { Any() }
+    val backImage = remember(backToken) { ArtworkViewerImageState(backToken) }
+    // Entrance, closing, flip and system bars belong to the opening, whichever side is shown.
     val request = opening
-    val tilt = tiltState ?: remember(request) { ArtworkViewerTiltState() }
+    val flip = flipState ?: remember(request) { ArtworkViewerFlipState() }
     val entrance = remember(request) { Animatable(0f) }
     var closing by remember(request) { mutableStateOf(false) }
     val latestDismiss = rememberUpdatedState(onDismiss)
+    val latestSideChange = rememberUpdatedState(onSideChange)
+    // Read when a gesture ends, which can be long after the gesture handler was installed.
+    val latestMotion = rememberUpdatedState(motion)
+    val scope = rememberCoroutineScope()
     val close = { closing = true }
-    val tiltEnabled = motion.tiltEnabled && content is ArtworkViewerSideContent.Available &&
-        image.status == ArtworkViewerLoadStatus.READY && !closing
+    val flipEnabled = showsSides && motion.flipGestureEnabled && !closing
     LaunchedEffect(request, closing, motion.animationsEnabled) {
         entrance.animateTo(if (closing) 0f else 1f, tween(if (motion.animationsEnabled) 160 else 0))
         if (closing) latestDismiss.value()
     }
-    LaunchedEffect(tiltEnabled) { if (!tiltEnabled) tilt.reset() }
-    val tiltSpec = if (tilt.dragging || !motion.animationsEnabled) snap<Float>() else
-        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
-    val rotationX by animateFloatAsState(if (tiltEnabled) tilt.rotationX else 0f, tiltSpec, label = "artworkTiltX")
-    val rotationY by animateFloatAsState(if (tiltEnabled) tilt.rotationY else 0f, tiltSpec, label = "artworkTiltY")
+    fun showSide(side: AlbumArtworkSide) {
+        if (side == selectedSide) return
+        selectedSide = side
+        latestSideChange.value(side)
+    }
+    // Turns to [target]; arriving on the other side makes it the current side, flat as shown.
+    fun settleTo(target: Float) {
+        flip.settling?.cancel()
+        flip.settling = scope.launch {
+            val spec = if (latestMotion.value.flipAnimates) {
+                spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+            } else null
+            flip.settle(target, spec)
+            if (target != 0f) {
+                showSide(selectedSide.opposite)
+                flip.completeFlip()
+            }
+        }
+    }
+    val requestSide: (AlbumArtworkSide) -> Unit = { side ->
+        if (!closing) {
+            when {
+                // Already there, perhaps part-way through a turn: settle back flat.
+                side == selectedSide -> if (flip.rotation != 0f || flip.settling?.isActive == true) settleTo(0f)
+                latestMotion.value.flipAnimates -> settleTo(flip.otherSideTarget())
+                else -> {
+                    flip.reset()
+                    showSide(side)
+                }
+            }
+        }
+    }
+    LaunchedEffect(flipEnabled) { if (!flipEnabled && !closing) flip.reset() }
+    // Recomposes only when the shown side changes; the angle itself is read while drawing.
+    val showsOtherSide by remember(flip, motion.flipAnimates) {
+        derivedStateOf { motion.flipAnimates && artworkViewerFace(flip.rotation).showsOtherSide }
+    }
+    val shownSide = if (showsSides && showsOtherSide) selectedSide.opposite else selectedSide
+    // Decoded pixels follow the screen, never the frame: the frame settles only after the
+    // dialog window receives its insets, and sizing requests from it requested every side twice.
+    val configuration = LocalConfiguration.current
+    val screenDensity = LocalDensity.current.density
+    val decodeSize = remember(configuration.screenWidthDp, configuration.screenHeightDp, screenDensity) {
+        artworkViewerScreenDecodeSize(configuration.screenWidthDp, configuration.screenHeightDp, screenDensity)
+    }
     val pane = stringResource(R.string.player_artwork_viewer)
     val sourceBars = rememberPlayerSystemBarPresentation(request)
     // The viewer draws a dark scrim over a possibly light Default Player. It still inherits visibility.
@@ -203,65 +260,66 @@ internal fun ArtworkViewerDialog(
                 val width = minOf((maxWidth - 32.dp).coerceAtLeast(1.dp), 840.dp)
                 val height = minOf((maxHeight - 112.dp - selectorReserve).coerceAtLeast(1.dp), 840.dp)
                 val bounds = with(density) { IntSize(width.roundToPx(), height.roundToPx()) }
-                val decodeSize = artworkViewerDecodeSize(bounds)
-                val tiltBounds = artworkViewerTiltBounds(bounds, image.intrinsicSize)
-                val context = LocalContext.current
-                val artworkUri = (content as? ArtworkViewerSideContent.Available)?.uri
-                val model = remember(context, sideOpening, artworkUri, decodeSize) {
-                    artworkUri?.let { uri ->
-                        ImageRequest.Builder(context).data(uri)
-                            .size(decodeSize.width, decodeSize.height).scale(Scale.FIT).crossfade(false)
-                            .listener(onSuccess = { _, result ->
-                                image.resolvedSize(sideOpening, IntSize(result.drawable.intrinsicWidth, result.drawable.intrinsicHeight))
-                            }).build()
-                    }
-                }
-                // Input is on the untransformed frame; the inner artwork alone receives perspective.
+                val currentImage = if (selectedSide == AlbumArtworkSide.BACK && back != null) backImage else frontImage
+                // A half turn per painted width, so the artwork follows the finger.
+                val flipWidth = artworkViewerPaintedBounds(bounds, currentImage.intrinsicSize).width
+                // Input is on the untransformed frame; the faces alone receive perspective.
                 Box(Modifier.align(Alignment.Center).size(width, height).testTag(ArtworkViewerInputTag)
                     .pointerInput(request) { detectTapGestures { /* Artwork taps stay inside the modal. */ } }
-                    .pointerInput(request, tiltEnabled, tiltBounds) {
-                        if (!tiltEnabled) return@pointerInput
-                        detectDragGestures(
-                            onDragStart = { tilt.begin(rotationX, rotationY) },
-                            onDrag = { change, delta -> change.consume(); tilt.dragBy(delta, tiltBounds) },
-                            onDragEnd = tilt::reset,
-                            onDragCancel = tilt::reset
-                        )
-                    }, contentAlignment = Alignment.Center) {
-                    val visual = Modifier.fillMaxSize().testTag(ArtworkViewerImageTag).graphicsLayer {
-                        alpha = if (motion.animationsEnabled) entrance.value else 1f
-                        val scale = if (motion.animationsEnabled) 0.94f + 0.06f * entrance.value else 1f
-                        scaleX = scale
-                        scaleY = scale
-                        this.rotationX = if (motion.tiltEnabled) rotationX.coerceIn(-ArtworkViewerTiltLimit, ArtworkViewerTiltLimit) else 0f
-                        this.rotationY = if (motion.tiltEnabled) rotationY.coerceIn(-ArtworkViewerTiltLimit, ArtworkViewerTiltLimit) else 0f
-                        cameraDistance = artworkViewerCameraDistance(bounds)
-                    }
-                    when (content) {
-                        is ArtworkViewerSideContent.Available -> key(sideOpening) {
-                            imageContent(requireNotNull(model), visual, description) {
-                                image.update(sideOpening, it)
-                            }
-                            if (image.status == ArtworkViewerLoadStatus.LOADING) {
-                                ArtworkViewerLoading()
-                            } else if (image.status == ArtworkViewerLoadStatus.ERROR) {
-                                Text(stringResource(R.string.player_artwork_unavailable), color = Color.White,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                            }
+                    .pointerInput(request, flipEnabled, flipWidth) {
+                        if (!flipEnabled) return@pointerInput
+                        val velocity = VelocityTracker()
+                        try {
+                            detectHorizontalDragGestures(
+                                onDragStart = {
+                                    velocity.resetTracking()
+                                    flip.settling?.cancel()
+                                    flip.begin()
+                                },
+                                onDragEnd = { flip.release(velocity.calculateVelocity().x, flipWidth)?.let(::settleTo) },
+                                onDragCancel = { if (flip.dragging) settleTo(flip.cancel()) },
+                                onHorizontalDrag = { change, amount ->
+                                    change.consume()
+                                    velocity.addPosition(change.uptimeMillis, change.position)
+                                    flip.dragBy(amount, flipWidth)
+                                }
+                            )
+                        } finally {
+                            // Restarted (new bounds or policy) or removed mid-gesture: abandoned.
+                            if (flip.dragging) settleTo(flip.cancel())
                         }
-                        ArtworkViewerSideContent.Loading -> ArtworkViewerLoading()
-                        ArtworkViewerSideContent.Missing -> Text(
-                            stringResource(
-                                if (selectedSide == AlbumArtworkSide.BACK) R.string.artwork_viewer_no_back_cover
-                                else R.string.artwork_viewer_no_front_cover
-                            ),
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodyLarge,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(24.dp).testTag(ArtworkViewerMissingTag)
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                        )
+                    }, contentAlignment = Alignment.Center) {
+                    val faces = if (showsSides) AlbumArtworkSide.entries else listOf(AlbumArtworkSide.FRONT)
+                    faces.forEach { side ->
+                        val isBack = side == AlbumArtworkSide.BACK
+                        val content = if (isBack) requireNotNull(back) else front
+                        val shown = side == shownSide
+                        key(side) {
+                            ArtworkViewerSideFace(
+                                side = side,
+                                content = content,
+                                image = if (isBack) backImage else frontImage,
+                                token = if (isBack) backToken else frontToken,
+                                description = if (isBack) backDescription else frontDescription,
+                                shown = shown,
+                                decodeSize = decodeSize,
+                                imageContent = imageContent,
+                                modifier = Modifier.fillMaxSize()
+                                    .then(if (shown) Modifier else Modifier.clearAndSetSemantics { })
+                                    .graphicsLayer {
+                                        alpha = when {
+                                            !shown -> 0f
+                                            motion.animationsEnabled -> entrance.value
+                                            else -> 1f
+                                        }
+                                        val scale = if (motion.animationsEnabled) 0.94f + 0.06f * entrance.value else 1f
+                                        scaleX = scale
+                                        scaleY = scale
+                                        rotationY = if (shown && motion.flipAnimates) artworkViewerFace(flip.rotation).rotationY else 0f
+                                        cameraDistance = artworkViewerCameraDistance(bounds, this.density)
+                                    }
+                            )
+                        }
                     }
                 }
                 IconButton(onClick = close, modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
@@ -270,11 +328,71 @@ internal fun ArtworkViewerDialog(
                 if (showsSides) {
                     ArtworkViewerSideSelector(
                         selected = selectedSide,
-                        onSelect = { side -> if (!closing) selectedSide = side },
+                        onSelect = requestSide,
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
             }
+        }
+    }
+}
+
+private val AlbumArtworkSide.opposite: AlbumArtworkSide
+    get() = if (this == AlbumArtworkSide.FRONT) AlbumArtworkSide.BACK else AlbumArtworkSide.FRONT
+
+/**
+ * One side of the artwork, as the flip turns it. Its image is requested once per content and
+ * kept while hidden; progress, errors and a missing side are composed only while [shown].
+ */
+@Composable
+private fun ArtworkViewerSideFace(
+    side: AlbumArtworkSide,
+    content: ArtworkViewerSideContent,
+    image: ArtworkViewerImageState,
+    token: Any,
+    description: String,
+    shown: Boolean,
+    decodeSize: IntSize,
+    imageContent: @Composable (ImageRequest, Modifier, String, (ArtworkViewerLoadStatus) -> Unit) -> Unit,
+    modifier: Modifier
+) {
+    val context = LocalContext.current
+    val artworkUri = (content as? ArtworkViewerSideContent.Available)?.uri
+    val model = remember(context, token, artworkUri, decodeSize) {
+        artworkUri?.let { uri ->
+            ImageRequest.Builder(context).data(uri)
+                .size(decodeSize.width, decodeSize.height).scale(Scale.FIT).crossfade(false)
+                .listener(onSuccess = { _, result ->
+                    image.resolvedSize(token, IntSize(result.drawable.intrinsicWidth, result.drawable.intrinsicHeight))
+                }).build()
+        }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        when (content) {
+            is ArtworkViewerSideContent.Available -> key(token) {
+                imageContent(requireNotNull(model), Modifier.fillMaxSize().testTag(ArtworkViewerImageTag), description) {
+                    image.update(token, it)
+                }
+                if (shown && image.status == ArtworkViewerLoadStatus.LOADING) {
+                    ArtworkViewerLoading()
+                } else if (shown && image.status == ArtworkViewerLoadStatus.ERROR) {
+                    Text(stringResource(R.string.player_artwork_unavailable), color = Color.White,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
+            }
+            ArtworkViewerSideContent.Loading -> if (shown) ArtworkViewerLoading()
+            ArtworkViewerSideContent.Missing -> if (shown) Text(
+                stringResource(
+                    if (side == AlbumArtworkSide.BACK) R.string.artwork_viewer_no_back_cover
+                    else R.string.artwork_viewer_no_front_cover
+                ),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(24.dp).testTag(ArtworkViewerMissingTag)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+            )
         }
     }
 }

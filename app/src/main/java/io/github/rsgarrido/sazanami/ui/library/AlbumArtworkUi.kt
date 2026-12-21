@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.AlbumArtworkActionOutcome
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementSnapshot
+import io.github.rsgarrido.sazanami.data.AlbumArtworkOccupant
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkTarget
 import io.github.rsgarrido.sazanami.data.ResolvedAlbumArtworkSides
@@ -32,8 +33,9 @@ data class AlbumArtworkUiEnvironment(
     val resolveForSong: (suspend (Song) -> ResolvedAlbumArtworkSides?)? = null,
     val resolveForAlbum: (suspend (String) -> ResolvedAlbumArtworkSides?)? = null,
     val readManagement: (suspend (String) -> AlbumArtworkManagementSnapshot?)? = null,
-    val onChange: (AlbumArtworkTarget, AlbumArtworkSide, Uri, (AlbumArtworkActionOutcome) -> Unit) -> Unit =
-        { _, _, _, onComplete -> onComplete(AlbumArtworkActionOutcome.FAILED) },
+    /** Saves an image for a side; the occupant is the user's confirmation to replace another album's artwork. */
+    val onChange: (AlbumArtworkTarget, AlbumArtworkSide, Uri, AlbumArtworkOccupant?, (AlbumArtworkActionOutcome) -> Unit) -> Unit =
+        { _, _, _, _, onComplete -> onComplete(AlbumArtworkActionOutcome.FAILED) },
     val onRemove: (AlbumArtworkTarget, AlbumArtworkSide, (AlbumArtworkActionOutcome) -> Unit) -> Unit =
         { _, _, onComplete -> onComplete(AlbumArtworkActionOutcome.FAILED) }
 ) {
@@ -86,6 +88,68 @@ internal fun resolveAlbumArtworkPick(
     else -> AlbumArtworkPickResult.Chosen(pending, uri)
 }
 
+/**
+ * A chosen image waiting for the user's decision to replace another album's saved artwork
+ * ([occupant]) in the same place. Survives configuration changes and process recreation.
+ */
+internal data class AlbumArtworkReplacementConfirmation(
+    val chosen: AlbumArtworkPickResult.Chosen,
+    val occupant: AlbumArtworkOccupant
+) {
+    companion object {
+        val StateSaver: Saver<AlbumArtworkReplacementConfirmation?, List<String>> = Saver(
+            save = { confirmation ->
+                confirmation?.let { (chosen, occupant) ->
+                    listOf(
+                        chosen.request.target.albumKey, chosen.request.target.ownerKey, chosen.request.side.name,
+                        chosen.uri.toString(), occupant.albumKey, occupant.side.name, occupant.assetReference,
+                        occupant.updatedAt.toString(), occupant.restoreEpoch,
+                        occupant.previousTitle.orEmpty(), occupant.previousArtist.orEmpty()
+                    )
+                } ?: emptyList()
+            },
+            restore = { saved -> restore(saved) }
+        )
+
+        /** Null for anything but a complete, well-formed record: a lost decision is asked again. */
+        internal fun restore(saved: List<String>): AlbumArtworkReplacementConfirmation? {
+            if (saved.size != 11) return null
+            val side = AlbumArtworkSide.entries.firstOrNull { it.name == saved[2] } ?: return null
+            val occupantSide = AlbumArtworkSide.entries.firstOrNull { it.name == saved[5] } ?: return null
+            val updatedAt = saved[7].toLongOrNull() ?: return null
+            if (occupantSide != side || saved[4] != saved[1] || saved[6].isBlank()) return null
+            return AlbumArtworkReplacementConfirmation(
+                AlbumArtworkPickResult.Chosen(
+                    AlbumArtworkPickRequest(AlbumArtworkTarget(saved[0], saved[1]), side),
+                    Uri.parse(saved[3])
+                ),
+                AlbumArtworkOccupant(
+                    albumKey = saved[4],
+                    side = occupantSide,
+                    assetReference = saved[6],
+                    updatedAt = updatedAt,
+                    restoreEpoch = saved[8],
+                    previousTitle = saved[9].ifEmpty { null },
+                    previousArtist = saved[10].ifEmpty { null }
+                )
+            )
+        }
+    }
+}
+
+/**
+ * What saving [chosen] needs now: the occupant of its side in [snapshot] (another album's saved
+ * artwork, which saving would delete) to be confirmed first, or nothing (null).
+ */
+internal fun albumArtworkReplacementConfirmationFor(
+    chosen: AlbumArtworkPickResult.Chosen,
+    snapshot: AlbumArtworkManagementSnapshot?
+): AlbumArtworkReplacementConfirmation? =
+    snapshot?.takeIf { it.target.ownerKey == chosen.request.target.ownerKey }
+        ?.side(chosen.request.side)?.occupant
+        ?.takeIf { it.albumKey == chosen.request.target.ownerKey && it.side == chosen.request.side }
+        ?.let { AlbumArtworkReplacementConfirmation(chosen, it) }
+
 /** The message for the outcome of a save ([removing] false) or removal of [side]. */
 internal fun albumArtworkOutcomeMessage(
     outcome: AlbumArtworkActionOutcome,
@@ -101,6 +165,7 @@ internal fun albumArtworkOutcomeMessage(
     AlbumArtworkActionOutcome.SUPERSEDED -> R.string.album_artwork_superseded
     AlbumArtworkActionOutcome.CHANGED_CONCURRENTLY -> R.string.album_artwork_changed_elsewhere
     AlbumArtworkActionOutcome.BACKUP_RESTORED -> R.string.album_artwork_backup_restored
+    AlbumArtworkActionOutcome.CONFIRMATION_REQUIRED -> R.string.album_artwork_occupied_unconfirmed
     AlbumArtworkActionOutcome.FAILED -> if (removing) R.string.album_artwork_remove_failed else R.string.album_artwork_save_failed
 }
 
@@ -145,7 +210,8 @@ internal class AlbumArtworkViewerOpening(val initialSide: AlbumArtworkSide = Alb
 internal fun AlbumArtworkViewer(
     album: LibraryAlbumGroup,
     opening: AlbumArtworkViewerOpening,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSideChange: (AlbumArtworkSide) -> Unit = {}
 ) {
     val ui = LocalAlbumArtworkUi.current
     val resources = LocalResources.current
@@ -176,6 +242,7 @@ internal fun AlbumArtworkViewer(
             backDescription = stringResource(R.string.artwork_viewer_back_cover_for, title),
             onDismiss = onDismiss,
             initialSide = opening.initialSide,
+            onSideChange = onSideChange,
             // The viewer always draws its dark scrim over the page: light status icons.
             useLightStatusIcons = true
         )

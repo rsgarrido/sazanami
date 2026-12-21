@@ -162,9 +162,12 @@ fun AlbumDetailScreen(
     var artworkManagementVisible by rememberSaveable(album.key) { mutableStateOf(false) }
     var viewerSide by rememberSaveable(album.key) { mutableStateOf<AlbumArtworkSide?>(null) }
     var viewerOpenings by rememberSaveable(album.key) { mutableIntStateOf(0) }
+    // The side last settled in the open viewer, so recreating the page reopens it there.
+    var viewerShownSide by rememberSaveable(album.key) { mutableStateOf<AlbumArtworkSide?>(null) }
     val openArtworkViewer: (AlbumArtworkSide) -> Unit = { side ->
         viewerOpenings++
         viewerSide = side
+        viewerShownSide = null
     }
     val discSections = remember(songs) {
         buildLibraryAlbumDiscSections(songs)
@@ -365,11 +368,12 @@ fun AlbumDetailScreen(
 
     // Composed after management, so the viewer opened from it shows above it.
     viewerSide?.let { side ->
-        val opening = remember(viewerOpenings, side) { AlbumArtworkViewerOpening(side) }
+        val opening = remember(viewerOpenings, side) { AlbumArtworkViewerOpening(viewerShownSide ?: side) }
         AlbumArtworkViewer(
             album = album,
             opening = opening,
-            onDismiss = { if (viewerSide == side) viewerSide = null }
+            onDismiss = { if (viewerSide == side) viewerSide = null },
+            onSideChange = { shown -> if (viewerSide == side) viewerShownSide = shown }
         )
     }
 }

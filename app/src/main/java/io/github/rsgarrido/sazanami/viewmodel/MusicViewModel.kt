@@ -36,6 +36,7 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.ResolvedAlbumArtworkSides
 import io.github.rsgarrido.sazanami.data.AlbumArtworkActionOutcome
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementSnapshot
+import io.github.rsgarrido.sazanami.data.AlbumArtworkOccupant
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkTarget
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
@@ -635,13 +636,17 @@ class MusicViewModel(
     internal suspend fun readAlbumArtworkManagement(albumKey: String): AlbumArtworkManagementSnapshot? =
         libraryController.readAlbumArtworkManagement(albumKey)
 
-    /** Saves app-managed artwork for one album side; music files are never modified. */
+    /**
+     * Saves app-managed artwork for one album side; music files are never modified. Another
+     * album's saved artwork in the side's place is replaced only with [confirmedOccupant].
+     */
     internal fun changeAlbumArtwork(
         target: AlbumArtworkTarget,
         side: AlbumArtworkSide,
         source: Uri,
+        confirmedOccupant: AlbumArtworkOccupant?,
         onComplete: (AlbumArtworkActionOutcome) -> Unit
-    ) = libraryController.changeAlbumArtwork(target, side, source, onComplete)
+    ) = libraryController.changeAlbumArtwork(target, side, source, confirmedOccupant, onComplete)
 
     /** Removes the app-managed artwork of one album side, revealing its file-derived artwork. */
     internal fun removeAlbumArtwork(

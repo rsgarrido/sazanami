@@ -4,6 +4,8 @@ import android.net.Uri
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.AlbumArtworkActionOutcome
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagedSide
+import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementSnapshot
+import io.github.rsgarrido.sazanami.data.AlbumArtworkOccupant
 import io.github.rsgarrido.sazanami.data.AlbumArtworkOrigin
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkTarget
@@ -12,6 +14,7 @@ import io.github.rsgarrido.sazanami.ui.player.ArtworkViewerSideContent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.mock
@@ -94,5 +97,53 @@ class AlbumArtworkUiLogicTest {
         assertTrue(AlbumArtworkManagedSide(AlbumArtworkSide.FRONT, file, file, hasManagedArtwork = true, isCarriedOver = false).isManagedArtworkUnreadable)
         assertFalse(AlbumArtworkManagedSide(AlbumArtworkSide.FRONT, managed, file, hasManagedArtwork = true, isCarriedOver = false).isManagedArtworkUnreadable)
         assertFalse(AlbumArtworkManagedSide(AlbumArtworkSide.FRONT, file, file, hasManagedArtwork = false, isCarriedOver = false).isManagedArtworkUnreadable)
+    }
+
+    private fun occupant(side: AlbumArtworkSide, albumKey: String = album.ownerKey) =
+        AlbumArtworkOccupant(albumKey, side, "saved-${side.name}.image", 7L, "epoch-1", "Old Album", "Old Artist")
+
+    private fun snapshot(target: AlbumArtworkTarget = album, frontOccupant: AlbumArtworkOccupant? = null) = AlbumArtworkManagementSnapshot(
+        target = target,
+        front = AlbumArtworkManagedSide(AlbumArtworkSide.FRONT, null, null, hasManagedArtwork = false, isCarriedOver = false, occupant = frontOccupant),
+        back = AlbumArtworkManagedSide(AlbumArtworkSide.BACK, null, null, hasManagedArtwork = false, isCarriedOver = false)
+    )
+
+    @Test
+    fun savingOverAnotherAlbumsArtworkNeedsAConfirmationOfExactlyThatSide() {
+        val front = AlbumArtworkPickResult.Chosen(AlbumArtworkPickRequest(album, AlbumArtworkSide.FRONT), image)
+        val back = AlbumArtworkPickResult.Chosen(AlbumArtworkPickRequest(album, AlbumArtworkSide.BACK), image)
+        val occupied = snapshot(frontOccupant = occupant(AlbumArtworkSide.FRONT))
+
+        assertEquals(AlbumArtworkReplacementConfirmation(front, occupant(AlbumArtworkSide.FRONT)),
+            albumArtworkReplacementConfirmationFor(front, occupied))
+        assertNull("The other side saves directly", albumArtworkReplacementConfirmationFor(back, occupied))
+        assertNull("Nothing occupies it", albumArtworkReplacementConfirmationFor(front, snapshot()))
+        assertNull("Unknown album: never confirmed blindly", albumArtworkReplacementConfirmationFor(front, null))
+        // An occupant read for another album or side is never offered for this one.
+        val elsewhere = AlbumArtworkTarget("/other", "album_" + "b".repeat(64))
+        assertNull(albumArtworkReplacementConfirmationFor(front, snapshot(target = elsewhere, frontOccupant = occupant(AlbumArtworkSide.FRONT))))
+        assertNull(albumArtworkReplacementConfirmationFor(front, snapshot(frontOccupant = occupant(AlbumArtworkSide.BACK))))
+        assertNull(albumArtworkReplacementConfirmationFor(front, snapshot(frontOccupant = occupant(AlbumArtworkSide.FRONT, elsewhere.ownerKey))))
+    }
+
+    @Test
+    fun anIncompleteOrInconsistentSavedConfirmationIsDiscardedNotGuessed() {
+        val valid = listOf(album.albumKey, album.ownerKey, "FRONT", "content://picked", album.ownerKey, "FRONT",
+            "saved-FRONT.image", "7", "epoch-1", "Old Album", "Old Artist")
+        assertNull(AlbumArtworkReplacementConfirmation.restore(emptyList()))
+        assertNull(AlbumArtworkReplacementConfirmation.restore(valid.dropLast(1)))
+        assertNull("Unknown side", AlbumArtworkReplacementConfirmation.restore(valid.toMutableList().also { it[2] = "SPINE" }))
+        assertNull("Another side's occupant", AlbumArtworkReplacementConfirmation.restore(valid.toMutableList().also { it[5] = "BACK" }))
+        assertNull("Another album's occupant", AlbumArtworkReplacementConfirmation.restore(valid.toMutableList().also { it[4] = "album_other" }))
+        assertNull("Unreadable time", AlbumArtworkReplacementConfirmation.restore(valid.toMutableList().also { it[7] = "soon" }))
+        assertNull("No asset", AlbumArtworkReplacementConfirmation.restore(valid.toMutableList().also { it[6] = " " }))
+    }
+
+    @Test
+    fun anUnconfirmedReplacementHasItsOwnMessage() {
+        AlbumArtworkSide.entries.forEach { side ->
+            assertEquals(R.string.album_artwork_occupied_unconfirmed,
+                albumArtworkOutcomeMessage(AlbumArtworkActionOutcome.CONFIRMATION_REQUIRED, side, removing = false))
+        }
     }
 }
