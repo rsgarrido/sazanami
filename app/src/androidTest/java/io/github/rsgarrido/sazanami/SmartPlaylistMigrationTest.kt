@@ -63,7 +63,8 @@ class SmartPlaylistMigrationTest {
                 DatabaseProvider.MIGRATION_18_19,
                 DatabaseProvider.MIGRATION_19_20,
                 DatabaseProvider.MIGRATION_20_21,
-                DatabaseProvider.MIGRATION_21_22
+                DatabaseProvider.MIGRATION_21_22,
+                DatabaseProvider.MIGRATION_22_23
             )
             .build()
         try {

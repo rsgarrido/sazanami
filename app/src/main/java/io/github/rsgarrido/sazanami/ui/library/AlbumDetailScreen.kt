@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +48,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,14 +63,17 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.github.rsgarrido.sazanami.R
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.data.stableUiKey
@@ -79,6 +85,8 @@ import io.github.rsgarrido.sazanami.ui.getDisplayTrackNumber
 import io.github.rsgarrido.sazanami.ui.home.LocalHomePinUi
 import io.github.rsgarrido.sazanami.ui.ratings.CompactRatingIndicator
 import io.github.rsgarrido.sazanami.ui.ratings.LocalSongRatingUi
+
+internal const val AlbumDetailArtworkTag = "album_detail_artwork"
 
 @Composable
 fun AlbumDetailScreen(
@@ -123,7 +131,7 @@ fun AlbumDetailScreen(
     }
     LaunchedEffect(metadataKey) {
         val artworkAccentArgb = metadataRepository.getArtworkAccentArgb(
-            album.songs.firstOrNull()?.albumArtUri
+            album.songs.firstOrNull()?.displayArtworkUri
         )
         presentationMetadata = presentationMetadata.copy(
             artworkAccentArgb = artworkAccentArgb
@@ -148,6 +156,18 @@ fun AlbumDetailScreen(
     val rateSongLabel = stringResource(R.string.rate_song)
     var actionSheetTarget by remember {
         mutableStateOf<LibraryItemActionSheetTarget?>(null)
+    }
+    val albumArtworkUi = LocalAlbumArtworkUi.current
+    // Saved, so both survive rotation and a photo picker result can find its way back.
+    var artworkManagementVisible by rememberSaveable(album.key) { mutableStateOf(false) }
+    var viewerSide by rememberSaveable(album.key) { mutableStateOf<AlbumArtworkSide?>(null) }
+    var viewerOpenings by rememberSaveable(album.key) { mutableIntStateOf(0) }
+    // The side last settled in the open viewer, so recreating the page reopens it there.
+    var viewerShownSide by rememberSaveable(album.key) { mutableStateOf<AlbumArtworkSide?>(null) }
+    val openArtworkViewer: (AlbumArtworkSide) -> Unit = { side ->
+        viewerOpenings++
+        viewerSide = side
+        viewerShownSide = null
     }
     val discSections = remember(songs) {
         buildLibraryAlbumDiscSections(songs)
@@ -233,7 +253,7 @@ fun AlbumDetailScreen(
                     actionSheetTarget = albumActionSheetTarget(
                         albumTitle = album.title,
                         subtitle = actionSheetSubtitle,
-                        artworkUri = songs.firstOrNull()?.albumArtUri,
+                        artworkUri = songs.firstOrNull()?.displayArtworkUri,
                         albumSongs = songs,
                         onPlayClick = { _, _ -> onPlayAllClick() },
                         onShuffleClick = { _, _ -> onShuffleAllClick() },
@@ -245,7 +265,12 @@ fun AlbumDetailScreen(
                         onEditMetadataClick = { onEditAlbumMetadataClick(album) },
                         homePinAction = homePinUi.actionForAlbum(album),
                         resolveString = resources::getString,
-                        resolveArtworkDescription = { resources.getString(R.string.library_album_art_for, it) }
+                        resolveArtworkDescription = { resources.getString(R.string.library_album_art_for, it) },
+                        onManageArtworkClick = if (albumArtworkUi.canManage) {
+                            { artworkManagementVisible = true }
+                        } else {
+                            null
+                        }
                     )
                 }
             )
@@ -263,7 +288,8 @@ fun AlbumDetailScreen(
                         hasSongs = songs.isNotEmpty(),
                         onPlayClick = onPlayAllClick,
                         onShuffleClick = onShuffleAllClick,
-                        onAddToPlaylistClick = onAddAllToPlaylistClick
+                        onAddToPlaylistClick = onAddAllToPlaylistClick,
+                        onViewArtworkClick = { openArtworkViewer(AlbumArtworkSide.FRONT) }
                     )
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
@@ -331,6 +357,25 @@ fun AlbumDetailScreen(
             }
         )
     }
+
+    if (artworkManagementVisible && albumArtworkUi.canManage) {
+        AlbumArtworkManagementDialog(
+            album = album,
+            onDismiss = { artworkManagementVisible = false },
+            onViewSide = openArtworkViewer
+        )
+    }
+
+    // Composed after management, so the viewer opened from it shows above it.
+    viewerSide?.let { side ->
+        val opening = remember(viewerOpenings, side) { AlbumArtworkViewerOpening(viewerShownSide ?: side) }
+        AlbumArtworkViewer(
+            album = album,
+            opening = opening,
+            onDismiss = { if (viewerSide == side) viewerSide = null },
+            onSideChange = { shown -> if (viewerSide == side) viewerShownSide = shown }
+        )
+    }
 }
 
 @Composable
@@ -357,9 +402,10 @@ private fun AlbumDetailHero(
     hasSongs: Boolean,
     onPlayClick: () -> Unit,
     onShuffleClick: () -> Unit,
-    onAddToPlaylistClick: () -> Unit
+    onAddToPlaylistClick: () -> Unit,
+    onViewArtworkClick: () -> Unit
 ) {
-    val artworkModel = album.songs.firstOrNull()?.albumArtUri
+    val artworkModel = album.songs.firstOrNull()?.displayArtworkUri
     val title = album.localizedTitle(LocalResources.current)
     val artworkRequest = rememberLibraryArtworkRequest(
         ownerType = LibraryArtworkOwnerType.ALBUM,
@@ -380,7 +426,14 @@ private fun AlbumDetailHero(
                 modifier = artworkModifier
                     .librarySharedArtwork(albumDetailSharedArtworkKey(album.key))
                     .clip(RoundedCornerShape(26.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    // Front and back, uncropped, in the shared artwork viewer.
+                    .testTag(AlbumDetailArtworkTag)
+                    .clickable(
+                        onClickLabel = stringResource(R.string.album_artwork_view),
+                        role = Role.Button,
+                        onClick = onViewArtworkClick
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

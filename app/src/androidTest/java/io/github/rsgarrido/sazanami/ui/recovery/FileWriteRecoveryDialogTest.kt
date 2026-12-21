@@ -1,4 +1,4 @@
-package io.github.rsgarrido.sazanami.ui.lyrics
+package io.github.rsgarrido.sazanami.ui.recovery
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsEnabled
@@ -16,8 +16,9 @@ import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryItem
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryProblem
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryState
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsTargetIdentity
-import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsRecoveryOutcome
-import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsRecoveryState
+import io.github.rsgarrido.sazanami.data.JournaledWriteOperation
+import io.github.rsgarrido.sazanami.recovery.FileWriteRecoveryOutcome
+import io.github.rsgarrido.sazanami.recovery.FileWriteRecoveryState
 import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -27,11 +28,11 @@ import org.junit.runner.RunWith
 
 /** The recovery dialog offers only what each state allows, and nothing happens without a tap. */
 @RunWith(AndroidJUnit4::class)
-class OnlineLyricsRecoveryDialogTest {
+class FileWriteRecoveryDialogTest {
     @get:Rule val compose = createAndroidComposeRule<EnglishComposeTestActivity>()
 
     private val actions = mutableListOf<String>()
-    private val state = mutableStateOf(OnlineLyricsRecoveryState())
+    private val state = mutableStateOf(FileWriteRecoveryState())
 
     private fun text(id: Int) = compose.activity.getString(id)
 
@@ -47,7 +48,7 @@ class OnlineLyricsRecoveryDialogTest {
 
     private fun show() {
         compose.setContent {
-            OnlineLyricsRecoveryDialog(
+            FileWriteRecoveryDialog(
                 state = state.value,
                 onRestore = { actions += "restore:${it.id}" },
                 onExport = { actions += "export:${it.id}" },
@@ -59,60 +60,82 @@ class OnlineLyricsRecoveryDialogTest {
     }
 
     @Test fun anInterruptedWriteOffersRestoreExportLaterAndDiscard() {
-        state.value = OnlineLyricsRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.INTERRUPTED)))
+        state.value = FileWriteRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.INTERRUPTED)))
         show()
         inDialog(R.string.online_lyrics_recovery_interrupted).assertExists()
         compose.onNode(hasText(compose.activity.getString(R.string.online_lyrics_recovery_file, "01 Tide.mp3"))).assertExists()
-        compose.onNodeWithTag(OnlineLyricsRecoveryExportTag).assertExists()
+        compose.onNodeWithTag(FileWriteRecoveryExportTag).assertExists()
         compose.runOnIdle { assertTrue("Nothing happens without a tap", actions.isEmpty()) }
 
         // Restoring needs its own confirmation before any permission is requested.
-        compose.onNodeWithTag(OnlineLyricsRecoveryRestoreTag).performClick()
+        compose.onNodeWithTag(FileWriteRecoveryRestoreTag).performClick()
         inDialog(R.string.online_lyrics_recovery_restore_detail).assertExists()
         compose.runOnIdle { assertTrue(actions.isEmpty()) }
         inDialog(R.string.online_lyrics_recovery_restore).performClick()
         compose.runOnIdle { assertEquals(listOf("restore:journal-1"), actions) }
     }
 
-    @Test fun cancellingTheRestoreConfirmationDoesNothing() {
-        state.value = OnlineLyricsRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.INTERRUPTED)))
+    @Test fun anInterruptedArtworkWriteIsDescribedAsSuch() {
+        val artwork = item(EmbeddedLyricsRecoveryState.INTERRUPTED).copy(operation = JournaledWriteOperation.ARTWORK)
+        state.value = FileWriteRecoveryState(items = listOf(artwork))
         show()
-        compose.onNodeWithTag(OnlineLyricsRecoveryRestoreTag).performClick()
+        inDialog(R.string.file_recovery_artwork_title).assertExists()
+        inDialog(R.string.file_recovery_artwork_interrupted).assertExists()
+        inDialog(R.string.online_lyrics_recovery_title).assertDoesNotExist()
+
+        compose.onNodeWithTag(FileWriteRecoveryRestoreTag).performClick()
+        inDialog(R.string.file_recovery_artwork_restore_detail).assertExists()
+        inDialog(R.string.online_lyrics_recovery_restore).performClick()
+        compose.runOnIdle { assertEquals(listOf("restore:journal-1"), actions) }
+
+        // Once resolved, the outcome keeps the artwork wording.
+        state.value = FileWriteRecoveryState(
+            outcome = FileWriteRecoveryOutcome.AlreadyResolved(writeCompleted = true),
+            outcomeOperation = JournaledWriteOperation.ARTWORK
+        )
+        inDialog(R.string.file_recovery_artwork_title).assertExists()
+        compose.onNodeWithTag(FileWriteRecoveryOutcomeTag).assertTextContains(text(R.string.file_recovery_artwork_already_written))
+    }
+
+    @Test fun cancellingTheRestoreConfirmationDoesNothing() {
+        state.value = FileWriteRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.INTERRUPTED)))
+        show()
+        compose.onNodeWithTag(FileWriteRecoveryRestoreTag).performClick()
         inDialog(R.string.online_lyrics_cancel).performClick()
-        compose.onNodeWithTag(OnlineLyricsRecoveryRestoreTag).assertExists()
+        compose.onNodeWithTag(FileWriteRecoveryRestoreTag).assertExists()
         compose.runOnIdle { assertTrue(actions.isEmpty()) }
     }
 
     @Test fun aRestoreRefusedForPlaybackIsExplained() {
-        state.value = OnlineLyricsRecoveryState(
+        state.value = FileWriteRecoveryState(
             items = listOf(item(EmbeddedLyricsRecoveryState.INTERRUPTED)),
-            outcome = OnlineLyricsRecoveryOutcome.NotRestored(EmbeddedLyricsRecoveryProblem.PLAYBACK_CONFLICT)
+            outcome = FileWriteRecoveryOutcome.NotRestored(EmbeddedLyricsRecoveryProblem.PLAYBACK_CONFLICT)
         )
         show()
-        compose.onNodeWithTag(OnlineLyricsRecoveryOutcomeTag).assertTextContains(text(R.string.online_lyrics_recovery_not_restored_in_use))
+        compose.onNodeWithTag(FileWriteRecoveryOutcomeTag).assertTextContains(text(R.string.online_lyrics_recovery_not_restored_in_use))
     }
 
     @Test fun aChangedFileIsNeverOfferedForRestoreButCanBeExported() {
-        state.value = OnlineLyricsRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.CHANGED)))
+        state.value = FileWriteRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.CHANGED)))
         show()
         inDialog(R.string.online_lyrics_recovery_changed).assertExists()
-        compose.onNodeWithTag(OnlineLyricsRecoveryRestoreTag).assertDoesNotExist()
-        compose.onNodeWithTag(OnlineLyricsRecoveryExportTag).performClick()
+        compose.onNodeWithTag(FileWriteRecoveryRestoreTag).assertDoesNotExist()
+        compose.onNodeWithTag(FileWriteRecoveryExportTag).performClick()
         compose.runOnIdle { assertEquals(listOf("export:journal-1"), actions) }
     }
 
     @Test fun aDamagedCopyOffersNeitherRestoreNorExport() {
-        state.value = OnlineLyricsRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.BACKUP_DAMAGED)))
+        state.value = FileWriteRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.BACKUP_DAMAGED)))
         show()
         inDialog(R.string.online_lyrics_recovery_damaged).assertExists()
-        compose.onNodeWithTag(OnlineLyricsRecoveryRestoreTag).assertDoesNotExist()
-        compose.onNodeWithTag(OnlineLyricsRecoveryExportTag).assertDoesNotExist()
+        compose.onNodeWithTag(FileWriteRecoveryRestoreTag).assertDoesNotExist()
+        compose.onNodeWithTag(FileWriteRecoveryExportTag).assertDoesNotExist()
     }
 
     @Test fun discardingNeedsItsOwnConfirmation() {
-        state.value = OnlineLyricsRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.INTERRUPTED)))
+        state.value = FileWriteRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.INTERRUPTED)))
         show()
-        compose.onNodeWithTag(OnlineLyricsRecoveryDiscardTag).performClick()
+        compose.onNodeWithTag(FileWriteRecoveryDiscardTag).performClick()
         inDialog(R.string.online_lyrics_recovery_discard_detail).assertExists()
         compose.runOnIdle { assertTrue(actions.isEmpty()) }
         inDialog(R.string.online_lyrics_recovery_discard).performClick()
@@ -120,26 +143,26 @@ class OnlineLyricsRecoveryDialogTest {
     }
 
     @Test fun actionsAreDisabledWhileWorkingAndOutcomesAreDistinct() {
-        state.value = OnlineLyricsRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.INTERRUPTED)), busy = true)
+        state.value = FileWriteRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.INTERRUPTED)), busy = true)
         show()
         inDialog(R.string.online_lyrics_recovery_working).assertExists()
-        compose.onNodeWithTag(OnlineLyricsRecoveryRestoreTag).assertIsNotEnabled()
+        compose.onNodeWithTag(FileWriteRecoveryRestoreTag).assertIsNotEnabled()
 
-        state.value = OnlineLyricsRecoveryState(
+        state.value = FileWriteRecoveryState(
             items = listOf(item(EmbeddedLyricsRecoveryState.INTERRUPTED)),
-            outcome = OnlineLyricsRecoveryOutcome.NotRestored(EmbeddedLyricsRecoveryProblem.PERMISSION_DENIED)
+            outcome = FileWriteRecoveryOutcome.NotRestored(EmbeddedLyricsRecoveryProblem.PERMISSION_DENIED)
         )
-        compose.onNodeWithTag(OnlineLyricsRecoveryOutcomeTag).assertTextContains(text(R.string.online_lyrics_recovery_not_restored_permission))
-        compose.onNodeWithTag(OnlineLyricsRecoveryRestoreTag).assertIsEnabled()
+        compose.onNodeWithTag(FileWriteRecoveryOutcomeTag).assertTextContains(text(R.string.online_lyrics_recovery_not_restored_permission))
+        compose.onNodeWithTag(FileWriteRecoveryRestoreTag).assertIsEnabled()
 
-        state.value = OnlineLyricsRecoveryState(outcome = OnlineLyricsRecoveryOutcome.Restored)
-        compose.onNodeWithTag(OnlineLyricsRecoveryOutcomeTag).assertTextContains(text(R.string.online_lyrics_recovery_restored))
+        state.value = FileWriteRecoveryState(outcome = FileWriteRecoveryOutcome.Restored)
+        compose.onNodeWithTag(FileWriteRecoveryOutcomeTag).assertTextContains(text(R.string.online_lyrics_recovery_restored))
         inDialog(R.string.online_lyrics_recovery_close).performClick()
         compose.runOnIdle { assertEquals(listOf("dismiss"), actions) }
     }
 
     @Test fun laterPostponesWithoutRemovingAnything() {
-        state.value = OnlineLyricsRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.UNAVAILABLE)))
+        state.value = FileWriteRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.UNAVAILABLE)))
         show()
         inDialog(R.string.online_lyrics_recovery_later).performClick()
         compose.runOnIdle { assertEquals(listOf("later:journal-1"), actions) }

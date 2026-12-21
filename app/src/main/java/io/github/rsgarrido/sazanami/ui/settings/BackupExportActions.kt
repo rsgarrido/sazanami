@@ -46,7 +46,7 @@ fun rememberBackupExportActions(
                         showMessage(resources.backupExportSuccessMessage(exportResult))
                     },
                     onFailure = { failure ->
-                        showMessage(resources.getString(if (failure is BackupSizeLimitException) R.string.lyrics_backup_limit else R.string.backup_export_failure))
+                        showMessage(resources.getString(if (failure is BackupSizeLimitException) R.string.backup_size_limit else R.string.backup_export_failure))
                     }
                 )
             }

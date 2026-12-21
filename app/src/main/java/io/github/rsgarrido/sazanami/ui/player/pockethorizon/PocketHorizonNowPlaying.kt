@@ -145,7 +145,7 @@ internal fun PocketHorizonArtwork(
     tag: String = "pocketHorizonArtwork"
 ) {
     val context = LocalContext.current
-    val uri = song?.albumArtUri
+    val uri = song?.displayArtworkUri
     val requestKey = listOf(uri?.toString(), song?.dateModifiedEpochSeconds, song?.fileSizeBytes,
         song?.artworkEnrichmentVersion, requestSize)
     val model = remember(context, requestKey, requestSize) {

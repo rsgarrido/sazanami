@@ -28,7 +28,18 @@ data class AppBackup(
      * Not written to the archive: online artist pictures left out of this backup because their
      * recorded provenance could not be read, reported to the user after exporting.
      */
-    @Transient val artistPicturesWithoutProvenance: Int = 0
+    @Transient val artistPicturesWithoutProvenance: Int = 0,
+    /**
+     * Not written to the archive: whether this backup can represent app-managed album artwork
+     * (schema 21 and later). A backup from an earlier schema cannot, so restoring it keeps the
+     * album artwork already in the app instead of removing it.
+     */
+    @Transient val includesAlbumArtwork: Boolean = true,
+    /**
+     * Not written to the archive: app-managed album artwork sides left out of this backup because
+     * their image or album identity could not be read, reported to the user after exporting.
+     */
+    @Transient val albumArtworkNotExported: Int = 0
 )
 
 @Serializable
@@ -40,7 +51,28 @@ data class BackupVisualAsset(
     val thumbnailEntry: String,
     val displayEntry: String,
     /** Schema 20: set for an artist picture saved from an online source; null for a manual one. */
-    val artistPictureProvenance: BackupArtistPictureProvenance? = null
+    val artistPictureProvenance: BackupArtistPictureProvenance? = null,
+    /**
+     * Schema 21: the album identity of one side of app-managed album artwork (the side is the
+     * [ownerType], `ALBUM_FRONT_ARTWORK` or `ALBUM_BACK_ARTWORK`); null for every other asset.
+     */
+    val albumArtwork: BackupAlbumArtworkDescriptor? = null
+)
+
+/**
+ * What a backup records about the album one side of album artwork belongs to: the same
+ * descriptor the app stores (see `AlbumArtworkDescriptor`), so the restore can match it to the
+ * library conservatively, on this or another device. Titles and artists never match on their own.
+ */
+@Serializable
+data class BackupAlbumArtworkDescriptor(
+    val identityVersion: Int,
+    val displayTitle: String,
+    val displayArtist: String,
+    val normalizedTitle: String,
+    val normalizedAlbumArtist: String? = null,
+    val folderLocations: List<String>,
+    val contentFingerprint: String? = null
 )
 
 data class BackupVisualAssetPayload(

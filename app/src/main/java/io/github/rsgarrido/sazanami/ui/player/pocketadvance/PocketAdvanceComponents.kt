@@ -119,7 +119,7 @@ internal fun PocketAdvanceArtwork(
 ) {
     val colors = LocalPocketAdvancePalette.current
     val context = LocalContext.current
-    val uri = currentSong?.albumArtUri
+    val uri = currentSong?.displayArtworkUri
     val model = remember(context, uri) {
         ImageRequest.Builder(context)
             .data(uri)

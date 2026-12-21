@@ -6,11 +6,10 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.lyrics.LocalLyricsRepository
 import io.github.rsgarrido.sazanami.lyrics.LyricsOverrideStore
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsFormat
+import io.github.rsgarrido.sazanami.recovery.FileWriteRecoveryController
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFeatureAvailability
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsCandidateRef
-import io.github.rsgarrido.sazanami.online.lyricsearch.AndroidOnlineLyricsFileRecovering
 import io.github.rsgarrido.sazanami.online.lyricsearch.AndroidOnlineLyricsFileWriting
-import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileRecoveryController
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsEditorHandoff
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteAuthorization
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFileWriteConfirmation
@@ -75,11 +74,12 @@ internal class OnlineLyricsSearchHost(
     currentTrackKey: Flow<String?>,
     private val scope: CoroutineScope,
     /**
-     * Resolves embedded lyrics writes that ended unresolved (for example when the process died
-     * while writing). Independent of online access: a kept copy is offered even if the feature
-     * is later turned off. Null where file writing is not composed.
+     * The app's shared recovery of journaled writes that ended unresolved (for example when the
+     * process died while writing), owned and composed outside online features: a kept copy is
+     * offered even if the feature is turned off. Asked to look again after a write here ends
+     * unresolved. Null where file writing is not composed.
      */
-    val recovery: OnlineLyricsFileRecoveryController? = null,
+    val recovery: FileWriteRecoveryController? = null,
     /** Which files playback sources hold; a held target is never written. */
     private val playbackUsage: PlaybackFileUsage = PlaybackFileUsage.shared
 ) {
@@ -123,8 +123,6 @@ internal class OnlineLyricsSearchHost(
         if (source != null) {
             scope.launch { currentTrackKey.distinctUntilChanged().collect(::onCurrentTrackChanged) }
         }
-        // The later lifecycle point at which an interrupted commit is detected: every app start.
-        recovery?.refresh()
     }
 
     /**
@@ -281,7 +279,7 @@ internal class OnlineLyricsSearchHost(
          * for recovery at once through [recovery], whose dialog does not depend on the search.
          */
         internal fun fileWriteFollowUp(
-            recovery: OnlineLyricsFileRecoveryController?,
+            recovery: FileWriteRecoveryController?,
             refreshLibrary: (Song) -> Unit
         ): OnlineLyricsFileWriteFollowUp = OnlineLyricsFileWriteFollowUp { song, outcome ->
             when (outcome) {
@@ -303,10 +301,11 @@ internal class OnlineLyricsSearchHost(
             overrides: LyricsOverrideStore,
             currentTrackKey: Flow<String?>,
             availability: OnlineLyricsFeatureAvailability = OnlineLyricsFeatureAvailability.current,
-            refreshLibrary: (Song) -> Unit = {}
+            refreshLibrary: (Song) -> Unit = {},
+            /** The app's shared recovery, owned outside online features; this host never creates one. */
+            recovery: FileWriteRecoveryController? = null
         ): OnlineLyricsSearchHost {
             val appContext = context.applicationContext
-            val recovery = OnlineLyricsFileRecoveryController(scope, AndroidOnlineLyricsFileRecovering(appContext, repository))
             val followUp = fileWriteFollowUp(recovery, refreshLibrary)
             return OnlineLyricsSearchHost(
                 availability = availability,

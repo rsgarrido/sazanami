@@ -554,8 +554,12 @@ class PlaybackService : MediaLibraryService() {
             val toIndex = (fromIndex.toLong() + pageSize).coerceAtMost(results.size.toLong()).toInt()
             LibraryResult.ofItemList(
                 results.subList(fromIndex, toIndex).map { song ->
-                    val artwork = song.albumArtUri ?: androidAutoCatalogRepository.artworkUriFor(song)
-                    song.copy(albumArtUri = artwork).toAndroidAutoSearchMediaItem(query)
+                    val searchSong = if (song.displayArtworkUri != null) {
+                        song
+                    } else {
+                        song.copy(albumArtUri = androidAutoCatalogRepository.artworkUriFor(song))
+                    }
+                    searchSong.toAndroidAutoSearchMediaItem(query)
                 },
                 params
             )
@@ -1564,7 +1568,7 @@ class PlaybackService : MediaLibraryService() {
                     .setTitle(title.ifBlank { presentationContext.getString(R.string.auto_unknown_title) })
                     .setArtist(artist.ifBlank { presentationContext.getString(R.string.auto_unknown_artist) })
                     .setAlbumTitle(album)
-                    .setArtworkUri(albumArtUri)
+                    .setArtworkUri(displayArtworkUri)
                     .setIsBrowsable(false)
                     .setIsPlayable(true)
                     .build()

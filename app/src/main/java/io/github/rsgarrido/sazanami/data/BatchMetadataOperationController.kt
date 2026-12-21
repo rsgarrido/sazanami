@@ -295,12 +295,12 @@ internal class BatchMetadataOperationController(
     fun retryPostWrite() {
         val complete = mutableState.value as? BatchMetadataOperationState.Complete ?: return
         if (!complete.scan.hasWarning && !complete.refresh.hasWarning) return
-        val successfulSongs = complete.result.successfulSongs()
-        if (successfulSongs.isEmpty()) return
+        val changedSongs = complete.result.changedSongs()
+        if (changedSongs.isEmpty()) return
         val operationId = idFactory()
-        active = active?.copy(songs = successfulSongs)
+        active = active?.copy(songs = changedSongs)
         interruptionStore.markActive(operationId)
-        postProcess(operationId, complete.plan, complete.result, successfulSongs)
+        postProcess(operationId, complete.plan, complete.result, changedSongs)
     }
 
     fun dismiss() {
@@ -369,8 +369,9 @@ internal class BatchMetadataOperationController(
             cancellationSignal = null
             val aggregate = operation.aggregateResult?.mergeAttempt(attemptResult) ?: attemptResult
             active = operation.copy(aggregateResult = aggregate)
-            val newlySuccessfulSongs = attemptResult.successfulSongs()
-            if (newlySuccessfulSongs.isEmpty()) {
+            // Written files, and restored ones whose modification time changed.
+            val newlyChangedSongs = attemptResult.changedSongs()
+            if (newlyChangedSongs.isEmpty()) {
                 complete(
                     operationId,
                     operation.rootPlan,
@@ -379,13 +380,13 @@ internal class BatchMetadataOperationController(
                     operation.previousRefresh
                 )
             } else {
-                // Retrying writes may follow an earlier scan warning. Rescan every successful
+                // Retrying writes may follow an earlier scan warning. Rescan every changed
                 // target, but never rewrite it, so the final refresh status covers the aggregate.
                 postProcess(
                     operationId,
                     operation.rootPlan,
                     aggregate,
-                    aggregate.successfulSongs()
+                    aggregate.changedSongs()
                 )
             }
         }
@@ -535,18 +536,33 @@ internal fun buildBatchPermissionGroups(
 internal fun BatchTargetResult.isRetryableFailure(): Boolean = when (status) {
     BatchTargetStatus.WRITE_FAILED,
     BatchTargetStatus.VERIFICATION_FAILED,
-    BatchTargetStatus.PERMISSION_DENIED -> true
+    BatchTargetStatus.PERMISSION_DENIED,
+    // Nothing was written while playback held the file.
+    BatchTargetStatus.IN_USE,
+    // The original was restored and verified: a retry starts from the reviewed file's bytes.
+    BatchTargetStatus.RESTORED -> true
     BatchTargetStatus.SUCCESS,
     BatchTargetStatus.MISSING,
     BatchTargetStatus.IDENTITY_MISMATCH,
     BatchTargetStatus.UNSUPPORTED,
-    // Retrying cannot help until the interrupted lyrics write is resolved.
+    // Retrying cannot help until the interrupted write is resolved; a file this attempt could not
+    // restore is never retried, so a damaged file is never taken as the new starting point.
     BatchTargetStatus.RECOVERY_PENDING,
     BatchTargetStatus.NOT_PROCESSED -> false
 }
 
 internal fun BatchMetadataExecutionResult.successfulSongs(): List<Song> = targetResults
     .filter { it.status == BatchTargetStatus.SUCCESS }
+    .mapNotNull(BatchTargetResult::resolvedSong)
+    .distinctBy(Song::membershipKey)
+
+/**
+ * The files the library must read again: written ones, and restored ones, whose bytes are the
+ * original's but whose modification time changed. A file left for recovery is not included; it
+ * is rescanned once its recovery is settled.
+ */
+internal fun BatchMetadataExecutionResult.changedSongs(): List<Song> = targetResults
+    .filter { it.status == BatchTargetStatus.SUCCESS || it.status == BatchTargetStatus.RESTORED }
     .mapNotNull(BatchTargetResult::resolvedSong)
     .distinctBy(Song::membershipKey)
 

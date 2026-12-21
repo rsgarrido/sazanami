@@ -4,6 +4,7 @@ import io.github.rsgarrido.sazanami.data.PocketHorizonAppearance
 import io.github.rsgarrido.sazanami.data.PocketHorizonConsoleFinish
 import io.github.rsgarrido.sazanami.data.PocketHorizonLcdPalette
 import io.github.rsgarrido.sazanami.data.PocketHorizonWaveTreatment
+import android.media.MediaScannerConnection
 import android.app.Application
 import android.net.Uri
 import android.util.Log
@@ -32,6 +33,12 @@ import io.github.rsgarrido.sazanami.data.ArtistFolderArtworkToken
 import io.github.rsgarrido.sazanami.data.LocalReconciliationTarget
 import io.github.rsgarrido.sazanami.data.ListeningHistoryAutomaticReconciler
 import io.github.rsgarrido.sazanami.data.Song
+import io.github.rsgarrido.sazanami.data.ResolvedAlbumArtworkSides
+import io.github.rsgarrido.sazanami.data.AlbumArtworkActionOutcome
+import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementSnapshot
+import io.github.rsgarrido.sazanami.data.AlbumArtworkOccupant
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import io.github.rsgarrido.sazanami.data.AlbumArtworkTarget
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecovery
@@ -44,6 +51,9 @@ import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.PlaybackQueueRepository
 import io.github.rsgarrido.sazanami.data.TagEditorRepository
 import io.github.rsgarrido.sazanami.data.TagEditorResult
+import io.github.rsgarrido.sazanami.data.TagEditorOutcome
+import io.github.rsgarrido.sazanami.data.ArtworkMetadataFileWriter
+import io.github.rsgarrido.sazanami.data.ExplicitPatchFailureKind
 import io.github.rsgarrido.sazanami.data.BatchMetadataExecutor
 import io.github.rsgarrido.sazanami.data.BatchMetadataPlan
 import io.github.rsgarrido.sazanami.data.LibraryBatchTargetResolver
@@ -90,7 +100,9 @@ import io.github.rsgarrido.sazanami.data.backup.BackupRestoreSummary
 import io.github.rsgarrido.sazanami.data.backup.BACKUP_RESTORE_LOG_TAG
 import io.github.rsgarrido.sazanami.online.OnlineArtistPictureSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost
-import io.github.rsgarrido.sazanami.online.lyricsearch.embeddedLyricsWorkRoot
+import io.github.rsgarrido.sazanami.recovery.AndroidFileWriteRecovering
+import io.github.rsgarrido.sazanami.recovery.FileWriteRecoveryController
+import io.github.rsgarrido.sazanami.recovery.fileWriteWorkRoot
 import io.github.rsgarrido.sazanami.online.OnlineRestoreReset
 import io.github.rsgarrido.sazanami.online.OnlineRestoreResetOutcome
 import io.github.rsgarrido.sazanami.data.local.AppDatabase
@@ -128,11 +140,13 @@ import io.github.rsgarrido.sazanami.ui.settings.DefaultPlayerPresetManagementAct
 import io.github.rsgarrido.sazanami.ui.settings.applyManagementAction
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -177,9 +191,12 @@ class MusicViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, PlaylistPickerSort.RECENTLY_MODIFIED)
     private val defaultPlayerPresets = appPreferencesRepository.defaultPlayerPresets
     internal val defaultPlayerPresetAuthority = DefaultPlayerPresetAuthority(defaultPlayerPresets, viewModelScope)
-    // Files with an unresolved interrupted lyrics write are not modified until it is resolved.
+    // Journaled writes (embedded lyrics, and metadata edits that change artwork) share one work
+    // directory: a file with any unresolved interrupted write is not modified until it is resolved.
+    private val journaledWriteWorkRoot = fileWriteWorkRoot(appContext)
     private val tagEditorRepository = TagEditorRepository(
-        EmbeddedLyricsRecovery(embeddedLyricsWorkRoot(appContext))::isPending
+        EmbeddedLyricsRecovery(journaledWriteWorkRoot)::isPending,
+        ArtworkMetadataFileWriter(journaledWriteWorkRoot)
     )
     private val batchMetadataExecutor = BatchMetadataExecutor(
         resolver = LibraryBatchTargetResolver(),
@@ -192,7 +209,10 @@ class MusicViewModel(
                 song = song,
                 edits = edits,
                 artworkEdit = artworkEdit
-            )
+            ).also { result ->
+                // This attempt's write could not be restored: offered for recovery at once.
+                if (result.failureKind == ExplicitPatchFailureKind.RECOVERY_REQUIRED) fileWriteRecovery.refresh()
+            }
         }
     )
     private val listeningImportRepository = ListeningImportRepository(appDatabase)
@@ -601,6 +621,41 @@ class MusicViewModel(
         viewModelScope.launch { appPreferencesRepository.setShowNotCountedPlays(show) }
     }
 
+    /**
+     * Front and back artwork of a library album (by grouping key), for album and Now Playing
+     * artwork viewers; see [LibraryController.resolveAlbumArtwork].
+     */
+    internal suspend fun resolveAlbumArtwork(albumKey: String): ResolvedAlbumArtworkSides? =
+        libraryController.resolveAlbumArtwork(albumKey)
+
+    /** Front and back artwork of the library album that [song] belongs to. */
+    internal suspend fun resolveAlbumArtworkFor(song: Song): ResolvedAlbumArtworkSides? =
+        libraryController.resolveAlbumArtworkFor(song)
+
+    /** Album artwork management; see [LibraryController.readAlbumArtworkManagement]. */
+    internal suspend fun readAlbumArtworkManagement(albumKey: String): AlbumArtworkManagementSnapshot? =
+        libraryController.readAlbumArtworkManagement(albumKey)
+
+    /**
+     * Saves app-managed artwork for one album side; music files are never modified. Another
+     * album's saved artwork in the side's place is replaced only with [confirmedOccupant].
+     */
+    internal fun changeAlbumArtwork(
+        target: AlbumArtworkTarget,
+        side: AlbumArtworkSide,
+        source: Uri,
+        confirmedOccupant: AlbumArtworkOccupant?,
+        onComplete: (AlbumArtworkActionOutcome) -> Unit
+    ) = libraryController.changeAlbumArtwork(target, side, source, confirmedOccupant, onComplete)
+
+    /** Removes the app-managed artwork of one album side, revealing its file-derived artwork. */
+    internal fun removeAlbumArtwork(
+        target: AlbumArtworkTarget,
+        side: AlbumArtworkSide,
+        onComplete: (AlbumArtworkActionOutcome) -> Unit
+    ) = libraryController.removeAlbumArtwork(target, side, onComplete)
+
+    /** Metadata editors read the file-derived artwork ([Song.albumArtUri]), never app-managed artwork. */
     fun readEditableSongTags(song: Song): EditableSongTags = tagEditorRepository.readTags(song)
 
     fun getTagEditingIssue(song: Song): TagEditorResult? =
@@ -615,7 +670,27 @@ class MusicViewModel(
         song = song,
         editedTags = editedTags,
         artworkUri = artworkUri
-    )
+    ).also { result ->
+        when (result.outcome) {
+            // The original bytes are back, but with a new modification time: read it again.
+            TagEditorOutcome.ARTWORK_RESTORED -> publishSettledArtworkFile(song.filePath)
+            // Never published as an updated track: offered for recovery at once, and rescanned
+            // only once its recovery is settled.
+            TagEditorOutcome.ARTWORK_RECOVERY_REQUIRED -> fileWriteRecovery.refresh()
+            else -> Unit
+        }
+    }
+
+    /**
+     * After an artwork-changing write is settled (restored, or resolved through recovery):
+     * MediaStore rescans the file, then the library's protected refresh reads it again, so the
+     * file's size, modification time and embedded artwork are current.
+     */
+    private fun publishSettledArtworkFile(path: String) {
+        MediaScannerConnection.scanFile(appContext, arrayOf(path), null) { _, _ ->
+            viewModelScope.launch { libraryController.scanLibrary() }
+        }
+    }
 
     fun beginBatchMetadata(
         plan: BatchMetadataPlan,
@@ -724,6 +799,16 @@ class MusicViewModel(
      * Online lyrics search, composed here so its session survives configuration changes and ends
      * with this ViewModel. Creating it initializes nothing online; see [OnlineLyricsSearchHost].
      */
+    /**
+     * Recovery of journaled writes (embedded lyrics and artwork-changing metadata edits) that
+     * ended unresolved. Local only: owned here, outside every online feature, composed once at the
+     * app root, and checked at every app start.
+     */
+    internal val fileWriteRecovery = FileWriteRecoveryController(
+        viewModelScope,
+        AndroidFileWriteRecovering(appContext, lyricsRepository, artworkFileSettled = ::publishSettledArtworkFile)
+    ).also { it.refresh() }
+
     internal val onlineLyricsSearch = OnlineLyricsSearchHost.forApplication(
         context = appContext,
         scope = viewModelScope,
@@ -734,7 +819,8 @@ class MusicViewModel(
         // protected refresh, as after any change to a music file. Only the lyrics changed, so no
         // title, artist or album reference is rewritten; publishing the refreshed library
         // reconciles favorites, playlists and history through their usual path.
-        refreshLibrary = { libraryController.scanLibrary() }
+        refreshLibrary = { libraryController.scanLibrary() },
+        recovery = fileWriteRecovery
     )
 
     /**
@@ -851,6 +937,12 @@ class MusicViewModel(
     }
 
     val libraryUiState = libraryController.uiState
+
+    /**
+     * Changes with every stored album artwork change; see [LibraryController.albumArtworkRevision].
+     * Declared after [libraryController], whose construction it depends on.
+     */
+    internal val albumArtworkRevision: StateFlow<Int> = libraryController.albumArtworkRevision
     val playbackUiState = playbackController.uiState
     val playbackProgressUiState = playbackController.progressState
     val audioOutputUiState = playbackController.audioOutputState
@@ -1468,7 +1560,20 @@ class MusicViewModel(
                 var boundaryFinished = false
                 var restoreFailure: Throwable? = null
                 try {
-                    val restoreResult = backupRepository.restoreBackup(backup) {
+                    // Read on the library's own thread; null (nothing matched, all kept dormant)
+                    // when it is not known or cannot be read.
+                    val albumArtworkLibrary = try {
+                        libraryController.albumArtworkLibraryForRestore()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Log.w(BACKUP_RESTORE_LOG_TAG, "Library unavailable for album artwork matching", failure)
+                        null
+                    }
+                    val restoreResult = backupRepository.restoreBackup(
+                        backup = backup,
+                        albumArtworkLibrary = { albumArtworkLibrary }
+                    ) {
                         databaseCommitted = true
                     }
                     // Restart observation if an earlier storage read failed. The restored catalog is already committed.

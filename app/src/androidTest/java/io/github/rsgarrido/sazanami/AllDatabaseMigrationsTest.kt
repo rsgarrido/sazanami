@@ -19,7 +19,7 @@ class AllDatabaseMigrationsTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val migrations = allMigrations()
 
-        for (startVersion in 1..21) {
+        for (startVersion in 1..22) {
             val databaseName = "all-migrations-$startVersion-${System.nanoTime()}.db"
             val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
                 .name(databaseName)
@@ -65,6 +65,9 @@ class AllDatabaseMigrationsTest {
                 ).use { it.moveToFirst() })
                 assertTrue(database.openHelper.writableDatabase.query(
                     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'artist_picture_assignments'"
+                ).use { it.moveToFirst() })
+                assertTrue(database.openHelper.writableDatabase.query(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'album_artwork_assignments'"
                 ).use { it.moveToFirst() })
                 assertTrue(database.openHelper.writableDatabase.query(
                     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'playback_queues'"
@@ -116,6 +119,7 @@ class AllDatabaseMigrationsTest {
         DatabaseProvider.MIGRATION_18_19,
         DatabaseProvider.MIGRATION_19_20,
                 DatabaseProvider.MIGRATION_20_21,
-                DatabaseProvider.MIGRATION_21_22
+                DatabaseProvider.MIGRATION_21_22,
+                DatabaseProvider.MIGRATION_22_23
     )
 }

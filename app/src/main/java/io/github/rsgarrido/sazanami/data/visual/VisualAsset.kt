@@ -6,7 +6,15 @@ import kotlin.math.roundToInt
 enum class VisualAssetOwnerType(val cacheNamespace: String) {
     PLAYLIST_IMAGE("playlist"),
     ARTIST_IMAGE("artist"),
-    PLAYLIST_COLLAGE("playlist-collage")
+    PLAYLIST_COLLAGE("playlist-collage"),
+
+    /**
+     * App-managed album artwork, one owner type per side so that each side's assets live in
+     * their own namespace: replacing or removing one side can never reach the other's files.
+     * Owner keys are opaque album keys (see `albumArtworkIdentity`), never folder paths.
+     */
+    ALBUM_FRONT_ARTWORK("album-front"),
+    ALBUM_BACK_ARTWORK("album-back")
 }
 
 enum class VisualAssetVariant(val fileName: String, val maximumDimensionPx: Int) {

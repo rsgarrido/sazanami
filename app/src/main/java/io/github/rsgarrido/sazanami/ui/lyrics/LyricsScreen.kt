@@ -286,7 +286,7 @@ private fun Modifier.lyricsHeaderCloseGesture(
 private fun LyricsArtworkBackground(song: Song, colors: LyricsColors?) {
     val scrim = colors?.background ?: Color.Black
     AsyncImage(
-        model = song.albumArtUri,
+        model = song.displayArtworkUri,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier
@@ -360,7 +360,7 @@ private fun LyricsHeader(
                 modifier = Modifier.size(46.dp)
             ) {
                 AsyncImage(
-                    model = song.albumArtUri,
+                    model = song.displayArtworkUri,
                     contentDescription = stringResource(R.string.lyrics_album_artwork),
                     contentScale = ContentScale.Crop
                 )

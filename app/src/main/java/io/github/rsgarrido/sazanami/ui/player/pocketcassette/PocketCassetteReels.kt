@@ -159,7 +159,7 @@ internal fun PocketCassetteWindow(
             ) {
                 if (sharedOwner == PocketCassetteSharedOwner.EXPANDED) {
                     RetainedArtworkImage(
-                        model = currentSong?.albumArtUri,
+                        model = currentSong?.displayArtworkUri,
             contentDescription = stringResource(R.string.player_cassette_artwork_label),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

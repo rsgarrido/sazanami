@@ -3,7 +3,12 @@ package io.github.rsgarrido.sazanami.player
 import android.content.Context
 import android.net.Uri
 import androidx.room.InvalidationTracker
+import io.github.rsgarrido.sazanami.data.AlbumArtworkRepository
 import io.github.rsgarrido.sazanami.data.ArtistPictureRepository
+import io.github.rsgarrido.sazanami.data.ManagedAlbumArtworkUris
+import io.github.rsgarrido.sazanami.data.managedFrontArtworkByMembership
+import io.github.rsgarrido.sazanami.data.membershipKey
+import io.github.rsgarrido.sazanami.data.withManagedAlbumArtwork
 import io.github.rsgarrido.sazanami.data.LocalArtistArtwork
 import io.github.rsgarrido.sazanami.data.LocalArtistArtworkStore
 import io.github.rsgarrido.sazanami.data.FolderSelection
@@ -67,6 +72,8 @@ class AndroidAutoCatalogRepository(
     private val appContext = context.applicationContext ?: context
     private val playlistsRepository = PlaylistsRepository(database.playlistDao())
     private val artistPictureRepository = ArtistPictureRepository(database.artistPictureAssignmentDao())
+    private val albumArtworkRepository by lazy { AlbumArtworkRepository(database.albumArtworkAssignmentDao()) }
+    private val managedAlbumArtworkUris by lazy { ManagedAlbumArtworkUris(appContext) }
     private val localArtistArtworkStore = LocalArtistArtworkStore(appContext)
     private val collageStore by lazy { PlaylistCollageStore(appContext) }
     private val androidAutoArtworkCache = AndroidAutoArtworkCache(appContext)
@@ -81,6 +88,7 @@ class AndroidAutoCatalogRepository(
     private var cachedAtNanos = 0L
     private val observer = object : InvalidationTracker.Observer(
         "cached_songs", "playlists", "playlist_songs", "artist_picture_assignments",
+        "album_artwork_assignments",
         "smart_playlist_definitions", "song_ratings", "favorite_songs"
     ) {
         override fun onInvalidated(tables: Set<String>) = invalidate()
@@ -97,7 +105,7 @@ class AndroidAutoCatalogRepository(
     suspend fun artworkUriFor(song: Song): Uri? = withContext(Dispatchers.IO) {
         try {
             AndroidAutoDiagnostics.measure("visibleArtwork") {
-                val source = song.albumArtUri ?: if (
+                val source = song.displayArtworkUri ?: if (
                     song.artworkEnrichmentVersion < CURRENT_ARTWORK_ENRICHMENT_VERSION
                 ) EmbeddedArtworkResolver(appContext).resolve(song) else null
                 androidAutoArtworkCache.externallyReadableUri(source)
@@ -108,6 +116,19 @@ class AndroidAutoCatalogRepository(
             AndroidAutoDiagnostics.log("visibleArtwork unavailable type=${error.javaClass.simpleName}")
             null
         }
+    }
+
+    /** App-managed front artwork of [songs]' albums by membership key; none when it cannot be read. */
+    private suspend fun managedAlbumArtwork(songs: List<Song>): Map<String, Uri> = try {
+        managedFrontArtworkByMembership(
+            songs = songs,
+            assignments = albumArtworkRepository.getAll(),
+            availableUri = managedAlbumArtworkUris::uriFor
+        )
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyMap()
     }
 
     suspend fun externallyReadableArtwork(uri: Uri?): Uri? = withContext(Dispatchers.IO) {
@@ -133,13 +154,24 @@ class AndroidAutoCatalogRepository(
             }?.let { return@withLock it }
 
             val snapshot = AndroidAutoDiagnostics.measure("catalog") {
-                val songs = (liveSongs.takeIf { it.isNotEmpty() }
+                val selectedSongs = (liveSongs.takeIf { it.isNotEmpty() }
                     ?: AndroidAutoDiagnostics.measure("roomSongs") {
                         cachedSongsLoader()
                     })
                     .filter { song -> folderSelection.includes(song.folderPath) }
 
-                if (songs.isEmpty()) return@measure AndroidAutoCatalogSnapshot.EMPTY
+                if (selectedSongs.isEmpty()) return@measure AndroidAutoCatalogSnapshot.EMPTY
+
+                // The phone library already applied app-managed album artwork to its songs; the
+                // cached rows hold file-derived artwork only, so it is applied here the same way.
+                val managedArtwork = if (liveSongs.isNotEmpty()) {
+                    selectedSongs.mapNotNull { song ->
+                        song.managedAlbumArtworkUri?.let { uri -> song.membershipKey() to uri }
+                    }.toMap()
+                } else {
+                    AndroidAutoDiagnostics.measure("albumArtwork") { managedAlbumArtwork(selectedSongs) }
+                }
+                val songs = selectedSongs.withManagedAlbumArtwork(managedArtwork)
 
                 val smartPlaylistsRepository = SmartPlaylistRepository(
                     database = database,
@@ -148,11 +180,12 @@ class AndroidAutoCatalogRepository(
                 val referenceIndex by lazy { SongReferenceIndex.build(songs) }
                 val playlists = AndroidAutoDiagnostics.measure("playlists") {
                     playlistsRepository.getPlaylists(songs).mapNotNull { playlist ->
+                        // Smart playlists resolve from the database: apply the same album artwork.
                         val resolvedSongs = resolvePlaylistSongs(
                             playlist = playlist,
                             referenceIndex = { referenceIndex },
                             smartPlaylistsRepository = smartPlaylistsRepository
-                        )
+                        ).withManagedAlbumArtwork(managedArtwork)
                         if (resolvedSongs.isEmpty()) return@mapNotNull null
                         AutoPlaylistEntry(
                             playlistId = playlist.playlistId,
@@ -171,6 +204,8 @@ class AndroidAutoCatalogRepository(
                     }
                 }
                 fun songForAndroidAuto(song: Song): Song {
+                    // App-managed artwork is already served by the exported visual asset provider.
+                    if (song.managedAlbumArtworkUri != null) return song
                     val artworkUri = externallyReadableArtwork(song.albumArtUri)
                     return if (artworkUri == song.albumArtUri) song else song.copy(albumArtUri = artworkUri)
                 }
@@ -266,8 +301,8 @@ class AndroidAutoCatalogRepository(
 
         val artworkSongs = songs
             .asSequence()
-            .filter { song -> song.albumArtUri != null }
-            .distinctBy { song -> song.albumArtUri.toString() }
+            .filter { song -> song.displayArtworkUri != null }
+            .distinctBy { song -> song.displayArtworkUri.toString() }
             .take(4)
             .toList()
         if (artworkSongs.isEmpty()) return null
@@ -275,7 +310,7 @@ class AndroidAutoCatalogRepository(
         val signature = playlistCollageSignature(
             playlistId = playlist.playlistId,
             orderedArtworkIdentities = artworkSongs.map { song ->
-                "${song.albumArtUri}:${song.artworkEnrichmentVersion}:${song.dateModifiedEpochSeconds}"
+                "${song.displayArtworkUri}:${song.artworkEnrichmentVersion}:${song.dateModifiedEpochSeconds}"
             }
         )
         // Browse must not decode four images per playlist. Use an existing collage or the
@@ -294,4 +329,4 @@ class AndroidAutoCatalogRepository(
 }
 
 private fun List<Song>.firstArtworkUri(): Uri? =
-    asSequence().mapNotNull(Song::albumArtUri).firstOrNull()
+    asSequence().mapNotNull(Song::displayArtworkUri).firstOrNull()

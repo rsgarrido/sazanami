@@ -5,7 +5,13 @@ import android.content.SharedPreferences
 import android.net.Uri
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.FolderSelectionMode
+import io.github.rsgarrido.sazanami.data.AlbumArtworkAssignment
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import io.github.rsgarrido.sazanami.data.albumArtworkIdentities
+import io.github.rsgarrido.sazanami.data.local.AlbumArtworkAssignmentDao
 import io.github.rsgarrido.sazanami.data.local.AppDatabase
+import io.github.rsgarrido.sazanami.data.resolveLibraryAlbums
+import io.github.rsgarrido.sazanami.data.toEntity
 import io.github.rsgarrido.sazanami.data.local.ArtistPictureAssignmentDao
 import io.github.rsgarrido.sazanami.data.local.PlaylistDao
 import io.github.rsgarrido.sazanami.data.preferences.AppPreferencesRepository
@@ -28,6 +34,7 @@ class AndroidAutoCatalogRepositoryTest {
     private val database = mock(AppDatabase::class.java)
     private val playlists = mock(PlaylistDao::class.java)
     private val artists = mock(ArtistPictureAssignmentDao::class.java)
+    private val albums = mock(AlbumArtworkAssignmentDao::class.java)
     private val preferences = mock(AppPreferencesRepository::class.java)
     private var live = emptyList<Song>()
     private var cached = emptyList<Song>()
@@ -43,6 +50,8 @@ class AndroidAutoCatalogRepositoryTest {
             .thenReturn(localArtistArtworkPreferences)
         `when`(database.playlistDao()).thenReturn(playlists)
         `when`(database.artistPictureAssignmentDao()).thenReturn(artists)
+        `when`(database.albumArtworkAssignmentDao()).thenReturn(albums)
+        `when`(albums.getAll()).thenReturn(emptyList())
         `when`(playlists.getPlaylistsWithSongCount()).thenReturn(emptyList())
         `when`(playlists.getAllPlaylistSongEntities()).thenReturn(emptyList())
         `when`(artists.getAll()).thenReturn(emptyList())
@@ -115,6 +124,39 @@ class AndroidAutoCatalogRepositoryTest {
         }
         assertTrue(runCatching { repository.loadSnapshot() }.isFailure)
         assertEquals(1, repository.loadSnapshot().songs.size)
+    }
+
+    @Test
+    fun `live app-managed album artwork reaches songs and browse nodes`() = runBlocking {
+        val managed = mock(Uri::class.java)
+        val fileArtwork = mock(Uri::class.java)
+        live = listOf(song(1).copy(albumArtUri = fileArtwork, managedAlbumArtworkUri = managed))
+
+        val snapshot = repository().loadSnapshot()
+
+        val published = snapshot.songs.single()
+        assertSame(managed, published.displayArtworkUri)
+        assertSame(managed, snapshot.browseTree("Sazanami").findNode(SONGS_ID)!!.children.single().artworkUri)
+        assertEquals(0, reads)
+    }
+
+    @Test
+    fun `cold catalog keeps file artwork when an assigned album asset is missing`() = runBlocking {
+        cached = listOf(song(1), song(2))
+        val identity = albumArtworkIdentities(resolveLibraryAlbums(cached)).values.single()
+        val assignment = AlbumArtworkAssignment(
+            albumKey = identity.ownerKey,
+            side = AlbumArtworkSide.FRONT,
+            assetReference = "album-front-missing.image",
+            updatedAt = 1L,
+            descriptor = identity.descriptor
+        )
+        `when`(albums.getAll()).thenReturn(listOf(assignment.toEntity()))
+
+        val snapshot = repository().loadSnapshot()
+
+        assertEquals(listOf(1L, 2L), snapshot.songs.map(Song::id))
+        snapshot.songs.forEach { song -> assertNull(song.managedAlbumArtworkUri) }
     }
 
     private fun song(id: Long) = Song(id = id, title = "Song $id", artist = "Artist", album = "Album",

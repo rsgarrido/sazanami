@@ -79,7 +79,7 @@ internal fun PocketHorizonAlbumRow(album: LibraryAlbumGroup, enabled: Boolean, o
     PocketHorizonLibraryRow(title, pocketHorizonAlbumArtist(album), selected, enabled,
         stringResource(R.string.pocket_horizon_open_album, title), onClick,
         "pocketHorizonAlbum:" + album.key, style) {
-        PocketHorizonLibraryArtwork(album.songs.firstOrNull { it.albumArtUri != null }
+        PocketHorizonLibraryArtwork(album.songs.firstOrNull { it.displayArtworkUri != null }
             ?: album.songs.firstOrNull(), album.key, 56.dp, style)
     }
 }
@@ -142,7 +142,7 @@ internal fun PocketHorizonLibraryBack(album: Boolean, enabled: Boolean,
 @Composable
 internal fun PocketHorizonAlbumSummary(album: LibraryAlbumGroup, style: PocketHorizonStyle) {
     PocketHorizonDetailSummary(pocketHorizonAlbumTitle(album), pocketHorizonAlbumArtist(album), album.songs.size, style) {
-        PocketHorizonLibraryArtwork(album.songs.firstOrNull { it.albumArtUri != null }
+        PocketHorizonLibraryArtwork(album.songs.firstOrNull { it.displayArtworkUri != null }
             ?: album.songs.firstOrNull(), album.key, 96.dp, style, VisualAssetVariant.DISPLAY)
     }
 }
@@ -191,7 +191,7 @@ private fun PocketHorizonDetailSummary(title: String, subtitle: String?, count: 
 @Composable
 private fun PocketHorizonLibraryArtwork(song: Song?, ownerKey: String, size: Dp, style: PocketHorizonStyle,
     variant: VisualAssetVariant = VisualAssetVariant.THUMBNAIL) {
-    val request = rememberLibraryArtworkRequest(LibraryArtworkOwnerType.ALBUM, ownerKey, song?.albumArtUri, variant)
+    val request = rememberLibraryArtworkRequest(LibraryArtworkOwnerType.ALBUM, ownerKey, song?.displayArtworkUri, variant)
     LibraryArtworkImage(request, song.hasUnresolvedLibraryArtwork(), contentDescription = null,
         modifier = Modifier.size(size).clip(RoundedCornerShape(10.dp)).clearAndSetSemantics {}) {
         Box(Modifier.fillMaxSize().background(style.surface), contentAlignment = Alignment.Center) {
@@ -203,8 +203,8 @@ private fun PocketHorizonLibraryArtwork(song: Song?, ownerKey: String, size: Dp,
 @Composable
 private fun PocketHorizonArtistArtwork(artist: LibraryArtistGroup, size: Dp,
     variant: VisualAssetVariant = VisualAssetVariant.THUMBNAIL) {
-    val fallback = artist.songs.firstOrNull { it.albumArtUri != null } ?: artist.songs.firstOrNull()
-    ArtistPicture(identity = artist.identity, fallbackModel = fallback?.albumArtUri,
+    val fallback = artist.songs.firstOrNull { it.displayArtworkUri != null } ?: artist.songs.firstOrNull()
+    ArtistPicture(identity = artist.identity, fallbackModel = fallback?.displayArtworkUri,
         contentDescription = "", variant = variant, unresolvedFallbackArtwork = fallback.hasUnresolvedLibraryArtwork(),
         neutralWhileLoading = true,
         modifier = Modifier.size(size).clip(RoundedCornerShape(10.dp)).clearAndSetSemantics {})

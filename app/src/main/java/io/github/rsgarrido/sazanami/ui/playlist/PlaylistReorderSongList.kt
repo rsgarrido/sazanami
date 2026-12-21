@@ -327,7 +327,7 @@ private fun PlaylistReorderRow(
     ListItem(
         leadingContent = {
             AsyncImage(
-                model = song?.albumArtUri,
+                model = song?.displayArtworkUri,
                 contentDescription = null,
                 modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)),
                 contentScale = ContentScale.Crop,

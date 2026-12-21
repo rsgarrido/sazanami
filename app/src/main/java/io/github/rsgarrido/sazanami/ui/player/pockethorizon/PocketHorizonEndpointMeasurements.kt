@@ -28,7 +28,7 @@ internal data class PocketHorizonMeasurementKey(val values: List<Any?>)
 
 internal fun pocketHorizonMeasurementKey(song: Song?, direction: LayoutDirection) =
     PocketHorizonMeasurementKey(listOf(song?.stableUiKey(), song?.title, song?.artist, song?.album,
-        song?.albumArtUri?.toString(), song?.dateModifiedEpochSeconds, song?.fileSizeBytes,
+        song?.displayArtworkUri?.toString(), song?.dateModifiedEpochSeconds, song?.fileSizeBytes,
         song?.artworkEnrichmentVersion, direction))
 
 /** Root-relative visible layout boxes. ProgressRegion is a layout/input region, not a painted track. */

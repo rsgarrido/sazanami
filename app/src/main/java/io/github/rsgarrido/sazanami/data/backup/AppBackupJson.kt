@@ -22,10 +22,12 @@ import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 
 object AppBackupJson {
-    const val CURRENT_SCHEMA_VERSION = 20
+    const val CURRENT_SCHEMA_VERSION = 21
     internal const val FIRST_PRESET_SCHEMA_VERSION = 19
     /** The first schema that can carry the provenance of online artist pictures. */
     internal const val FIRST_ARTIST_PICTURE_PROVENANCE_SCHEMA_VERSION = 20
+    /** The first schema that can carry app-managed front and back album artwork. */
+    internal const val FIRST_ALBUM_ARTWORK_SCHEMA_VERSION = 21
     private const val OLDEST_SUPPORTED_SCHEMA_VERSION = 1
 
     private val json = Json {
@@ -136,6 +138,18 @@ object AppBackupJson {
             }
             migrated = migrated.copy(schemaVersion = FIRST_ARTIST_PICTURE_PROVENANCE_SCHEMA_VERSION)
         }
+        if (migrated.schemaVersion == 20) {
+            // Earlier schemas had no album artwork. One that claims to was not written by
+            // Sazanami; it is rejected rather than restored with an identity it cannot have.
+            require(migrated.visualAssets.none { AlbumArtworkBackup.isAlbumArtworkEntry(it) }) {
+                "Sazanami backup schema 20 cannot contain album artwork."
+            }
+            // Such a backup cannot represent album artwork: restoring it keeps the current one.
+            migrated = migrated.copy(
+                schemaVersion = FIRST_ALBUM_ARTWORK_SCHEMA_VERSION,
+                includesAlbumArtwork = false
+            )
+        }
         migrated = migrated.copy(
             preferences = migrated.preferences.copy(
                 crossfadeDurationMs = CrossfadePreferences.clampDurationMs(
@@ -152,6 +166,7 @@ object AppBackupJson {
         validateSmartPlaylists(migrated.playlists)
         LyricsBackup.validate(migrated.lyricsOverrides)
         ArtistPictureProvenanceBackup.validateStructure(migrated.visualAssets)
+        AlbumArtworkBackup.validateStructure(migrated.visualAssets)
         return migrated
     }
 

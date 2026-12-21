@@ -87,11 +87,11 @@ internal fun ModernExpandedArtworkPreloader(
     val imageLoader = context.imageLoader
     val preloadSongs = remember(
         currentSong.id,
-        currentSong.albumArtUri,
+        currentSong.displayArtworkUri,
         previousSong?.id,
-        previousSong?.albumArtUri,
+        previousSong?.displayArtworkUri,
         nextSong?.id,
-        nextSong?.albumArtUri,
+        nextSong?.displayArtworkUri,
         includeCurrentSong
     ) {
         selectModernArtworkPreloadSongs(
@@ -110,7 +110,7 @@ internal fun ModernExpandedArtworkPreloader(
                     ?: return
                 imageLoader.execute(
                     ImageRequest.Builder(context)
-                        .data(song.albumArtUri)
+                        .data(song.displayArtworkUri)
                         .size(target)
                         .precision(Precision.EXACT)
                         .memoryCacheKey(

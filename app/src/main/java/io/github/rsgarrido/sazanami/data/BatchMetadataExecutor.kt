@@ -25,9 +25,19 @@ enum class BatchTargetStatus {
     WRITE_FAILED,
     VERIFICATION_FAILED,
     PERMISSION_DENIED,
-    /** An interrupted embedded lyrics write to the file is unresolved; it was not modified. */
+    /**
+     * An interrupted journaled write to the file is unresolved: an earlier one (the file was not
+     * modified), or this attempt's, whose original could not be restored. Never retried.
+     */
     RECOVERY_PENDING,
-    NOT_PROCESSED
+    NOT_PROCESSED,
+    /** A playback source held the file (playing, paused or preloaded); it was not modified. */
+    IN_USE,
+    /**
+     * The write failed after it began; the original was restored and verified byte for byte, so a
+     * retry starts from exactly the reviewed file. Its modification time may have changed.
+     */
+    RESTORED
 }
 
 data class BatchTargetResult(
@@ -78,7 +88,28 @@ fun interface BatchCapabilityReader {
     fun capabilities(song: Song): MetadataFormatCapabilities
 }
 
-enum class ExplicitPatchFailureKind { WRITE, VERIFICATION, RECOVERY_PENDING }
+enum class ExplicitPatchFailureKind {
+    WRITE,
+    VERIFICATION,
+    RECOVERY_PENDING,
+    /** The front cover could not be changed without risking other embedded pictures; nothing was written. */
+    ARTWORK_UNSAFE,
+    /**
+     * The artwork change cannot be made safely in this file (its format, or the edit did not
+     * verify in a private copy); nothing was written, and a retry would be refused the same way.
+     */
+    ARTWORK_UNSUPPORTED,
+    /** A transient problem stopped the journaled write before the file was modified. */
+    NOT_WRITTEN,
+    /** The file could not be opened for writing; nothing was written. */
+    PERMISSION_DENIED,
+    /** A playback source held the file; nothing was written. */
+    PLAYBACK_CONFLICT,
+    /** The journaled write failed after it began; the original was restored and verified. */
+    RESTORED,
+    /** The journaled write failed and the original could not be restored; its copy is kept for recovery. */
+    RECOVERY_REQUIRED
+}
 
 data class ExplicitMetadataPatchResult(
     val wasSuccessful: Boolean,
@@ -210,11 +241,7 @@ internal class BatchMetadataExecutor(
             } else {
                 BatchTargetResult(
                     target = postAttemptTarget,
-                    status = when (writeResult.failureKind) {
-                        ExplicitPatchFailureKind.VERIFICATION -> BatchTargetStatus.VERIFICATION_FAILED
-                        ExplicitPatchFailureKind.RECOVERY_PENDING -> BatchTargetStatus.RECOVERY_PENDING
-                        else -> BatchTargetStatus.WRITE_FAILED
-                    },
+                    status = writeResult.failureKind.toTargetStatus(),
                     reason = writeResult.message,
                     resolvedSong = resolved.song
                 )
@@ -257,6 +284,26 @@ class LibraryBatchTargetResolver : BatchTargetResolver {
         }
         return BatchTargetResolution.Resolved(song)
     }
+}
+
+/**
+ * Whether the failed attempt may be retried follows from the status: only a file left untouched by
+ * a transient problem, or restored and verified, is retryable ([isRetryableFailure]).
+ */
+internal fun ExplicitPatchFailureKind?.toTargetStatus(): BatchTargetStatus = when (this) {
+    ExplicitPatchFailureKind.VERIFICATION -> BatchTargetStatus.VERIFICATION_FAILED
+    // An earlier unresolved write, or this attempt's: the file is not edited until it is resolved.
+    ExplicitPatchFailureKind.RECOVERY_PENDING,
+    ExplicitPatchFailureKind.RECOVERY_REQUIRED -> BatchTargetStatus.RECOVERY_PENDING
+    // Retrying cannot help: this file's artwork is not changed safely here.
+    ExplicitPatchFailureKind.ARTWORK_UNSAFE,
+    ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED -> BatchTargetStatus.UNSUPPORTED
+    ExplicitPatchFailureKind.PLAYBACK_CONFLICT -> BatchTargetStatus.IN_USE
+    ExplicitPatchFailureKind.RESTORED -> BatchTargetStatus.RESTORED
+    ExplicitPatchFailureKind.PERMISSION_DENIED -> BatchTargetStatus.PERMISSION_DENIED
+    ExplicitPatchFailureKind.NOT_WRITTEN,
+    ExplicitPatchFailureKind.WRITE,
+    null -> BatchTargetStatus.WRITE_FAILED
 }
 
 private fun BatchMetadataTargetId.withCurrentFileEvidence(): BatchMetadataTargetId {

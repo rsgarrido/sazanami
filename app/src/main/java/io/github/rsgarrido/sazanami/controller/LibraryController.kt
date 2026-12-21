@@ -8,6 +8,29 @@ import android.os.SystemClock
 import android.content.pm.ApplicationInfo
 import androidx.room.withTransaction
 import io.github.rsgarrido.sazanami.data.EditableSongTags
+import io.github.rsgarrido.sazanami.data.AlbumArtworkActionOutcome
+import io.github.rsgarrido.sazanami.data.AlbumArtworkAssignment
+import io.github.rsgarrido.sazanami.data.AlbumArtworkChange
+import io.github.rsgarrido.sazanami.data.AlbumArtworkCompatibility
+import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
+import io.github.rsgarrido.sazanami.data.AlbumArtworkManagedSide
+import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementPlanner
+import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementSnapshot
+import io.github.rsgarrido.sazanami.data.AlbumArtworkOccupant
+import io.github.rsgarrido.sazanami.data.AlbumArtworkReplacements
+import io.github.rsgarrido.sazanami.data.AlbumArtworkRepository
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import io.github.rsgarrido.sazanami.data.AlbumArtworkTarget
+import io.github.rsgarrido.sazanami.data.VisualAlbumArtworkAssetStore
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSideResolver
+import io.github.rsgarrido.sazanami.data.ManagedAlbumArtworkUris
+import io.github.rsgarrido.sazanami.data.ResolvedAlbumArtworkSides
+import io.github.rsgarrido.sazanami.data.ResolvedLibraryAlbum
+import io.github.rsgarrido.sazanami.data.albumArtworkIdentities
+import io.github.rsgarrido.sazanami.data.appliedAlbumArtworkAssignments
+import io.github.rsgarrido.sazanami.data.managedFrontArtworkByMembership
+import io.github.rsgarrido.sazanami.data.resolveLibraryAlbums
+import io.github.rsgarrido.sazanami.data.withManagedAlbumArtwork
 import io.github.rsgarrido.sazanami.data.ArtworkResolutionCache
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.ArtistPictureReplacements
@@ -93,6 +116,9 @@ import io.github.rsgarrido.sazanami.ui.state.toUiSummary
 import io.github.rsgarrido.sazanami.ui.library.SongRatingFilter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import io.github.rsgarrido.sazanami.data.AlbumArtworkAssetMaintenance
+import java.io.File
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -103,6 +129,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
@@ -168,6 +195,34 @@ class LibraryController(
     private val artistVisualAssetStore = VisualAssetStore(applicationContext)
     private val artistPictureReplacements = ArtistPictureReplacements.coordinator
     private val localArtistArtworkStore = LocalArtistArtworkStore(applicationContext)
+    private val albumArtworkRepository = AlbumArtworkRepository(appDatabase)
+    private val managedAlbumArtworkUris = ManagedAlbumArtworkUris(applicationContext)
+    private val albumArtworkAssets = VisualAlbumArtworkAssetStore(VisualAssetStore(applicationContext))
+    private val albumArtworkReplacements = AlbumArtworkReplacements.coordinator
+
+    /** Album artwork identities of the library songs they were computed from (by reference). */
+    @Volatile private var albumArtworkIdentityIndex: Pair<List<Song>, Map<String, AlbumArtworkIdentity>>? = null
+
+    private val _albumArtworkRevision = MutableStateFlow(0)
+
+    /**
+     * Changes whenever the stored album artwork assignments change (an assignment, replacement or
+     * removal, here or by a backup restore), so viewers of back artwork, which is not part of the
+     * published songs, resolve again.
+     */
+    val albumArtworkRevision: StateFlow<Int> = _albumArtworkRevision.asStateFlow()
+
+    /** The stored album artwork assignments, once read; null until the first read. */
+    @Volatile private var albumArtworkAssignments: List<AlbumArtworkAssignment>? = null
+
+    /**
+     * The app-managed front artwork applied at the last full publication, by membership key, so
+     * progressive batches (same songs) show it without regrouping the library on the main thread.
+     */
+    @Volatile private var managedFrontArtwork: Map<String, Uri> = emptyMap()
+
+    /** The last folder artwork walk and its tree, kept in memory only for back artwork lookups. */
+    @Volatile private var latestFolderArtwork: Pair<Uri, FolderArtworkSnapshot>? = null
     private var refreshJob: Job? = null
     private var progressiveEnrichmentJob: Job? = null
     private var reconciliationJob: Job? = null
@@ -263,6 +318,34 @@ class LibraryController(
             }
         }
         coroutineScope.launch {
+            // Assignment, replacement and removal (and backup restores) all change this table.
+            albumArtworkRepository.observeAll().distinctUntilChanged().collect { assignments ->
+                val previous = albumArtworkAssignments
+                albumArtworkAssignments = assignments
+                if (previous != assignments) {
+                    _albumArtworkRevision.update { it + 1 }
+                    republishEffectiveAlbumArtwork()
+                }
+            }
+        }
+        coroutineScope.launch(Dispatchers.IO) {
+            // Never on startup's critical path: once per process, well after the app has started.
+            delay(AlbumArtworkAssetMaintenance.PROCESS_PASS_DELAY_MILLIS)
+            if (!AlbumArtworkAssetMaintenance.claimProcessPass()) return@launch
+            try {
+                AlbumArtworkAssetMaintenance(
+                    visualAssetRoot = File(applicationContext.filesDir, "visual_assets"),
+                    storedReferences = {
+                        appDatabase.albumArtworkAssignmentDao().getAll().mapTo(hashSetOf()) { it.assetReference }
+                    }
+                ).run()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("AlbumArtwork", "Album artwork maintenance failed; it runs again next time", failure)
+            }
+        }
+        coroutineScope.launch {
             collectProductionListeningHistory(
                 history = listeningStatsRepository.observeProductionHistory(),
                 library = historyLibrarySnapshot
@@ -351,8 +434,245 @@ class LibraryController(
         return true
     }
 
+    /**
+     * Both sides of the library album [albumKey] (its grouping key) for artwork viewers, each on
+     * its own chain (see [AlbumArtworkSideResolver]); null when the album is not in the library.
+     * Files are read only here, on demand: typed embedded back covers are cached per file
+     * revision, and folder back covers come from the last folder artwork walk.
+     */
+    suspend fun resolveAlbumArtwork(albumKey: String): ResolvedAlbumArtworkSides? =
+        resolveAlbumArtworkWhere { album -> album.key == albumKey }
+
+    /** [resolveAlbumArtwork] for the library album that [song] belongs to. */
+    suspend fun resolveAlbumArtworkFor(song: Song): ResolvedAlbumArtworkSides? {
+        val membershipKey = song.membershipKey()
+        return resolveAlbumArtworkWhere { album ->
+            album.songs.any { candidate -> candidate.membershipKey() == membershipKey }
+        }
+    }
+
+    private suspend fun resolveAlbumArtworkWhere(
+        predicate: (ResolvedLibraryAlbum) -> Boolean
+    ): ResolvedAlbumArtworkSides? = withContext(Dispatchers.IO) {
+        val albums = resolveLibraryAlbums(_uiState.value.songs)
+        val album = albums.firstOrNull(predicate) ?: return@withContext null
+        // Bound against the whole library, so an ambiguous assignment is never applied.
+        val identities = albumArtworkIdentities(albums)
+        val applied = identities[album.key]?.let { identity ->
+            appliedAlbumArtworkAssignments(
+                ownerKey = identity.ownerKey,
+                assignments = currentAlbumArtworkAssignments(),
+                library = identities.values
+            )
+        }.orEmpty()
+        albumArtworkSideResolver().resolve(album, applied)
+    }
+
+    private fun albumArtworkSideResolver(): AlbumArtworkSideResolver {
+        val embedded = EmbeddedArtworkResolver(applicationContext)
+        val folder = folderArtworkForBackCovers()
+        return AlbumArtworkSideResolver(
+            managedUri = managedAlbumArtworkUris::uriFor,
+            embeddedBack = embedded::resolveBack,
+            folderBack = { song -> folder?.resolveBack(song) }
+        )
+    }
+
+    /**
+     * Both sides of the library album [albumKey] (its grouping key) for album artwork management:
+     * what each side shows, the file-derived artwork a removal would reveal, and whether
+     * app-managed artwork applies. Null when the album is not in the library or has no identity.
+     * Read from the database (not the last observed assignments), so it is never older than a
+     * change that has just completed. Saved artwork of a different album occupying a side is
+     * reported with the restore epoch read before it, so a confirmation to replace it can never
+     * outlive a backup restore.
+     */
+    suspend fun readAlbumArtworkManagement(albumKey: String): AlbumArtworkManagementSnapshot? =
+        withContext(Dispatchers.IO) {
+            val albums = resolveLibraryAlbums(_uiState.value.songs)
+            val album = albums.firstOrNull { it.key == albumKey } ?: return@withContext null
+            val identities = albumArtworkIdentities(albums)
+            val identity = identities[album.key] ?: return@withContext null
+            // Read first: rows restored after this point are never confirmed with this epoch.
+            val restoreEpoch = albumArtworkRepository.restoreEpoch()
+            val assignments = albumArtworkRepository.getAll()
+            val resolver = albumArtworkSideResolver()
+            fun side(side: AlbumArtworkSide): AlbumArtworkManagedSide {
+                val plan = AlbumArtworkManagementPlanner.plan(identity, side, assignments, identities.values)
+                fun resolve(assignment: AlbumArtworkAssignment?) = when (side) {
+                    AlbumArtworkSide.FRONT -> resolver.resolveFront(album, assignment)
+                    AlbumArtworkSide.BACK -> resolver.resolveBack(album, assignment)
+                }
+                // What a removal would reveal: the side's own file-derived chain, never managed.
+                val underlying = resolve(null)
+                val shown = if (plan.applied == null) underlying else resolve(plan.applied)
+                return AlbumArtworkManagedSide(
+                    side = side,
+                    shown = shown,
+                    underlying = underlying,
+                    hasManagedArtwork = plan.hasManagedArtwork,
+                    isCarriedOver = plan.isCarriedOver,
+                    occupant = plan.dormantOwn?.let { AlbumArtworkOccupant.of(it, restoreEpoch) }
+                )
+            }
+            AlbumArtworkManagementSnapshot(
+                target = AlbumArtworkTarget(album.key, identity.ownerKey),
+                front = side(AlbumArtworkSide.FRONT),
+                back = side(AlbumArtworkSide.BACK)
+            )
+        }
+
+    /**
+     * Saves the image at [source] as [side] of the album [target], in Sazanami's own storage (the
+     * music files, their embedded artwork and folder images are only read, never modified).
+     * Replaces the side's app-managed artwork, including artwork kept from the album's previous
+     * location, and only that side. Refused when the album is no longer the one the user chose.
+     * Playback continues: only the published artwork changes.
+     *
+     * Saved artwork of a different album that occupies the side (kept dormant, see
+     * [AlbumArtworkOccupant]) is replaced only when [confirmedOccupant] is the user's confirmation
+     * of exactly that artwork; otherwise nothing changes and the outcome asks for a new decision.
+     */
+    fun changeAlbumArtwork(
+        target: AlbumArtworkTarget,
+        side: AlbumArtworkSide,
+        source: Uri,
+        confirmedOccupant: AlbumArtworkOccupant? = null,
+        onComplete: (AlbumArtworkActionOutcome) -> Unit = {}
+    ) {
+        // The user's choice: supersedes any change or removal of this side still in progress.
+        val generation = albumArtworkReplacements.begin(AlbumArtworkReplacements.key(target.ownerKey, side))
+        coroutineScope.launch {
+            val outcome = try {
+                // Grouping the library is CPU work; the guard then reuses this index.
+                val identities = withContext(Dispatchers.Default) { currentAlbumArtworkIdentities() }
+                val identity = identities.values.firstOrNull { it.ownerKey == target.ownerKey }
+                if (identity == null) {
+                    AlbumArtworkActionOutcome.ALBUM_CHANGED
+                } else {
+                    val plan = AlbumArtworkManagementPlanner.plan(identity, side, albumArtworkRepository.getAll(), identities.values)
+                    val changed = AlbumArtworkChange.replace(
+                        repository = albumArtworkRepository,
+                        assets = albumArtworkAssets,
+                        replacements = albumArtworkReplacements,
+                        target = identity,
+                        side = side,
+                        generation = generation,
+                        importAsset = { reference ->
+                            withContext(Dispatchers.IO) {
+                                albumArtworkAssets.import(identity.ownerKey, side, source, reference)
+                            }
+                        },
+                        guard = { isAlbumArtworkTargetCurrent(target) },
+                        supersede = plan.superseded,
+                        // The side's own row, recorded for a different album in these folders.
+                        occupies = { own -> !AlbumArtworkCompatibility.appliesTo(own, identity) },
+                        confirmedOccupant = confirmedOccupant?.takeIf { it.albumKey == identity.ownerKey && it.side == side }
+                    )
+                    AlbumArtworkActionOutcome.of(changed, withContext(Dispatchers.Default) { isAlbumArtworkTargetCurrent(target) })
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.e("AlbumArtwork", "Unable to change album artwork", failure)
+                AlbumArtworkActionOutcome.FAILED
+            }
+            onComplete(outcome)
+        }
+    }
+
+    /**
+     * Removes the app-managed artwork of [side] of the album [target], including artwork kept
+     * from the album's previous location, and nothing else: the other side, other albums' and
+     * ambiguous assignments, and the music files and folder images are untouched. The album then
+     * shows its file-derived artwork for that side, if it has any.
+     */
+    fun removeAlbumArtwork(
+        target: AlbumArtworkTarget,
+        side: AlbumArtworkSide,
+        onComplete: (AlbumArtworkActionOutcome) -> Unit = {}
+    ) {
+        // The user's choice: an import of this side still in progress no longer commits.
+        albumArtworkReplacements.invalidate(AlbumArtworkReplacements.key(target.ownerKey, side))
+        coroutineScope.launch {
+            val outcome = try {
+                // Read first: a restore after this point is detected when the removal commits.
+                val restoreEpoch = albumArtworkRepository.restoreEpoch()
+                // Grouping the library is CPU work; the guard then reuses this index.
+                val identities = withContext(Dispatchers.Default) { currentAlbumArtworkIdentities() }
+                val identity = identities.values.firstOrNull { it.ownerKey == target.ownerKey }
+                if (identity == null) {
+                    AlbumArtworkActionOutcome.ALBUM_CHANGED
+                } else {
+                    val plan = AlbumArtworkManagementPlanner.plan(identity, side, albumArtworkRepository.getAll(), identities.values)
+                    val removed = AlbumArtworkChange.removeApplied(
+                        repository = albumArtworkRepository,
+                        assets = albumArtworkAssets,
+                        replacements = albumArtworkReplacements,
+                        albumKey = identity.ownerKey,
+                        side = side,
+                        supersede = plan.superseded,
+                        restoreEpoch = restoreEpoch,
+                        guard = { isAlbumArtworkTargetCurrent(target) },
+                        // Artwork saved for a different album that used to be in these folders
+                        // does not apply here, so it is not this album's to remove.
+                        ownApplies = { own -> AlbumArtworkCompatibility.appliesTo(own, identity) }
+                    )
+                    AlbumArtworkActionOutcome.of(removed, withContext(Dispatchers.Default) { isAlbumArtworkTargetCurrent(target) })
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.e("AlbumArtwork", "Unable to remove album artwork", failure)
+                AlbumArtworkActionOutcome.FAILED
+            }
+            onComplete(outcome)
+        }
+    }
+
+    /**
+     * The artwork identities of every scanned library album (all scanned folders, not only the
+     * selected ones, since a restore also restores the folder selection), for matching restored
+     * album artwork; null when no library is published or media access is not granted, so that
+     * nothing is matched against a library that is not known.
+     */
+    internal suspend fun albumArtworkLibraryForRestore(): Collection<AlbumArtworkIdentity>? {
+        val state = _uiState.value
+        if (!state.hasPublishedInitialLibraryState || permissionGate.tokenOrNull() == null) return null
+        val songs = referenceSongsSnapshot.ifEmpty { state.songs }
+        return withContext(Dispatchers.Default) { albumArtworkIdentities(resolveLibraryAlbums(songs)).values.toList() }
+    }
+
+    /** Whether the library still has the album [target] names, with the same artwork owner key. */
+    private fun isAlbumArtworkTargetCurrent(target: AlbumArtworkTarget): Boolean =
+        currentAlbumArtworkIdentities().values.any { it.ownerKey == target.ownerKey }
+
+    /**
+     * The artwork identities of the current library albums, recomputed only when the published
+     * songs change. Cheap to call again (for example inside a write transaction's guard).
+     */
+    private fun currentAlbumArtworkIdentities(): Map<String, AlbumArtworkIdentity> {
+        val songs = _uiState.value.songs
+        albumArtworkIdentityIndex?.takeIf { (indexed, _) -> indexed === songs }?.let { return it.second }
+        val identities = albumArtworkIdentities(resolveLibraryAlbums(songs))
+        albumArtworkIdentityIndex = songs to identities
+        return identities
+    }
+
+    /** The last folder artwork walk of the current tree; walked once, on demand, if there is none. */
+    private fun folderArtworkForBackCovers(): FolderArtworkResolver? {
+        val tree = folderArtworkTreeUri ?: return null
+        val snapshot = latestFolderArtwork?.takeIf { (walkedTree, _) -> walkedTree == tree }?.second
+            ?: FolderArtworkResolver.scan(applicationContext, tree)?.also { walked ->
+                rememberFolderArtwork(tree, walked)
+            }
+            ?: return null
+        return FolderArtworkResolver(applicationContext, tree, snapshot)
+    }
+
     fun setFolderArtworkTreeUri(uri: Uri?) {
         folderArtworkTreeUri = uri
+        if (latestFolderArtwork?.first != uri) latestFolderArtwork = null
         val hadArtwork = _uiState.value.localArtistArtwork.isNotEmpty()
         updateState { copy(localArtistArtwork = emptyMap()) }
         if (hadArtwork) PlaybackLibraryBridge.notifyCatalogArtworkChanged()
@@ -397,6 +717,7 @@ class LibraryController(
                         val tree = folderArtworkTreeUri
                         val snapshot = FolderArtworkResolver.scan(applicationContext, tree)
                             ?: FolderArtworkSnapshot.EMPTY
+                        rememberFolderArtwork(tree, snapshot)
                         val cachedSongs = libraryCacheRepository.getAllCachedSongs()
                         val selectedCachedSongs = cachedSongs.filter { song ->
                             folderSelection.includes(song.folderPath)
@@ -1592,6 +1913,7 @@ class LibraryController(
             val tree = folderArtworkTreeUri
             val snapshot = folderSnapshot ?: FolderArtworkResolver.scan(applicationContext, tree)
                 ?: FolderArtworkSnapshot.EMPTY
+            rememberFolderArtwork(tree, snapshot)
             val embeddedResolver = EmbeddedArtworkResolver(applicationContext)
             val folderResolver = FolderArtworkResolver(
                 context = applicationContext,
@@ -1738,18 +2060,21 @@ class LibraryController(
         ) {
             return
         }
+        // The same songs as the last full publication: its app-managed artwork still applies.
+        val managed = managedFrontArtwork
+        val effectiveSongs = updatedSongs.withManagedAlbumArtwork(managed)
         referenceSongsSnapshot = replaceSelectedSongReferences(
             referenceSongs = referenceSongsSnapshot,
-            selectedSongs = updatedSongs
+            selectedSongs = effectiveSongs
         )
         updateState {
             copy(
-                songs = updatedSongs,
-                recentlyAddedSongs = recentlyAddedSongs
+                songs = effectiveSongs,
+                recentlyAddedSongs = recentlyAddedSongs.withManagedAlbumArtwork(managed)
             )
         }
-        PlaybackLibraryBridge.updateSongs(updatedSongs)
-        playbackController.handleLibrarySongsChanged(updatedSongs)
+        PlaybackLibraryBridge.updateSongs(effectiveSongs)
+        playbackController.handleLibrarySongsChanged(effectiveSongs)
     }
 
     private fun launchProtectedRefresh(
@@ -1810,10 +2135,88 @@ class LibraryController(
         reconcilePlayback: Boolean,
         traceName: String = PerformanceTraceNames.LIBRARY_PUBLICATION
     ) = libraryPublicationMutex.withLock {
+        publishLibraryDataLocked(
+            libraryData = withEffectiveAlbumArtwork(libraryData),
+            reconcilePlayback = reconcilePlayback,
+            traceName = traceName,
+            artworkOnly = false
+        )
+    }
+
+    /**
+     * Publishes the current library again with the current app-managed album artwork, after an
+     * assignment, replacement or removal. Only presentation changes: the same songs are handed to
+     * playback, which refreshes the current item's metadata in place (no restart, the queue and
+     * position are kept). Loading and refresh progress are left as they are.
+     */
+    private fun republishEffectiveAlbumArtwork() {
+        coroutineScope.launch {
+            libraryPublicationMutex.withLock {
+                val state = _uiState.value
+                if (!state.hasPublishedInitialLibraryState || permissionGate.tokenOrNull() == null) {
+                    return@withLock
+                }
+                val current = MusicLibraryData(
+                    songs = state.songs,
+                    libraryFolders = state.folders,
+                    referenceSongs = referenceSongsSnapshot
+                )
+                publishLibraryDataLocked(
+                    libraryData = withEffectiveAlbumArtwork(current),
+                    reconcilePlayback = true,
+                    traceName = PerformanceTraceNames.LIBRARY_PUBLICATION,
+                    artworkOnly = true
+                )
+            }
+        }
+    }
+
+    /**
+     * [libraryData] with the app-managed front artwork of its albums, as display-only overlay
+     * ([Song.managedAlbumArtworkUri]); the file-derived artwork is never changed. On failure the
+     * library is published with its file-derived artwork only.
+     */
+    private suspend fun withEffectiveAlbumArtwork(libraryData: MusicLibraryData): MusicLibraryData =
+        withContext(Dispatchers.IO) {
+            val managed = try {
+                managedFrontArtworkByMembership(
+                    songs = libraryData.songs,
+                    assignments = currentAlbumArtworkAssignments(),
+                    availableUri = managedAlbumArtworkUris::uriFor
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                Log.w("LibraryController", "Album artwork could not be applied.", exception)
+                emptyMap()
+            }
+            managedFrontArtwork = managed
+            libraryData.withManagedAlbumArtwork(managed)
+        }
+
+    private suspend fun currentAlbumArtworkAssignments(): List<AlbumArtworkAssignment> =
+        albumArtworkAssignments ?: albumArtworkRepository.getAll().also { loaded ->
+            if (albumArtworkAssignments == null) albumArtworkAssignments = loaded
+        }
+
+    /** Keeps a completed walk of the current tree; a failed walk (EMPTY) is walked again on demand. */
+    private fun rememberFolderArtwork(tree: Uri?, snapshot: FolderArtworkSnapshot) {
+        latestFolderArtwork = tree
+            ?.takeIf { it == folderArtworkTreeUri && snapshot !== FolderArtworkSnapshot.EMPTY }
+            ?.let { it to snapshot }
+    }
+
+    private suspend fun publishLibraryDataLocked(
+        libraryData: MusicLibraryData,
+        reconcilePlayback: Boolean,
+        traceName: String,
+        artworkOnly: Boolean
+    ) {
         val hasChanged = withContext(Dispatchers.Default) {
             publicationTracker.shouldPublish(libraryData)
         }
         if (!hasChanged) {
+            if (artworkOnly) return
             updateState {
                 copy(
                     lastRefreshSummary = lastLibraryRefreshResult?.toUiSummary(),
@@ -1822,7 +2225,7 @@ class LibraryController(
                     errorMessage = null
                 )
             }
-            return@withLock
+            return
         }
         val indexStartedAt = SystemClock.elapsedRealtime()
         val (indexedSnapshot, recentlyAddedSongs) = withContext(Dispatchers.Default) {
@@ -1847,7 +2250,8 @@ class LibraryController(
             reconcilePlayback,
             indexedSnapshot,
             recentlyAddedSongs,
-            traceName
+            traceName,
+            keepProgress = artworkOnly
         )
         debugLibraryTiming(
             "library-publication-complete trace=$traceName elapsedMs=" +
@@ -1861,7 +2265,8 @@ class LibraryController(
         reconcilePlayback: Boolean,
         indexedSnapshot: IndexedLibrarySnapshot,
         recentlyAddedSongs: List<Song>,
-        traceName: String
+        traceName: String,
+        keepProgress: Boolean = false
     ) = tracePerformance(traceName) {
         songReferenceIndex = indexedSnapshot.index
         referenceSongsSnapshot = libraryData.referenceSongs.toList()
@@ -1893,9 +2298,9 @@ class LibraryController(
                 unresolvedPlaylistRowCount = current.unresolvedPlaylistRowCount,
                 unresolvedListeningHistoryCount = current.unresolvedListeningHistoryCount,
                 lastRefreshResult = lastLibraryRefreshResult,
-                isLoading = false,
-                isRefreshing = false,
-                errorMessage = null
+                isLoading = keepProgress && current.isLoading,
+                isRefreshing = keepProgress && current.isRefreshing,
+                errorMessage = if (keepProgress) current.errorMessage else null
             )
         }
         PlaybackLibraryBridge.updateSongs(publishedSongs)
@@ -1973,6 +2378,7 @@ class LibraryController(
             val folderScanStartedAt = SystemClock.elapsedRealtime()
             val snapshot = FolderArtworkResolver.scan(applicationContext, tree)
                 ?: FolderArtworkSnapshot.EMPTY
+            rememberFolderArtwork(tree, snapshot)
             debugLibraryTiming(
                 "folder-artwork-scan elapsedMs=${SystemClock.elapsedRealtime() - folderScanStartedAt} " +
                     "candidates=${snapshot.artists.size} scan=$scanNumber"

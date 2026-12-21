@@ -13,7 +13,7 @@ class SazanamiApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         // Every process start, including playback started without the interface: files an
-        // interrupted lyrics write may have left half written are refused until recovery checks
+        // interrupted journaled write (lyrics or artwork) may have left half written are refused until recovery checks
         // them. Only installs a lookup; the journals are read on the first playback load.
         PlaybackFileUsage.shared.installInterruptedWrites {
             EmbeddedLyricsRecovery.interruptedWriteTargets(EmbeddedLyricsRecovery.workRoot(noBackupFilesDir))

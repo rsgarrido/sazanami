@@ -678,7 +678,7 @@ private fun HomeFeaturedSongCard(
             ArtworkPlaceholder(modifier = Modifier.fillMaxSize())
 
             AsyncImage(
-                model = song.albumArtUri,
+                model = song.displayArtworkUri,
                 contentDescription = stringResource(R.string.core_artwork_for, song.title),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
@@ -752,7 +752,7 @@ private fun HomeCompactArtworkCard(
             ) {
                 ArtworkPlaceholder(modifier = Modifier.fillMaxSize())
                 AsyncImage(
-                    model = song.albumArtUri,
+                    model = song.displayArtworkUri,
                     contentDescription = stringResource(R.string.core_artwork_for, song.title),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
@@ -789,7 +789,7 @@ private fun HomeFavoriteRowCard(
             ) {
                 ArtworkPlaceholder(modifier = Modifier.fillMaxSize())
                 AsyncImage(
-                    model = song.albumArtUri,
+                    model = song.displayArtworkUri,
                     contentDescription = stringResource(R.string.core_artwork_for, song.title),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop

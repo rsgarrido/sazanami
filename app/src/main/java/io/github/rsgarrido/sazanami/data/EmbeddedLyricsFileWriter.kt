@@ -5,13 +5,8 @@ import io.github.rsgarrido.sazanami.lyrics.LyricsMetadataPreflight
 import io.github.rsgarrido.sazanami.lyrics.LyricsSourceIssue
 import io.github.rsgarrido.sazanami.lyrics.lyricsIdentity
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileNotFoundException
-import java.io.FileOutputStream
 import java.io.IOException
-import java.io.RandomAccessFile
-import java.security.MessageDigest
-import java.util.UUID
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -124,6 +119,9 @@ internal interface EmbeddedLyricsWriteHooks {
  * The original is modified in place rather than replaced: replacing a shared-storage file gives
  * it a new MediaStore row (identity, ownership and grants), which the library and playlists rely on.
  *
+ * Steps 2 and 4 to 6 are the shared [JournaledFileCommit]; this class supplies the lyrics edit and
+ * its verification, and records its journals as [JournaledWriteOperation.LYRICS].
+ *
  * Blocking; call off the main thread.
  */
 internal class EmbeddedLyricsFileWriter(
@@ -135,6 +133,7 @@ internal class EmbeddedLyricsFileWriter(
 ) {
     private val logger = Logger.getLogger(EmbeddedLyricsFileWriter::class.java.name)
     private val recovery = EmbeddedLyricsRecovery(workRoot, locks, playback = playback)
+    private val commit = JournaledFileCommit(workRoot, hooks, playback)
 
     fun inspect(file: File, synchronized: Boolean): EmbeddedLyricsInspection {
         val format = EmbeddedLyricsFileFormat.forExtension(file.extension)
@@ -188,9 +187,6 @@ internal class EmbeddedLyricsFileWriter(
         identity: EmbeddedLyricsTargetIdentity = EmbeddedLyricsTargetIdentity.UNKNOWN
     ): EmbeddedLyricsWriteResult {
         val lease = locks.tryAcquire(file) ?: return notWritten(EmbeddedLyricsWriteProblem.WRITE_IN_PROGRESS)
-        var work: File? = null
-        var keepWork = false
-        var fence: PlaybackFileUsage.Fence? = null
         val playbackKeys = PlaybackFileUsage.keys(identity.contentUri.ifBlank { null }, file)
         try {
             if (playback.isHeld(playbackKeys)) return notWritten(EmbeddedLyricsWriteProblem.PLAYBACK_CONFLICT)
@@ -201,169 +197,47 @@ internal class EmbeddedLyricsFileWriter(
             if (inspection.existingText == text) return EmbeddedLyricsWriteResult.Written(changed = false, replacedExisting = false)
             if (!guard.isCurrent()) return notWritten(EmbeddedLyricsWriteProblem.CANCELLED)
 
-            val directory = File(workRoot, UUID.randomUUID().toString())
-            beginWork(directory)
-            work = directory
-            sweepAbandonedWork()
-            val stagedDirectory = File(directory, "staged")
-            if (!stagedDirectory.mkdirs()) return notWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
-            // Two private copies (recovery and working) plus the tag writer's own temporary file.
-            if (directory.usableSpace < file.length() * 3 + SPACE_MARGIN_BYTES) return notWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
-
             val extension = file.extension.lowercase(java.util.Locale.ROOT)
-            val backup = File(directory, "${EmbeddedLyricsWriteJournal.BACKUP_NAME}.$extension")
-            val staged = File(stagedDirectory, "staged.$extension")
-            val originalSha256 = try {
-                copyTwice(file, backup, staged)
-            } catch (failure: Exception) {
-                return notWritten(readProblem(failure))
-            }
-            if (!unchanged(file, expected)) return notWritten(EmbeddedLyricsWriteProblem.FILE_CHANGED)
+            val edit = object : JournaledCommitEdit {
+                override fun editStagedCopy(staged: File): Boolean {
+                    val target = MetadataTagIO.openForWrite(staged)
+                    EmbeddedLyricsFields.apply(target.tag, inspection.field, text)
+                    target.write()
+                    return true
+                }
 
-            try {
-                val target = MetadataTagIO.openForWrite(staged)
-                EmbeddedLyricsFields.apply(target.tag, inspection.field, text)
-                target.write()
-            } catch (failure: Exception) {
-                logger.log(Level.WARNING, "Could not prepare embedded lyrics", failure)
-                return notWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
-            } catch (failure: LinkageError) {
-                logger.log(Level.WARNING, "Could not prepare embedded lyrics", failure)
-                return notWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
-            }
-            hooks.afterStagedWrite(staged)
-            if (!verifiedEdit(backup, staged, inspection, text)) return notWritten(EmbeddedLyricsWriteProblem.VERIFICATION_FAILED)
-            if (!guard.isCurrent()) return notWritten(EmbeddedLyricsWriteProblem.CANCELLED)
+                override fun verifyStaged(original: File, staged: File): Boolean = verifiedEdit(original, staged, inspection, text)
 
-            val firstDifference = firstDifference(backup, staged)
-                ?: return EmbeddedLyricsWriteResult.Written(changed = false, replacedExisting = false)
-            // Kept beside the recovery copy, so an interrupted commit can be told apart from a later change.
-            val written = File(directory, "${EmbeddedLyricsWriteJournal.WRITTEN_NAME}.$extension")
-            if (!staged.renameTo(written)) return notWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
-            EmbeddedLyricsFileDigests.sync(written)
-            val writtenSha256 = EmbeddedLyricsFileDigests.sha256(written)!!
-
-            // The last check before the boundary: the original is still exactly the recovery copy.
-            hooks.beforePreCommitCheck(file)
-            if (!unchanged(file, expected)) return notWritten(EmbeddedLyricsWriteProblem.FILE_CHANGED)
-            val current = try {
-                EmbeddedLyricsFileDigests.sha256(file, guard::isCurrent) ?: return notWritten(EmbeddedLyricsWriteProblem.CANCELLED)
-            } catch (failure: Exception) {
-                return notWritten(readProblem(failure))
+                override fun verifyCommitted(target: File): Boolean =
+                    EmbeddedLyricsFields.textOf(readTagOrNull(target, extension), inspection.field) == text
             }
-            if (current != originalSha256) return notWritten(EmbeddedLyricsWriteProblem.FILE_CHANGED)
-            // Only if no playback source holds the file; one acquired from here on waits before reading.
-            fence = playback.tryFence(playbackKeys) ?: return notWritten(EmbeddedLyricsWriteProblem.PLAYBACK_CONFLICT)
-            if (!guard.beginCommit()) return notWritten(EmbeddedLyricsWriteProblem.CANCELLED)
-
-            // Past the commit boundary. The journal is durable before the first byte is written.
-            var journal = EmbeddedLyricsWriteJournal(file.absolutePath, identity, backup.length(), originalSha256,
-                written.length(), writtenSha256, System.currentTimeMillis(), EmbeddedLyricsCommitState.PREPARED)
-            try {
-                journal.write(directory)
-            } catch (failure: Exception) {
-                logger.log(Level.WARNING, "Could not record the write", failure)
-                return notWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
+            return when (val result = commit.commit(file, identity, JournaledWriteOperation.LYRICS, guard, { unchanged(file, expected) }, edit)) {
+                JournaledCommitResult.Unchanged -> EmbeddedLyricsWriteResult.Written(changed = false, replacedExisting = false)
+                JournaledCommitResult.Written -> EmbeddedLyricsWriteResult.Written(changed = true, replacedExisting = inspection.field.replacesExisting)
+                is JournaledCommitResult.Restored -> EmbeddedLyricsWriteResult.Restored(result.verificationFailed)
+                JournaledCommitResult.RecoveryFailed -> EmbeddedLyricsWriteResult.RecoveryFailed
+                is JournaledCommitResult.NotWritten -> notWritten(problemOf(result))
             }
-            keepWork = true
-            hooks.afterJournal(file)
-            val opened = try {
-                RandomAccessFile(file, "rw")
-            } catch (failure: Exception) {
-                // Opening for writing changes nothing; the original is untouched.
-                keepWork = false
-                return notWritten(writeProblem(failure))
-            }
-            // From here the original may differ from both copies and is not known to be on storage
-            // until it is synced. That is recorded first; if it cannot be, nothing is written.
-            journal = record(journal, directory, file, EmbeddedLyricsCommitState.UNVERIFIED) ?: run {
-                opened.close()
-                keepWork = false
-                return notWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
-            }
-            val committed = try {
-                opened.use { output -> copyRange(written, output, file, firstDifference) { hooks.afterFirstCommitChunk(file) } }
-                true
-            } catch (failure: Exception) {
-                logger.log(Level.WARNING, "Could not write embedded lyrics", failure)
-                false
-            }
-            // The complete new file is synced: a later recovery may trust a target that matches it.
-            // If this cannot be recorded, the journal stays unverified, which only asks more of recovery.
-            if (committed) journal = record(journal, directory, file, EmbeddedLyricsCommitState.SYNCED) ?: journal
-            val verified = committed && try {
-                hooks.afterCommit(file)
-                sameFile(file, written) && EmbeddedLyricsFields.textOf(readTagOrNull(file, extension), inspection.field) == text
-            } catch (failure: Exception) {
-                logger.log(Level.WARNING, "Could not verify embedded lyrics", failure)
-                false
-            }
-            if (verified) {
-                keepWork = false
-                return EmbeddedLyricsWriteResult.Written(changed = true, replacedExisting = inspection.field.replacesExisting)
-            }
-            // Restoring writes again: recorded first, or not attempted (the journal and copies stay).
-            if (journal.state != EmbeddedLyricsCommitState.UNVERIFIED &&
-                record(journal, directory, file, EmbeddedLyricsCommitState.UNVERIFIED) == null
-            ) {
-                return EmbeddedLyricsWriteResult.RecoveryFailed
-            }
-            val restored = restore(file, backup)
-            keepWork = !restored
-            return if (restored) EmbeddedLyricsWriteResult.Restored(verificationFailed = committed) else EmbeddedLyricsWriteResult.RecoveryFailed
         } catch (failure: Exception) {
             logger.log(Level.WARNING, "Embedded lyrics write failed", failure)
-            // Before the journal, the original was never opened for writing.
-            return if (keepWork) EmbeddedLyricsWriteResult.RecoveryFailed else notWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
+            // Before the commit, the original was never opened for writing.
+            return notWritten(EmbeddedLyricsWriteProblem.WRITE_FAILED)
         } finally {
-            // An unresolved commit keeps its journal and both copies; everything else goes.
-            val directory = work
-            if (directory != null) {
-                if (keepWork) File(directory, "staged").deleteRecursively() else directory.deleteRecursively()
-                endWork(directory)
-            }
-            // A kept journal means the file may be damaged: sources waiting on the fence, and later
-            // ones in this process, refuse it until recovery resolves it.
-            if (keepWork) playback.markUnresolved(playbackKeys)
-            // After the write, its verification and any restoration: only then may playback read.
-            fence?.close()
             lease.close()
         }
     }
 
-    /** [journal] durably rewritten in [state] for [target], or null (logged) if it could not be. */
-    private fun record(
-        journal: EmbeddedLyricsWriteJournal,
-        directory: File,
-        target: File,
-        state: EmbeddedLyricsCommitState
-    ): EmbeddedLyricsWriteJournal? = try {
-        hooks.beforeRecording(target, state)
-        journal.record(directory, state)
-    } catch (failure: Exception) {
-        logger.log(Level.WARNING, "Could not record the write as $state", failure)
-        null
-    }
-
-    /** One read of [source] into two synced copies; returns its SHA-256. */
-    private fun copyTwice(source: File, first: File, second: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        FileInputStream(source).use { input ->
-            FileOutputStream(first).use { a ->
-                FileOutputStream(second).use { b ->
-                    val buffer = ByteArray(COPY_CHUNK_BYTES)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        digest.update(buffer, 0, read)
-                        a.write(buffer, 0, read)
-                        b.write(buffer, 0, read)
-                    }
-                    a.fd.sync()
-                }
-            }
-        }
-        return EmbeddedLyricsFileDigests.hex(digest.digest())
+    /** The lyrics problem for a commit that left the original untouched, as before the commit was shared. */
+    private fun problemOf(result: JournaledCommitResult.NotWritten): EmbeddedLyricsWriteProblem = when (result.problem) {
+        JournaledCommitProblem.READ_FAILED -> result.cause?.let(::readProblem) ?: EmbeddedLyricsWriteProblem.UNREADABLE_METADATA
+        JournaledCommitProblem.OPEN_FAILED -> result.cause?.let(::writeProblem) ?: EmbeddedLyricsWriteProblem.WRITE_FAILED
+        JournaledCommitProblem.FILE_CHANGED -> EmbeddedLyricsWriteProblem.FILE_CHANGED
+        JournaledCommitProblem.CANCELLED -> EmbeddedLyricsWriteProblem.CANCELLED
+        JournaledCommitProblem.PLAYBACK_CONFLICT -> EmbeddedLyricsWriteProblem.PLAYBACK_CONFLICT
+        JournaledCommitProblem.VERIFICATION_FAILED -> EmbeddedLyricsWriteProblem.VERIFICATION_FAILED
+        JournaledCommitProblem.WORK_FAILED,
+        JournaledCommitProblem.STAGING_FAILED,
+        JournaledCommitProblem.STAGING_REFUSED -> EmbeddedLyricsWriteProblem.WRITE_FAILED
     }
 
     /** The staged edit changed exactly the designated lyrics field and nothing else. */
@@ -393,87 +267,6 @@ internal class EmbeddedLyricsFileWriter(
         false
     }
 
-    /**
-     * Rewrites the whole original from the recovery copy, so damage anywhere is undone. Restored
-     * only when the file is then byte-identical to the copy and its sync succeeded. A failure is
-     * judged by the file's content: if every byte is back (only the sync failed), the copy is
-     * written and synced once more, so the retried sync covers freshly written data; a sync that
-     * fails again, or a file that differs (a truncation it needed was refused), is a failure.
-     */
-    private fun restore(file: File, backup: File): Boolean = try {
-        val completed = try {
-            hooks.beforeRestore(file)
-            RandomAccessFile(file, "rw").use { output -> copyRange(backup, output, file, 0L) {} }
-            true
-        } catch (failure: Exception) {
-            logger.log(Level.SEVERE, "Could not restore the original audio file", failure)
-            false
-        }
-        when {
-            completed -> sameFile(file, backup)
-            sameFile(file, backup) -> {
-                RandomAccessFile(file, "rw").use { output -> copyRange(backup, output, file, 0L) {} }
-                sameFile(file, backup)
-            }
-            else -> false
-        }
-    } catch (failure: Exception) {
-        logger.log(Level.SEVERE, "Could not restore the original audio file", failure)
-        false
-    }
-
-    /**
-     * Copies [source] from [from] to its end into [output] (the open [target]) at the same offset,
-     * sized to match, then syncs it. Writing to the end already extends a shorter file, so it is
-     * truncated only when it is longer: some shared storage refuses any size change of a file this
-     * app does not own (ftruncate fails with EPERM) even when the size would stay the same.
-     */
-    private fun copyRange(source: File, output: RandomAccessFile, target: File, from: Long, afterFirstChunk: () -> Unit) {
-        RandomAccessFile(source, "r").use { input ->
-            val buffer = ByteArray(COPY_CHUNK_BYTES)
-            var position = from
-            var first = true
-            input.seek(position)
-            output.seek(position)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                output.write(buffer, 0, read)
-                position += read
-                if (first) {
-                    first = false
-                    afterFirstChunk()
-                }
-            }
-            val required = input.length()
-            if (output.length() > required) {
-                hooks.beforeTruncate(target)
-                output.setLength(required)
-            }
-            hooks.beforeSync(target)
-            output.fd.sync()
-        }
-    }
-
-    private fun firstDifference(a: File, b: File): Long? = RandomAccessFile(a, "r").use { left ->
-        RandomAccessFile(b, "r").use { right ->
-            val leftBuffer = ByteArray(COPY_CHUNK_BYTES)
-            val rightBuffer = ByteArray(COPY_CHUNK_BYTES)
-            val common = minOf(left.length(), right.length())
-            var position = 0L
-            while (position < common) {
-                val count = minOf(leftBuffer.size.toLong(), common - position).toInt()
-                left.readFully(leftBuffer, 0, count)
-                right.readFully(rightBuffer, 0, count)
-                for (index in 0 until count) if (leftBuffer[index] != rightBuffer[index]) return@use position + index
-                position += count
-            }
-            if (left.length() == right.length()) null else common
-        }
-    }
-
-    private fun sameFile(a: File, b: File): Boolean = a.length() == b.length() && firstDifference(a, b) == null
-
     private fun unchanged(file: File, expected: EmbeddedLyricsFileRevision): Boolean =
         file.isFile && file.length() == expected.sizeBytes && file.lastModified() == expected.modifiedMillis
 
@@ -483,19 +276,6 @@ internal class EmbeddedLyricsFileWriter(
         null
     } catch (_: LinkageError) {
         null
-    }
-
-    /**
-     * Removes work left by a write that never reached its journal (the original was never
-     * modified). Journaled work may hold the only intact copy of a file and is only removed by
-     * [EmbeddedLyricsRecovery]; work another write in this process is still using is skipped.
-     */
-    private fun sweepAbandonedWork() {
-        workRoot.listFiles()?.forEach { directory ->
-            if (directory.isDirectory && !EmbeddedLyricsWriteJournal.exists(directory) && !isActive(directory)) {
-                directory.deleteRecursively()
-            }
-        }
     }
 
     private fun readProblem(failure: Throwable): EmbeddedLyricsWriteProblem = when (failure) {
@@ -517,16 +297,6 @@ internal class EmbeddedLyricsFileWriter(
     private fun notWritten(problem: EmbeddedLyricsWriteProblem) = EmbeddedLyricsWriteResult.NotWritten(problem)
 
     companion object {
-        private val active = HashSet<String>()
-
-        private fun beginWork(directory: File) = synchronized(active) { active += directory.absolutePath }
-
-        private fun endWork(directory: File) = synchronized(active) { active -= directory.absolutePath }
-
-        private fun isActive(directory: File) = synchronized(active) { directory.absolutePath in active }
-
         private const val REVISION_KEY = "embedded-lyrics-write"
-        private const val COPY_CHUNK_BYTES = 64 * 1024
-        private const val SPACE_MARGIN_BYTES = 8L * 1024 * 1024
     }
 }

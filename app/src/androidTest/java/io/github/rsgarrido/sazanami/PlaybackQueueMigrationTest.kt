@@ -47,7 +47,8 @@ class PlaybackQueueMigrationTest {
         val database = Room.databaseBuilder(context, AppDatabase::class.java, name)
             .addMigrations(DatabaseProvider.MIGRATION_19_20,
                 DatabaseProvider.MIGRATION_20_21,
-                DatabaseProvider.MIGRATION_21_22)
+                DatabaseProvider.MIGRATION_21_22,
+                DatabaseProvider.MIGRATION_22_23)
             .build()
         try {
             val sqlite = database.openHelper.writableDatabase

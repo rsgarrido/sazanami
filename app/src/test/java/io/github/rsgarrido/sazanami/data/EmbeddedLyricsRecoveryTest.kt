@@ -526,7 +526,7 @@ class EmbeddedLyricsRecoveryTest {
         assertEquals(1, work.list()!!.size)
 
         val completed = mutableListOf<String>()
-        assertTrue(restarted().pending { path, _ -> completed += path }.isEmpty())
+        assertTrue(restarted().pending { path, _, _ -> completed += path }.isEmpty())
 
         assertArrayEquals(before, file.readBytes())
         assertTrue(work.list()!!.isEmpty())
@@ -541,7 +541,7 @@ class EmbeddedLyricsRecoveryTest {
         })
 
         val completed = mutableListOf<Pair<String, EmbeddedLyricsTargetIdentity>>()
-        assertTrue(restarted().pending { path, target -> completed += path to target }.isEmpty())
+        assertTrue(restarted().pending { path, target, _ -> completed += path to target }.isEmpty())
 
         assertEquals(listOf(PLAIN), reader.read(file, "track").candidates.map { it.text })
         assertTrue(work.list()!!.isEmpty())

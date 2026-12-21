@@ -109,11 +109,11 @@ fun ArtistListScreen(
                             LibrarySharedArtworkSourceSlotTreatment.NEUTRAL_SURFACE,
                         hasResolvedArtwork = artist.key in artistPictureUi.assignments ||
                                 artist.key in artistPictureUi.localArtwork ||
-                                firstSong?.albumArtUri != null
+                                firstSong?.displayArtworkUri != null
                     ) { artworkModifier ->
                         ArtistPicture(
                             identity = artist.identity,
-                            fallbackModel = firstSong?.albumArtUri,
+                            fallbackModel = firstSong?.displayArtworkUri,
                             unresolvedFallbackArtwork = firstSong.hasUnresolvedLibraryArtwork(),
                             neutralWhileLoading = true,
                             contentDescription = stringResource(AppR.string.library_artist_artwork_for, name),
@@ -144,7 +144,7 @@ fun ArtistListScreen(
                             actionSheetTarget = artistActionSheetTarget(
                                 artistName = artist.name,
                                 subtitle = songCountText,
-                                artworkUri = firstSong?.albumArtUri,
+                                artworkUri = firstSong?.displayArtworkUri,
                                 artistIdentity = artist.identity,
                                 hasCustomPicture = artist.key in artistPictureUi.assignments,
                                 onChoosePicture = artistPictureUi.onChoosePicture,

@@ -1,4 +1,4 @@
-package io.github.rsgarrido.sazanami.online.lyricsearch
+package io.github.rsgarrido.sazanami.recovery
 
 import android.content.Context
 import android.media.MediaScannerConnection
@@ -10,6 +10,7 @@ import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryProblem
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryResult
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryState
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsTargetIdentity
+import io.github.rsgarrido.sazanami.data.JournaledWriteOperation
 import io.github.rsgarrido.sazanami.lyrics.LocalLyricsRepository
 import io.github.rsgarrido.sazanami.lyrics.LyricsInvalidation
 import java.io.File
@@ -27,47 +28,52 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Where embedded lyrics writes keep their private work, journals and recovery copies. */
-internal fun embeddedLyricsWorkRoot(context: Context): File = EmbeddedLyricsRecovery.workRoot(context.noBackupFilesDir)
+/**
+ * Where journaled writes (embedded lyrics, and metadata edits that change artwork) keep their
+ * private work, journals and recovery copies. One directory, so every journal blocks every write.
+ */
+internal fun fileWriteWorkRoot(context: Context): File = EmbeddedLyricsRecovery.workRoot(context.noBackupFilesDir)
 
 /** What happened to the user's last recovery action. */
-sealed class OnlineLyricsRecoveryOutcome {
+sealed class FileWriteRecoveryOutcome {
     /** The original was written back and verified; the kept copy was removed. */
-    data object Restored : OnlineLyricsRecoveryOutcome()
+    data object Restored : FileWriteRecoveryOutcome()
 
     /** Nothing needed restoring: the file was the original, or the completed write. */
-    data class AlreadyResolved(val writeCompleted: Boolean) : OnlineLyricsRecoveryOutcome()
+    data class AlreadyResolved(val writeCompleted: Boolean) : FileWriteRecoveryOutcome()
 
     /** Nothing was written to the music file; the kept copy remains. */
-    data class NotRestored(val problem: EmbeddedLyricsRecoveryProblem) : OnlineLyricsRecoveryOutcome()
+    data class NotRestored(val problem: EmbeddedLyricsRecoveryProblem) : FileWriteRecoveryOutcome()
 
     /** Restoring was attempted and could not be verified; the file may be damaged; the copy remains. */
-    data object RestoreFailed : OnlineLyricsRecoveryOutcome()
+    data object RestoreFailed : FileWriteRecoveryOutcome()
 
-    data object Exported : OnlineLyricsRecoveryOutcome()
+    data object Exported : FileWriteRecoveryOutcome()
 
     /** The copy could not be exported (the destination may hold partial output); the copy remains. */
-    data object ExportFailed : OnlineLyricsRecoveryOutcome()
+    data object ExportFailed : FileWriteRecoveryOutcome()
 
-    data object Discarded : OnlineLyricsRecoveryOutcome()
+    data object Discarded : FileWriteRecoveryOutcome()
 
-    data object DiscardFailed : OnlineLyricsRecoveryOutcome()
+    data object DiscardFailed : FileWriteRecoveryOutcome()
 }
 
-data class OnlineLyricsRecoveryState(
+data class FileWriteRecoveryState(
     /** Unresolved interrupted writes, oldest first. */
     val items: List<EmbeddedLyricsRecoveryItem> = emptyList(),
     val busy: Boolean = false,
-    val outcome: OnlineLyricsRecoveryOutcome? = null,
+    val outcome: FileWriteRecoveryOutcome? = null,
     /** Items the user chose to deal with later; shown again after the next app start. */
-    val postponed: Set<String> = emptySet()
+    val postponed: Set<String> = emptySet(),
+    /** What the item [outcome] belongs to changed, so the outcome is described accordingly. */
+    val outcomeOperation: JournaledWriteOperation = JournaledWriteOperation.LYRICS
 ) {
     /** The item to show now, if any. */
     val current: EmbeddedLyricsRecoveryItem? get() = items.firstOrNull { it.id !in postponed }
 }
 
 /** Platform access for recovery; every call blocks or suspends off the main thread. */
-internal interface OnlineLyricsFileRecovering {
+internal interface FileWriteRecovering {
     suspend fun pending(): List<EmbeddedLyricsRecoveryItem>
 
     /**
@@ -83,17 +89,20 @@ internal interface OnlineLyricsFileRecovering {
 }
 
 /**
- * Lets the user resolve writes [io.github.rsgarrido.sazanami.data.EmbeddedLyricsFileWriter]
- * could not finish. Checks run at app start and after a write ends unresolved; each action is
- * explicit, and none silently overwrites a file that changed after the interrupted write.
+ * Lets the user resolve journaled writes that could not finish: embedded lyrics writes
+ * ([io.github.rsgarrido.sazanami.data.EmbeddedLyricsFileWriter]) and artwork-changing metadata
+ * edits ([io.github.rsgarrido.sazanami.data.ArtworkMetadataFileWriter]). Local only, and composed
+ * independently of every online feature. Checks run at app start and after a write ends
+ * unresolved; each action is explicit, and none silently overwrites a file that changed after
+ * the interrupted write.
  */
-internal class OnlineLyricsFileRecoveryController(
+internal class FileWriteRecoveryController(
     private val scope: CoroutineScope,
-    private val recovering: OnlineLyricsFileRecovering
+    private val recovering: FileWriteRecovering
 ) {
     private val mutex = Mutex()
-    private val _state = MutableStateFlow(OnlineLyricsRecoveryState())
-    val state: StateFlow<OnlineLyricsRecoveryState> = _state.asStateFlow()
+    private val _state = MutableStateFlow(FileWriteRecoveryState())
+    val state: StateFlow<FileWriteRecoveryState> = _state.asStateFlow()
 
     /** Looks for unresolved writes again; those that need nothing are resolved quietly. */
     fun refresh() {
@@ -102,12 +111,12 @@ internal class OnlineLyricsFileRecoveryController(
 
     /** Restores [id]'s original; [granted] is the platform's answer to the write request. */
     fun restore(id: String, granted: Boolean) = act(id) { item ->
-        if (!granted) return@act OnlineLyricsRecoveryOutcome.NotRestored(EmbeddedLyricsRecoveryProblem.PERMISSION_DENIED)
+        if (!granted) return@act FileWriteRecoveryOutcome.NotRestored(EmbeddedLyricsRecoveryProblem.PERMISSION_DENIED)
         when (val result = recovering.restore(item)) {
-            EmbeddedLyricsRecoveryResult.Restored -> OnlineLyricsRecoveryOutcome.Restored
-            is EmbeddedLyricsRecoveryResult.Resolved -> OnlineLyricsRecoveryOutcome.AlreadyResolved(result.writeCompleted)
-            is EmbeddedLyricsRecoveryResult.NotRestored -> OnlineLyricsRecoveryOutcome.NotRestored(result.problem)
-            EmbeddedLyricsRecoveryResult.Failed -> OnlineLyricsRecoveryOutcome.RestoreFailed
+            EmbeddedLyricsRecoveryResult.Restored -> FileWriteRecoveryOutcome.Restored
+            is EmbeddedLyricsRecoveryResult.Resolved -> FileWriteRecoveryOutcome.AlreadyResolved(result.writeCompleted)
+            is EmbeddedLyricsRecoveryResult.NotRestored -> FileWriteRecoveryOutcome.NotRestored(result.problem)
+            EmbeddedLyricsRecoveryResult.Failed -> FileWriteRecoveryOutcome.RestoreFailed
         }
     }
 
@@ -115,13 +124,13 @@ internal class OnlineLyricsFileRecoveryController(
     fun export(id: String, destination: Uri?) {
         if (destination == null) return
         act(id) { item ->
-            if (recovering.export(item, destination)) OnlineLyricsRecoveryOutcome.Exported else OnlineLyricsRecoveryOutcome.ExportFailed
+            if (recovering.export(item, destination)) FileWriteRecoveryOutcome.Exported else FileWriteRecoveryOutcome.ExportFailed
         }
     }
 
     /** Removes [id]'s kept copies after the user confirmed it. */
     fun discard(id: String) = act(id) { item ->
-        if (recovering.discard(item)) OnlineLyricsRecoveryOutcome.Discarded else OnlineLyricsRecoveryOutcome.DiscardFailed
+        if (recovering.discard(item)) FileWriteRecoveryOutcome.Discarded else FileWriteRecoveryOutcome.DiscardFailed
     }
 
     /** Hides [id] until the next app start; nothing is removed. */
@@ -133,7 +142,7 @@ internal class OnlineLyricsFileRecoveryController(
         _state.update { it.copy(outcome = null) }
     }
 
-    private fun act(id: String, action: suspend (EmbeddedLyricsRecoveryItem) -> OnlineLyricsRecoveryOutcome) {
+    private fun act(id: String, action: suspend (EmbeddedLyricsRecoveryItem) -> FileWriteRecoveryOutcome) {
         scope.launch {
             mutex.withLock {
                 val item = _state.value.items.firstOrNull { it.id == id } ?: return@withLock
@@ -144,10 +153,10 @@ internal class OnlineLyricsFileRecoveryController(
                     _state.update { it.copy(busy = false) }
                     throw cancelled
                 } catch (_: Exception) {
-                    OnlineLyricsRecoveryOutcome.NotRestored(EmbeddedLyricsRecoveryProblem.UNAVAILABLE)
+                    FileWriteRecoveryOutcome.NotRestored(EmbeddedLyricsRecoveryProblem.UNAVAILABLE)
                 }
                 reload()
-                _state.update { it.copy(busy = false, outcome = outcome) }
+                _state.update { it.copy(busy = false, outcome = outcome, outcomeOperation = item.operation) }
             }
         }
     }
@@ -168,34 +177,62 @@ internal class OnlineLyricsFileRecoveryController(
  * Uses [EmbeddedLyricsRecovery] on the shared work directory. Identity: the journal's content URI
  * must still resolve in MediaStore to the journal's file path before anything is restored.
  */
-internal class AndroidOnlineLyricsFileRecovering(
+internal class AndroidFileWriteRecovering(
     private val context: Context,
     private val repository: LocalLyricsRepository,
-    private val recovery: EmbeddedLyricsRecovery = EmbeddedLyricsRecovery(embeddedLyricsWorkRoot(context)),
+    private val recovery: EmbeddedLyricsRecovery = EmbeddedLyricsRecovery(fileWriteWorkRoot(context)),
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    /** Asks MediaStore to rescan a file this app changed; fire and forget. */
-    private val rescan: (String) -> Unit = { path -> MediaScannerConnection.scanFile(context.applicationContext, arrayOf(path), null, null) }
-) : OnlineLyricsFileRecovering {
+    /** Asks MediaStore to rescan a file a lyrics write changed; fire and forget. */
+    private val rescan: (String) -> Unit = { path -> MediaScannerConnection.scanFile(context.applicationContext, arrayOf(path), null, null) },
+    /**
+     * Publishes a file whose artwork-changing write is settled (restored, found completed, or
+     * kept as it is by the user's choice): rescans it, then refreshes the library and its
+     * artwork. Never asked while the write is unresolved.
+     */
+    private val artworkFileSettled: (String) -> Unit = rescan
+) : FileWriteRecovering {
     override suspend fun pending(): List<EmbeddedLyricsRecoveryItem> = withContext(io) {
-        val completed = mutableListOf<Pair<String, EmbeddedLyricsTargetIdentity>>()
-        val items = recovery.pending { path, identity -> completed += path to identity }
+        val completed = mutableListOf<Triple<String, EmbeddedLyricsTargetIdentity, JournaledWriteOperation>>()
+        val items = recovery.pending { path, identity, operation -> completed += Triple(path, identity, operation) }
         // A write whose process died after the last byte but before its rescan: MediaStore (and
         // so the library) still describes the old file. Resolved quietly, but published as after a write.
-        completed.forEach { (path, identity) -> published(path, identity.trackKey) }
+        completed.forEach { (path, identity, operation) -> published(path, identity.trackKey, operation) }
         items
     }
 
     override suspend fun restore(item: EmbeddedLyricsRecoveryItem): EmbeddedLyricsRecoveryResult = withContext(io) {
         val result = recovery.restore(item.id, verifiedTarget(item))
-        if (result == EmbeddedLyricsRecoveryResult.Restored || result == EmbeddedLyricsRecoveryResult.Failed) {
-            // The file changed (or may have): rescan it and refresh lyrics readers, as after a write.
-            published(item.targetPath, item.identity.trackKey)
+        when (item.operation) {
+            JournaledWriteOperation.LYRICS ->
+                if (result == EmbeddedLyricsRecoveryResult.Restored || result == EmbeddedLyricsRecoveryResult.Failed) {
+                    // The file changed (or may have): rescan it and refresh lyrics readers, as after a write.
+                    published(item.targetPath, item.identity.trackKey, item.operation)
+                }
+            // Published only once settled: a failed restoration stays unresolved and is not
+            // presented to the library as an updated track.
+            JournaledWriteOperation.ARTWORK ->
+                if (result == EmbeddedLyricsRecoveryResult.Restored ||
+                    (result as? EmbeddedLyricsRecoveryResult.Resolved)?.writeCompleted == true
+                ) {
+                    published(item.targetPath, item.identity.trackKey, item.operation)
+                }
         }
         result
     }
 
-    /** Rescans [path] and refreshes lyrics readers for [trackKey] (when recorded); best effort. */
-    private suspend fun published(path: String, trackKey: String) {
+    /**
+     * Publishes [path] after [operation] changed it, best effort: a lyrics write rescans it and
+     * refreshes lyrics readers for [trackKey] (when recorded); an artwork write is published
+     * through [artworkFileSettled].
+     */
+    private suspend fun published(path: String, trackKey: String, operation: JournaledWriteOperation) {
+        if (operation == JournaledWriteOperation.ARTWORK) {
+            try {
+                artworkFileSettled(path)
+            } catch (_: Exception) {
+            }
+            return
+        }
         try {
             rescan(path)
         } catch (_: Exception) {
@@ -225,7 +262,15 @@ internal class AndroidOnlineLyricsFileRecovering(
         }
     }
 
-    override suspend fun discard(item: EmbeddedLyricsRecoveryItem): Boolean = withContext(io) { recovery.discard(item.id) }
+    override suspend fun discard(item: EmbeddedLyricsRecoveryItem): Boolean = withContext(io) {
+        recovery.discard(item.id).also { discarded ->
+            // The user chose to keep the file as it is now: an artwork write is settled, so the
+            // library reads the file again (it was never published as updated).
+            if (discarded && item.operation == JournaledWriteOperation.ARTWORK && item.targetPath.isNotBlank()) {
+                published(item.targetPath, item.identity.trackKey, item.operation)
+            }
+        }
+    }
 
     /** The journal's file, only if MediaStore still maps its content URI to that very path. */
     private fun verifiedTarget(item: EmbeddedLyricsRecoveryItem): File? {
@@ -256,6 +301,10 @@ internal fun EmbeddedLyricsRecoveryItem.exportMimeType(): String =
         "flac" -> "audio/flac"
         "m4a" -> "audio/mp4"
         "mp4" -> "audio/mp4"
+        // Artwork writes are journaled for these containers too.
+        "wav" -> "audio/x-wav"
+        "aif", "aiff" -> "audio/x-aiff"
+        "ogg" -> "audio/ogg"
         else -> "application/octet-stream"
     }
 

@@ -116,7 +116,7 @@ private fun AutomaticPlaylistArtwork(
         playlistCollageSignature(
             playlistId,
             artwork.map { song ->
-                "${song.albumArtUri}:${song.artworkEnrichmentVersion}:${song.dateModifiedEpochSeconds}"
+                "${song.displayArtworkUri}:${song.artworkEnrichmentVersion}:${song.dateModifiedEpochSeconds}"
             }
         )
     }
@@ -134,7 +134,7 @@ private fun AutomaticPlaylistArtwork(
             store.ensure(
                 playlistId = playlistId,
                 signature = signature,
-                orderedArtworkUris = artwork.mapNotNull(Song::albumArtUri)
+                orderedArtworkUris = artwork.mapNotNull(Song::displayArtworkUri)
             )
         } catch (cancelled: CancellationException) {
             throw cancelled

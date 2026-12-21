@@ -15,6 +15,7 @@ import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.PlayerTheme
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.ui.MusicOverlayState
+import io.github.rsgarrido.sazanami.ui.library.rememberNowPlayingBackArtwork
 import io.github.rsgarrido.sazanami.ui.ratings.LocalSongRatingUi
 
 internal const val ArtworkViewerEntryTag = "now_playing_view_artwork"
@@ -41,7 +42,7 @@ internal fun canOpenArtworkAtExpandedEndpoint(
 
 @Composable
 internal fun Modifier.artworkViewerClick(song: Song?, onViewArtwork: ((Song) -> Unit)?): Modifier =
-    if (song?.albumArtUri == null || onViewArtwork == null) this else
+    if (song?.displayArtworkUri == null || onViewArtwork == null) this else
         testTag(ArtworkViewerEntryTag).clickable(
             role = Role.Button,
             onClickLabel = stringResource(R.string.player_view_artwork),
@@ -82,8 +83,11 @@ internal fun NowPlayingArtworkViewerOverlay(
     }
     if (request != null && visible && allowed) {
         key(request) {
+            // The album's back cover, resolved after opening: the front shows at once, as before.
+            val back = rememberNowPlayingBackArtwork(request, request.song)
             NowPlayingArtworkViewerDialog(request, onDismiss = { overlayState.dismissArtworkViewer(request) },
-                useLightStatusIcons = presentation == PlayerPresentationIdentity.Existing(PlayerTheme.DEFAULT))
+                useLightStatusIcons = presentation == PlayerPresentationIdentity.Existing(PlayerTheme.DEFAULT),
+                back = back?.value)
         }
     }
 }

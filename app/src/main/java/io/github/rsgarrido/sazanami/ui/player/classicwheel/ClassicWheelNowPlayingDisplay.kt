@@ -89,7 +89,7 @@ fun ClassicWheelNowPlayingDisplay(
             verticalAlignment = Alignment.Top
         ) {
             RetainedArtworkImage(
-                model = currentSong?.albumArtUri,
+                model = currentSong?.displayArtworkUri,
                 contentDescription = currentSong?.let { song ->
                     stringResource(R.string.player_album_art_for, song.title)
                 },

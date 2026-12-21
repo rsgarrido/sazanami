@@ -1,6 +1,8 @@
-package io.github.rsgarrido.sazanami.online.lyricsearch
+package io.github.rsgarrido.sazanami.recovery
 
 import android.content.Context
+import io.github.rsgarrido.sazanami.data.ArtworkMetadataFileWriter
+import io.github.rsgarrido.sazanami.data.EmbeddedArtworkFixtures
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsFileWriter
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsInspection
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecovery
@@ -8,6 +10,9 @@ import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecoveryState
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsTargetIdentity
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteGuard
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteHooks
+import io.github.rsgarrido.sazanami.data.FrontArtworkChange
+import io.github.rsgarrido.sazanami.data.FrontArtworkImageData
+import io.github.rsgarrido.sazanami.data.JournaledWriteOperation
 import io.github.rsgarrido.sazanami.data.LyricsAudioFixtures
 import io.github.rsgarrido.sazanami.data.MetadataFileWriteLocks
 import io.github.rsgarrido.sazanami.data.PlaybackFileUsage
@@ -38,7 +43,7 @@ import org.mockito.Mockito.mock
  * write whose process died after the last byte is resolved quietly, but still published to
  * MediaStore and to lyrics readers, as the dead process would have done.
  */
-class AndroidOnlineLyricsFileRecoveringTest {
+class AndroidFileWriteRecoveringTest {
     @get:Rule val temporary = TemporaryFolder()
 
     private class SimulatedProcessDeath : Error()
@@ -69,7 +74,7 @@ class AndroidOnlineLyricsFileRecoveringTest {
     }
 
     private fun recovering(work: File, repository: LocalLyricsRepository, rescanned: MutableList<String>) =
-        AndroidOnlineLyricsFileRecovering(
+        AndroidFileWriteRecovering(
             context = mock(Context::class.java),
             repository = repository,
             recovery = EmbeddedLyricsRecovery(work, MetadataFileWriteLocks(), playback = PlaybackFileUsage()),
@@ -126,5 +131,69 @@ class AndroidOnlineLyricsFileRecoveringTest {
         assertEquals(listOf(EmbeddedLyricsRecoveryState.UNCONFIRMED), pending.map { it.state })
         assertTrue("Not published as a completed write", rescanned.isEmpty())
         assertTrue(repository.invalidated.isEmpty())
+    }
+    // --- Artwork-changing metadata edits, with no online feature involved -----------------------
+
+    private fun artworkWriteAndDie(work: File, file: File, hooks: EmbeddedLyricsWriteHooks) {
+        val writer = ArtworkMetadataFileWriter(work, hooks, PlaybackFileUsage())
+        assertThrows(SimulatedProcessDeath::class.java) {
+            writer.write(file, identity, emptyMap(),
+                FrontArtworkChange.Replace(FrontArtworkImageData(EmbeddedArtworkFixtures.REPLACEMENT, "image/jpeg", 1, 1))) { true }
+        }
+    }
+
+    private fun artworkRecovering(work: File, repository: LocalLyricsRepository, rescanned: MutableList<String>, settled: MutableList<String>) =
+        AndroidFileWriteRecovering(
+            context = mock(Context::class.java),
+            repository = repository,
+            recovery = EmbeddedLyricsRecovery(work, MetadataFileWriteLocks(), playback = PlaybackFileUsage()),
+            io = Dispatchers.IO,
+            rescan = { rescanned += it },
+            artworkFileSettled = { settled += it }
+        )
+
+    @Test fun anArtworkWriteCompletedBeforeTheProcessDiedIsPublishedToTheLibraryAtTheNextStart() = runBlocking {
+        val music = temporary.newFolder("music")
+        val work = temporary.newFolder("work")
+        val file = LyricsAudioFixtures.mp3(music)
+        artworkWriteAndDie(work, file, object : EmbeddedLyricsWriteHooks {
+            override fun afterCommit(original: File) = throw SimulatedProcessDeath()
+        })
+        val repository = RecordingRepository()
+        val rescanned = mutableListOf<String>()
+        val settled = mutableListOf<String>()
+
+        val pending = artworkRecovering(work, repository, rescanned, settled).pending()
+
+        assertTrue("Nothing to ask the user", pending.isEmpty())
+        // Published as an artwork change (rescan, library and artwork refresh), not as lyrics.
+        assertEquals(listOf(file.absolutePath), settled)
+        assertTrue(rescanned.isEmpty())
+        assertTrue(repository.invalidated.isEmpty())
+    }
+
+    @Test fun anInterruptedArtworkWriteIsOfferedAsSuchAndNotPublishedUntilSettled() = runBlocking {
+        val music = temporary.newFolder("music")
+        val work = temporary.newFolder("work")
+        val file = LyricsAudioFixtures.mp3(music)
+        // Every byte of the new file was written, but the process died before syncing it.
+        artworkWriteAndDie(work, file, object : EmbeddedLyricsWriteHooks {
+            override fun beforeSync(original: File) = throw SimulatedProcessDeath()
+        })
+        val repository = RecordingRepository()
+        val rescanned = mutableListOf<String>()
+        val settled = mutableListOf<String>()
+        val recovering = artworkRecovering(work, repository, rescanned, settled)
+
+        val item = recovering.pending().single()
+
+        assertEquals(JournaledWriteOperation.ARTWORK, item.operation)
+        assertEquals(EmbeddedLyricsRecoveryState.UNCONFIRMED, item.state)
+        assertTrue("An unresolved file is never published as updated", settled.isEmpty() && rescanned.isEmpty())
+
+        // Keeping the file as it is settles it: only then is it published.
+        assertTrue(recovering.discard(item))
+        assertEquals(listOf(file.absolutePath), settled)
+        assertTrue(rescanned.isEmpty())
     }
 }

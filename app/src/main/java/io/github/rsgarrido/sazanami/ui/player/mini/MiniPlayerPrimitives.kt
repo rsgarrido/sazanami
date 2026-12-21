@@ -129,7 +129,7 @@ internal fun MiniPlayerArtwork(
     modifier: Modifier = Modifier
 ) {
     AsyncImage(
-        model = song.albumArtUri,
+        model = song.displayArtworkUri,
         contentDescription = stringResource(R.string.player_album_art_for, song.localizedMiniTitle()),
         modifier = modifier,
         contentScale = ContentScale.Crop,

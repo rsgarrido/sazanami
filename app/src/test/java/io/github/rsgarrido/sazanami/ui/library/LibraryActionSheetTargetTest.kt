@@ -9,6 +9,7 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.artistIdentity
 import io.github.rsgarrido.sazanami.data.UNKNOWN_ARTIST_IDENTITY
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.mock
@@ -379,6 +380,38 @@ class LibraryActionSheetTargetTest {
         assertEquals(true, pinInvoked)
     }
 
+    @Test
+    fun albumArtworkManagementIsOfferedOnlyWhereAvailableAndOpensTheAlbumsManagement() {
+        val noOp: (String, List<Song>) -> Unit = { _, _ -> }
+        fun target(onManage: (() -> Unit)?) = albumActionSheetTarget(
+            albumTitle = "Album",
+            subtitle = "Artist",
+            artworkUri = null,
+            albumSongs = listOf(testSong()),
+            onPlayClick = noOp,
+            onShuffleClick = noOp,
+            onPlayNextClick = noOp,
+            onAddToQueueClick = noOp,
+            onAddToPlaylistClick = noOp,
+            onEditMetadataClick = {},
+            resolveString = ::testActionString,
+            resolveArtworkDescription = { "Album art for $it" },
+            onManageArtworkClick = onManage
+        )
+
+        assertTrue(target(null).actions.none { it.id == LibraryActionId.MANAGE_ALBUM_ARTWORK })
+
+        var opened = 0
+        val actions = target { opened++ }.actions
+        val manage = actions.single { it.id == LibraryActionId.MANAGE_ALBUM_ARTWORK }
+        assertEquals("Manage artwork", manage.label)
+        assertFalse("Managing artwork is not destructive", manage.isDestructive)
+        // Next to the album's other editing action.
+        assertEquals(actions.indexOfFirst { it.id == LibraryActionId.EDIT_ALBUM_METADATA } + 1, actions.indexOf(manage))
+        manage.onClick()
+        assertEquals(1, opened)
+    }
+
     private fun testActionString(id: Int): String = when (id) {
         R.string.playlist_play -> "Play"
         R.string.playlist_shuffle -> "Shuffle"
@@ -393,6 +426,7 @@ class LibraryActionSheetTargetTest {
         R.string.artist_picture_find_online -> "Find picture online"
         R.string.artist_picture_info -> "Picture info"
         R.string.library_album_edit_metadata -> "Edit album metadata"
+        R.string.album_artwork_manage -> "Manage artwork"
         else -> error("Unexpected resource: $id")
     }
 

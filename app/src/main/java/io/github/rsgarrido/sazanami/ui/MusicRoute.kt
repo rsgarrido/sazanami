@@ -39,6 +39,7 @@ import io.github.rsgarrido.sazanami.ui.playlist.rememberPlaylistImportActions
 import io.github.rsgarrido.sazanami.ui.playlist.playlistAdditionMessage
 import io.github.rsgarrido.sazanami.ui.playlist.LocalPlaylistAdditions
 import io.github.rsgarrido.sazanami.ui.lyrics.LocalOnlineLyricsSearch
+import io.github.rsgarrido.sazanami.ui.recovery.FileWriteRecoveryHost
 import io.github.rsgarrido.sazanami.ui.lyrics.OnlineLyricsSearchDialogHost
 import io.github.rsgarrido.sazanami.ui.settings.rememberBackupExportActions
 import io.github.rsgarrido.sazanami.ui.settings.rememberBackupRestoreActions
@@ -58,7 +59,9 @@ import io.github.rsgarrido.sazanami.ui.home.HomePinReplacementDialog
 import io.github.rsgarrido.sazanami.ui.home.HomePinUiEnvironment
 import io.github.rsgarrido.sazanami.ui.home.LocalHomePinUi
 import io.github.rsgarrido.sazanami.ui.home.rememberResolvedHomePins
+import io.github.rsgarrido.sazanami.ui.library.AlbumArtworkUiEnvironment
 import io.github.rsgarrido.sazanami.ui.library.ArtistPictureUiEnvironment
+import io.github.rsgarrido.sazanami.ui.library.LocalAlbumArtworkUi
 import io.github.rsgarrido.sazanami.ui.library.LocalArtistPictureUi
 import io.github.rsgarrido.sazanami.ui.library.LocalOnlineArtistPictureSearch
 import io.github.rsgarrido.sazanami.ui.library.OnlineArtistPictureSearchDialogHost
@@ -221,6 +224,18 @@ internal fun MusicRoute(
     var pendingAnotherQueueSongs by remember { mutableStateOf<List<Song>?>(null) }
     var pendingAnotherQueueFromSelection by remember { mutableStateOf(false) }
     var pendingArtistPicture by remember { mutableStateOf<ArtistIdentity?>(null) }
+    val albumArtworkRevision by musicViewModel.albumArtworkRevision.collectAsStateWithLifecycle()
+    // Remembered, so routine recompositions of the route do not recompose every reader.
+    val albumArtworkUiEnvironment = remember(musicViewModel, albumArtworkRevision) {
+        AlbumArtworkUiEnvironment(
+            revision = albumArtworkRevision,
+            resolveForSong = musicViewModel::resolveAlbumArtworkFor,
+            resolveForAlbum = musicViewModel::resolveAlbumArtwork,
+            readManagement = musicViewModel::readAlbumArtworkManagement,
+            onChange = musicViewModel::changeAlbumArtwork,
+            onRemove = musicViewModel::removeAlbumArtwork
+        )
+    }
     var quickRateMode by remember { mutableStateOf(false) }
 
     LaunchedEffect(libraryUiState.songs, librarySelectionUiState.entity) {
@@ -357,6 +372,7 @@ internal fun MusicRoute(
             onResolve = musicViewModel::resolveSmartPlaylist
         ),
         LocalHomePinUi provides homePinUiEnvironment,
+        LocalAlbumArtworkUi provides albumArtworkUiEnvironment,
         LocalArtistPictureUi provides ArtistPictureUiEnvironment(
             assignments = libraryUiState.artistPictureAssignments,
             localArtwork = libraryUiState.localArtistArtwork,
@@ -970,6 +986,9 @@ internal fun MusicRoute(
                 onDismiss = { pendingHomePin = null }
             )
         }
+        // Interrupted journaled writes (lyrics or artwork): always composed, once, independently
+        // of every online feature, so a kept copy is offered at app start.
+        FileWriteRecoveryHost(musicViewModel.fileWriteRecovery)
         // Shown only while the user has explicitly opened it from the lyrics screen.
         OnlineLyricsSearchDialogHost(currentSong = playbackUiState.currentSong)
         OnlineArtistPictureSearchDialogHost()

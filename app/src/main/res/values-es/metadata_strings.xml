@@ -117,7 +117,7 @@
     <string name="metadata_status_changed">El archivo cambió — no se puede reintentar</string>
     <string name="metadata_status_unsupported">No compatible — no se puede reintentar</string>
     <string name="metadata_status_write_failed">Error de escritura — se puede reintentar</string>
-    <string name="metadata_status_recovery_pending">Escritura de letras interrumpida pendiente — resuélvela primero</string>
+    <string name="metadata_status_recovery_pending">Escritura interrumpida pendiente — resuélvela primero</string>
     <string name="metadata_status_verify_failed">Error de verificación — se puede reintentar</string>
     <string name="metadata_status_permission_denied">Permiso denegado — se puede reintentar</string>
     <string name="metadata_status_not_processed">No procesado</string>
@@ -206,6 +206,15 @@
     <string name="metadata_artwork_preparation_failed">No se pudo preparar la portada seleccionada.</string>
     <string name="metadata_tags_unverified">Se escribieron las etiquetas, pero no se pudieron verificar los valores guardados.</string>
     <string name="metadata_artwork_unverified">No se pudo verificar la portada guardada.</string>
+    <string name="metadata_artwork_ambiguous">No se puede distinguir la portada de este archivo de sus otras imágenes incrustadas, así que no se guardó nada. Se conservaron sus imágenes.</string>
+    <string name="metadata_artwork_format_unsupported">Todavía no se puede cambiar la portada de forma segura en este formato de archivo, así que no se guardó nada. Puedes seguir editando sus etiquetas de texto.</string>
+    <string name="metadata_artwork_in_use">Esta canción se está reproduciendo, está en pausa o cargada para reproducirse, así que no se guardó nada. Detén la reproducción o reproduce otra canción y vuelve a intentarlo.</string>
+    <string name="metadata_artwork_not_verified">No se pudo verificar el cambio en una copia privada del archivo, así que no se guardó nada. El archivo de música no se modificó.</string>
+    <string name="metadata_artwork_not_saved">No se pudo preparar el cambio, así que no se guardó nada. El archivo de música no se modificó. Vuelve a intentarlo.</string>
+    <string name="metadata_artwork_restored">No se pudo guardar el cambio. Se restauró y verificó el archivo de música original; su fecha de modificación puede haber cambiado.</string>
+    <string name="metadata_artwork_recovery_required">No se pudo guardar el cambio ni restaurar el archivo original. Sazanami conservó una copia del original; resuélvelo desde el aviso de recuperación antes de volver a editar este archivo.</string>
+    <string name="metadata_status_in_use">En uso por la reproducción — no se escribió nada</string>
+    <string name="metadata_status_restored">Error — original restaurado y verificado</string>
     <string name="metadata_tag_write_failed">No se pudieron guardar los cambios en este archivo de audio.</string>
-    <string name="metadata_recovery_pending">Una escritura de letras anterior en este archivo de audio se interrumpió y aún no está resuelta. Restaura, exporta o descarta su copia guardada antes de editar este archivo.</string>
+    <string name="metadata_recovery_pending">Una escritura anterior en este archivo de audio se interrumpió y aún no está resuelta. Restaura, exporta o descarta su copia guardada antes de editar este archivo.</string>
 </resources>

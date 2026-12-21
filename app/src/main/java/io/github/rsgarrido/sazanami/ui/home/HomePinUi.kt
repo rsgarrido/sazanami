@@ -72,9 +72,9 @@ data class ResolvedHomePin(
 
     val artworkUri: Any?
         get() = when (val currentTarget = target) {
-            is HomePinTarget.SongTarget -> currentTarget.song.albumArtUri
-            is HomePinTarget.AlbumTarget -> currentTarget.album.songs.firstOrNull()?.albumArtUri
-            is HomePinTarget.ArtistTarget -> currentTarget.artist.songs.firstOrNull()?.albumArtUri
+            is HomePinTarget.SongTarget -> currentTarget.song.displayArtworkUri
+            is HomePinTarget.AlbumTarget -> currentTarget.album.songs.firstOrNull()?.displayArtworkUri
+            is HomePinTarget.ArtistTarget -> currentTarget.artist.songs.firstOrNull()?.displayArtworkUri
             is HomePinTarget.PlaylistTarget -> null
             null -> null
         }

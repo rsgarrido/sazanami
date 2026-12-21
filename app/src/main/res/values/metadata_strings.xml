@@ -137,7 +137,7 @@
     <string name="metadata_status_changed">File changed — not retryable</string>
     <string name="metadata_status_unsupported">Unsupported — not retryable</string>
     <string name="metadata_status_write_failed">Write failed — retryable</string>
-    <string name="metadata_status_recovery_pending">Interrupted lyrics write pending — resolve it first</string>
+    <string name="metadata_status_recovery_pending">Interrupted write pending — resolve it first</string>
     <string name="metadata_status_verify_failed">Verification failed — retryable</string>
     <string name="metadata_status_permission_denied">Permission denied — retryable</string>
     <string name="metadata_status_not_processed">Not processed</string>
@@ -195,6 +195,15 @@
     <string name="metadata_artwork_preparation_failed">The selected artwork could not be prepared.</string>
     <string name="metadata_tags_unverified">Tags were written, but the saved values could not be verified.</string>
     <string name="metadata_artwork_unverified">The saved artwork could not be verified.</string>
+    <string name="metadata_artwork_ambiguous">This file\'s front cover can\'t be told apart from its other embedded pictures, so nothing was saved. Its existing pictures were kept.</string>
+    <string name="metadata_artwork_format_unsupported">Artwork can\'t be changed safely in this file format yet, so nothing was saved. You can still edit its text tags.</string>
+    <string name="metadata_artwork_in_use">This song is playing, paused or loaded for playback, so nothing was saved. Stop playback or play a different song, then try again.</string>
+    <string name="metadata_artwork_not_verified">The change couldn\'t be verified on a private copy of the file, so nothing was saved. The music file wasn\'t changed.</string>
+    <string name="metadata_artwork_not_saved">The change couldn\'t be prepared, so nothing was saved. The music file wasn\'t changed. Try again.</string>
+    <string name="metadata_artwork_restored">The change couldn\'t be saved. The original music file was restored and verified; its modified date may have changed.</string>
+    <string name="metadata_artwork_recovery_required">The change couldn\'t be saved and the original file couldn\'t be restored. Sazanami kept a copy of the original; resolve it from the recovery prompt before editing this file again.</string>
+    <string name="metadata_status_in_use">In use by playback — nothing written</string>
+    <string name="metadata_status_restored">Failed — original restored and verified</string>
     <string name="metadata_tag_write_failed">Could not save the changes to this audio file.</string>
-    <string name="metadata_recovery_pending">An earlier lyrics write to this audio file was interrupted and isn\'t resolved yet. Restore, export or discard its kept copy before editing this file.</string>
+    <string name="metadata_recovery_pending">An earlier write to this audio file was interrupted and isn\'t resolved yet. Restore, export or discard its kept copy before editing this file.</string>
 </resources>

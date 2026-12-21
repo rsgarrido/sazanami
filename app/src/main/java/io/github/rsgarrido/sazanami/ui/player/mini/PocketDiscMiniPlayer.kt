@@ -228,7 +228,7 @@ private fun PocketDiscMiniMediaBay(
         ) {
             if (!transitionOwnsArtwork) {
                 AsyncImage(
-                    model = state.currentSong.albumArtUri,
+                    model = state.currentSong.displayArtworkUri,
                     contentDescription = stringResource(R.string.player_album_art_for, state.currentSong.localizedMiniTitle()),
                     contentScale = ContentScale.Fit,
                     error = painterResource(AndroidR.drawable.ic_media_play),

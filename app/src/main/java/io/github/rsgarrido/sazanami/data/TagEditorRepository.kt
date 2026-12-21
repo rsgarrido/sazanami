@@ -10,8 +10,6 @@ import org.jaudiotagger.audio.wav.WavSaveOptions
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag
 import org.jaudiotagger.tag.TagOptionSingleton
-import org.jaudiotagger.tag.flac.FlacTag
-import org.jaudiotagger.tag.images.ArtworkFactory
 import org.jaudiotagger.tag.mp4.Mp4Tag
 import org.jaudiotagger.tag.wav.WavTag
 import java.io.ByteArrayOutputStream
@@ -20,6 +18,7 @@ import java.security.MessageDigest
 import java.util.logging.Level
 import java.util.logging.Logger
 import kotlin.math.max
+import io.github.rsgarrido.sazanami.lyrics.toLyricsIdentity
 import io.github.rsgarrido.sazanami.player.replaygain.ReplayGainInfo
 import io.github.rsgarrido.sazanami.player.replaygain.parseReplayGainDb
 import io.github.rsgarrido.sazanami.player.replaygain.parseReplayGainPeak
@@ -27,12 +26,18 @@ import org.jaudiotagger.tag.TagField
 import org.jaudiotagger.tag.TagTextField
 
 /**
- * [recoveryPending] answers whether an interrupted embedded lyrics write to a file is unresolved
- * ([EmbeddedLyricsRecovery.isPending]); such a file is not modified until it is resolved, so the
- * kept copy stays a faithful copy of the original.
+ * [recoveryPending] answers whether an interrupted journaled write (embedded lyrics or artwork)
+ * to a file is unresolved ([EmbeddedLyricsRecovery.isPending]); such a file is not modified until
+ * it is resolved, so the kept copy stays a faithful copy of the original.
+ *
+ * Edits that change embedded artwork are committed by [artworkWriter] through the shared journaled
+ * commit (verified in a private copy, written under the playback fence, restored or kept for
+ * recovery on failure). Without one, artwork changes are refused and nothing is written. Text-only
+ * edits keep their direct write.
  */
 class TagEditorRepository internal constructor(
-    private val recoveryPending: (File) -> Boolean
+    private val recoveryPending: (File) -> Boolean,
+    private val artworkWriter: ArtworkMetadataFileWriter? = null
 ) {
     constructor() : this({ false })
 
@@ -178,20 +183,91 @@ class TagEditorRepository internal constructor(
 
         return writeLocks.acquire(audioFileOnDisk).use {
             if (recoveryPending(audioFileOnDisk)) return@use TagEditorResult(TagEditorOutcome.RECOVERY_PENDING)
-            writeTagsAndArtworkLocked(context, audioFileOnDisk, song, editedTags, artworkUri)
+            if (artworkUri != null) {
+                writeTagsWithArtworkLocked(context, audioFileOnDisk, song, editedTags, artworkUri)
+            } else {
+                writeTagsAndArtworkLocked(audioFileOnDisk, song, editedTags, artworkUri)
+            }
         }
     }
 
-    private fun writeTagsAndArtworkLocked(
+    /**
+     * An edit that replaces the front cover: committed through [artworkWriter], so the music file
+     * is only modified by bytes verified in a private copy, and a failed write is restored or kept
+     * for recovery. Each result says whether the file was changed.
+     */
+    private fun writeTagsWithArtworkLocked(
         context: Context,
+        audioFileOnDisk: File,
+        song: Song,
+        editedTags: EditableSongTags,
+        artworkUri: Uri
+    ): TagEditorResult {
+        return try {
+            if (!ArtworkMetadataFileWriter.supportsExtension(audioFileOnDisk.extension)) {
+                return TagEditorResult(TagEditorOutcome.ARTWORK_FORMAT_UNSUPPORTED)
+            }
+            val writer = artworkWriter ?: return TagEditorResult(TagEditorOutcome.ARTWORK_NOT_SAVED)
+            // Opened only to read the current values; this target is never written.
+            val originalTags = metadataForTag(MetadataTagIO.openForWrite(audioFileOnDisk).tag).toEditableSongTags(song)
+            val edits = editedTags.changedFieldsFrom(originalTags)
+
+            if (metadataEditValidationMessage(edits) != null) {
+                return TagEditorResult(TagEditorOutcome.INVALID_BPM)
+            }
+
+            val optimizedArtwork = createOptimizedArtworkImageData(
+                context = context,
+                artworkUri = artworkUri
+            ) ?: return TagEditorResult(TagEditorOutcome.ARTWORK_UNREADABLE)
+
+            // Only the front cover is replaced; back covers and other pictures are kept.
+            val result = writer.write(
+                file = audioFileOnDisk,
+                identity = recoveryIdentity(song, audioFileOnDisk),
+                textEdits = edits,
+                change = FrontArtworkChange.Replace(optimizedArtwork.toFrontArtwork()),
+                textEditsMatch = { written -> writtenTextEditsMatch(written, edits) }
+            )
+            when (result) {
+                ArtworkWriteResult.Written -> TagEditorResult(TagEditorOutcome.SAVED_WITH_ARTWORK)
+                ArtworkWriteResult.Restored -> TagEditorResult(TagEditorOutcome.ARTWORK_RESTORED)
+                ArtworkWriteResult.RecoveryRequired -> TagEditorResult(TagEditorOutcome.ARTWORK_RECOVERY_REQUIRED)
+                is ArtworkWriteResult.NotWritten -> TagEditorResult(
+                    when (result.refusal) {
+                        ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER -> TagEditorOutcome.ARTWORK_AMBIGUOUS
+                        ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> TagEditorOutcome.ARTWORK_FORMAT_UNSUPPORTED
+                        ArtworkWriteRefusal.VERIFICATION_FAILED -> TagEditorOutcome.ARTWORK_NOT_VERIFIED
+                        ArtworkWriteRefusal.PLAYBACK_CONFLICT -> TagEditorOutcome.ARTWORK_IN_USE
+                        ArtworkWriteRefusal.PERMISSION_DENIED -> TagEditorOutcome.PERMISSION_DENIED
+                        ArtworkWriteRefusal.FILE_CHANGED,
+                        ArtworkWriteRefusal.WRITE_FAILED -> TagEditorOutcome.ARTWORK_NOT_SAVED
+                    }
+                )
+            }
+        } catch (exception: Exception) {
+            // Only reading and preparation throw here: the writer reports every failure, including
+            // one after the music file was opened for writing, as a result.
+            tagWriteFailure(exception)
+        } catch (error: LinkageError) {
+            tagWriteFailure(error)
+        }
+    }
+
+    /** Recorded in a journal, so recovery can confirm the file through MediaStore and name it. */
+    private fun recoveryIdentity(song: Song, file: File) = EmbeddedLyricsTargetIdentity(
+        contentUri = song.uri.toString(),
+        trackKey = song.toLyricsIdentity().trackKey,
+        displayName = song.displayName.ifBlank { file.name }
+    )
+
+    /** The text-only save ([artworkUri] is null here); artwork changes use [writeTagsWithArtworkLocked]. */
+    private fun writeTagsAndArtworkLocked(
         audioFileOnDisk: File,
         song: Song,
         editedTags: EditableSongTags,
         artworkUri: Uri?
     ): TagEditorResult {
-        var temporaryArtworkFile: File? = null
-        var selectedArtworkHash: String? = null
-
         return try {
             val writeTarget = MetadataTagIO.openForWrite(audioFileOnDisk)
             val tag = writeTarget.tag
@@ -211,53 +287,10 @@ class TagEditorRepository internal constructor(
                 edits = edits
             )
 
-            if (artworkUri != null) {
-                val optimizedArtwork = createOptimizedArtworkImageData(
-                    context = context,
-                    artworkUri = artworkUri
-                ) ?: return TagEditorResult(TagEditorOutcome.ARTWORK_UNREADABLE)
-                selectedArtworkHash = optimizedArtwork.bytes.sha256()
-
-                if (tag is FlacTag) {
-                    setFlacArtwork(
-                        flacTag = tag,
-                        artworkImageData = optimizedArtwork
-                    )
-                } else {
-                    temporaryArtworkFile = createTemporaryArtworkFile(
-                        context = context,
-                        artworkImageData = optimizedArtwork
-                    )
-
-                    if (temporaryArtworkFile == null || !temporaryArtworkFile.exists()) {
-                        return TagEditorResult(TagEditorOutcome.ARTWORK_PREPARATION_FAILED)
-                    }
-
-                    val artwork = ArtworkFactory.createArtworkFromFile(temporaryArtworkFile)
-                    val artworkTag = if (tag is WavTag) tag.getID3Tag() else tag
-
-                    deleteExistingArtwork(artworkTag)
-
-                    artworkTag.setField(artwork)
-                }
-            }
-
             writeTarget.write()
 
             if (!writtenTextEditsMatch(audioFileOnDisk, edits)) {
                 return TagEditorResult(TagEditorOutcome.TAG_VERIFICATION_FAILED)
-            }
-
-            val expectedArtworkHash = selectedArtworkHash
-            if (expectedArtworkHash != null) {
-                val artworkWasSaved = artworkMatches(
-                    audioFileOnDisk = audioFileOnDisk,
-                    expectedArtworkHash = expectedArtworkHash
-                )
-
-                if (!artworkWasSaved) {
-                    return TagEditorResult(TagEditorOutcome.ARTWORK_VERIFICATION_FAILED)
-                }
             }
 
             TagEditorResult(
@@ -267,8 +300,6 @@ class TagEditorRepository internal constructor(
             tagWriteFailure(exception)
         } catch (error: LinkageError) {
             tagWriteFailure(error)
-        } finally {
-            temporaryArtworkFile?.delete()
         }
     }
 
@@ -350,21 +381,134 @@ class TagEditorRepository internal constructor(
             if (recoveryPending(file)) {
                 return@use ExplicitMetadataPatchResult(
                     false,
-                    "An interrupted lyrics write to this file is not resolved yet.",
+                    "An interrupted write to this file is not resolved yet.",
                     ExplicitPatchFailureKind.RECOVERY_PENDING
                 )
             }
-            writeExplicitMetadataPatchLocked(context, file, edits, artworkEdit)
+            if (artworkEdit == BatchArtworkExecutionEdit.Untouched) {
+                writeExplicitMetadataPatchLocked(file, edits)
+            } else {
+                writeExplicitArtworkPatchLocked(file, song, edits, artworkEdit)
+            }
         }
     }
 
-    private fun writeExplicitMetadataPatchLocked(
-        context: Context,
+    /**
+     * A batch patch that replaces or clears the front cover, committed through [artworkWriter].
+     * The failure kind tells the batch whether the file was changed and whether retrying can help:
+     * only a file left untouched by a transient problem, or restored and verified, is retried.
+     */
+    private fun writeExplicitArtworkPatchLocked(
         file: File,
+        song: Song,
         edits: Map<FieldKey, MetadataTextEdit>,
         artworkEdit: BatchArtworkExecutionEdit
     ): ExplicitMetadataPatchResult {
-        var temporaryArtworkFile: File? = null
+        return try {
+            metadataEditValidationMessage(edits)?.let { message ->
+                return ExplicitMetadataPatchResult(false, message, ExplicitPatchFailureKind.WRITE)
+            }
+            if (!ArtworkMetadataFileWriter.supportsExtension(file.extension)) {
+                return artworkUnsupportedFormat()
+            }
+            val writer = artworkWriter ?: return ExplicitMetadataPatchResult(
+                false,
+                "Artwork changes are not available here, so nothing was written.",
+                ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED
+            )
+            val change = when (artworkEdit) {
+                BatchArtworkExecutionEdit.Untouched -> error("Handled by the text-only path")
+                BatchArtworkExecutionEdit.Clear -> FrontArtworkChange.Clear
+                is BatchArtworkExecutionEdit.Replace -> {
+                    val prepared = artworkEdit.artwork
+                    FrontArtworkChange.Replace(
+                        FrontArtworkImageData(prepared.bytes, prepared.mimeType, prepared.width, prepared.height)
+                    )
+                }
+            }
+            // Only the front cover is replaced or removed; back covers and other pictures are kept.
+            val result = writer.write(
+                file = file,
+                identity = recoveryIdentity(song, file),
+                textEdits = edits,
+                change = change,
+                textEditsMatch = { written -> writtenTextEditsMatch(written, edits) }
+            )
+            when (result) {
+                ArtworkWriteResult.Written -> ExplicitMetadataPatchResult(true, "Metadata saved and verified.")
+                ArtworkWriteResult.Restored -> ExplicitMetadataPatchResult(
+                    false,
+                    "The write could not be completed. The original file was restored and verified.",
+                    ExplicitPatchFailureKind.RESTORED
+                )
+                ArtworkWriteResult.RecoveryRequired -> ExplicitMetadataPatchResult(
+                    false,
+                    "The write could not be completed and the original file could not be restored. " +
+                        "A copy of the original was kept for recovery.",
+                    ExplicitPatchFailureKind.RECOVERY_REQUIRED
+                )
+                is ArtworkWriteResult.NotWritten -> when (result.refusal) {
+                    ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER -> ExplicitMetadataPatchResult(
+                        false,
+                        "This file's front cover cannot be told apart from its other embedded pictures.",
+                        ExplicitPatchFailureKind.ARTWORK_UNSAFE
+                    )
+                    ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> artworkUnsupportedFormat()
+                    ArtworkWriteRefusal.VERIFICATION_FAILED -> ExplicitMetadataPatchResult(
+                        false,
+                        "The change could not be verified on a private copy, so nothing was written.",
+                        ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED
+                    )
+                    ArtworkWriteRefusal.PLAYBACK_CONFLICT -> ExplicitMetadataPatchResult(
+                        false,
+                        "The track is playing, paused or loaded for playback, so nothing was written.",
+                        ExplicitPatchFailureKind.PLAYBACK_CONFLICT
+                    )
+                    ArtworkWriteRefusal.PERMISSION_DENIED -> ExplicitMetadataPatchResult(
+                        false,
+                        "The file could not be opened for writing, so nothing was written.",
+                        ExplicitPatchFailureKind.PERMISSION_DENIED
+                    )
+                    ArtworkWriteRefusal.FILE_CHANGED -> ExplicitMetadataPatchResult(
+                        false,
+                        "The file changed while the write was prepared, so nothing was written.",
+                        ExplicitPatchFailureKind.NOT_WRITTEN
+                    )
+                    ArtworkWriteRefusal.WRITE_FAILED -> ExplicitMetadataPatchResult(
+                        false,
+                        "The write could not be prepared, so nothing was written.",
+                        ExplicitPatchFailureKind.NOT_WRITTEN
+                    )
+                }
+            }
+        } catch (exception: Exception) {
+            // Only reading and preparation throw here: the writer reports every failure, including
+            // one after the music file was opened for writing, as a result.
+            ExplicitMetadataPatchResult(
+                false,
+                exception.message ?: "Could not save metadata.",
+                ExplicitPatchFailureKind.NOT_WRITTEN
+            )
+        } catch (error: LinkageError) {
+            ExplicitMetadataPatchResult(
+                false,
+                error.message ?: "Could not save metadata on this device.",
+                ExplicitPatchFailureKind.NOT_WRITTEN
+            )
+        }
+    }
+
+    private fun artworkUnsupportedFormat() = ExplicitMetadataPatchResult(
+        false,
+        "Artwork can't be changed safely in this file format yet, so nothing was written.",
+        ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED
+    )
+
+    /** The text-only batch patch, written directly as before. */
+    private fun writeExplicitMetadataPatchLocked(
+        file: File,
+        edits: Map<FieldKey, MetadataTextEdit>
+    ): ExplicitMetadataPatchResult {
         return try {
             metadataEditValidationMessage(edits)?.let { message ->
                 return ExplicitMetadataPatchResult(
@@ -376,29 +520,6 @@ class TagEditorRepository internal constructor(
             val writeTarget = MetadataTagIO.openForWrite(file)
             val tag = writeTarget.tag
             applyMetadataTextEdits(tag, edits)
-            val artworkTag = if (tag is WavTag) tag.getID3Tag() else tag
-            when (artworkEdit) {
-                BatchArtworkExecutionEdit.Untouched -> Unit
-                BatchArtworkExecutionEdit.Clear -> deleteExistingArtwork(artworkTag)
-                is BatchArtworkExecutionEdit.Replace -> {
-                    val prepared = artworkEdit.artwork
-                    val data = ArtworkImageData(
-                        prepared.bytes,
-                        prepared.mimeType,
-                        prepared.width,
-                        prepared.height
-                    )
-                    if (tag is FlacTag) {
-                        setFlacArtwork(tag, data)
-                    } else {
-                        val temporaryFile = createTemporaryArtworkFile(context, data)
-                        temporaryArtworkFile = temporaryFile
-                        val artwork = ArtworkFactory.createArtworkFromFile(temporaryFile)
-                        deleteExistingArtwork(artworkTag)
-                        artworkTag.setField(artwork)
-                    }
-                }
-            }
             writeTarget.write()
             if (!writtenTextEditsMatch(file, edits)) {
                 return ExplicitMetadataPatchResult(
@@ -407,21 +528,7 @@ class TagEditorRepository internal constructor(
                     ExplicitPatchFailureKind.VERIFICATION
                 )
             }
-            val artworkVerified = when (artworkEdit) {
-                BatchArtworkExecutionEdit.Untouched -> true
-                BatchArtworkExecutionEdit.Clear -> artworkIsAbsent(file)
-                is BatchArtworkExecutionEdit.Replace ->
-                    artworkMatches(file, artworkEdit.artwork.hash)
-            }
-            if (!artworkVerified) {
-                ExplicitMetadataPatchResult(
-                    false,
-                    "Artwork was written but could not be verified.",
-                    ExplicitPatchFailureKind.VERIFICATION
-                )
-            } else {
-                ExplicitMetadataPatchResult(true, "Metadata saved and verified.")
-            }
+            ExplicitMetadataPatchResult(true, "Metadata saved and verified.")
         } catch (exception: Exception) {
             ExplicitMetadataPatchResult(
                 false,
@@ -434,8 +541,6 @@ class TagEditorRepository internal constructor(
                 error.message ?: "Could not save metadata on this device.",
                 ExplicitPatchFailureKind.WRITE
             )
-        } finally {
-            temporaryArtworkFile?.delete()
         }
     }
 
@@ -567,33 +672,6 @@ class TagEditorRepository internal constructor(
         )
     }
 
-    private fun setFlacArtwork(
-        flacTag: FlacTag,
-        artworkImageData: ArtworkImageData
-    ) {
-        deleteExistingArtwork(flacTag)
-
-        val artworkField = flacTag.createArtworkField(
-            artworkImageData.bytes,
-            FRONT_COVER_PICTURE_TYPE,
-            artworkImageData.mimeType,
-            "Cover",
-            artworkImageData.width,
-            artworkImageData.height,
-            DEFAULT_COLOUR_DEPTH,
-            DEFAULT_INDEXED_COLOUR_COUNT
-        )
-
-        flacTag.addField(artworkField)
-    }
-
-    private fun deleteExistingArtwork(tag: Tag) {
-        try {
-            tag.deleteArtworkField()
-        } catch (exception: Exception) {
-        }
-    }
-
     private fun createOptimizedArtworkImageData(
         context: Context,
         artworkUri: Uri
@@ -718,53 +796,7 @@ class TagEditorRepository internal constructor(
         )
     }
 
-    private fun createTemporaryArtworkFile(
-        context: Context,
-        artworkImageData: ArtworkImageData
-    ): File {
-        val temporaryArtworkFile = File.createTempFile(
-            "selected_artwork_",
-            ".jpg",
-            context.cacheDir
-        )
-
-        temporaryArtworkFile.writeBytes(artworkImageData.bytes)
-
-        return temporaryArtworkFile
-    }
-
-    private fun artworkIsAbsent(audioFileOnDisk: File): Boolean {
-        return try {
-            val tag = MetadataTagIO.readTag(audioFileOnDisk) ?: return true
-            val artworkTag = if (tag is WavTag) tag.getID3Tag() else tag
-            artworkTag.artworkList.isEmpty()
-        } catch (_: Exception) {
-            false
-        } catch (_: LinkageError) {
-            false
-        }
-    }
-
-    private fun artworkMatches(
-        audioFileOnDisk: File,
-        expectedArtworkHash: String
-    ): Boolean {
-        return try {
-            val updatedTag = MetadataTagIO.readTag(audioFileOnDisk) ?: return false
-
-            updatedTag.artworkList.any { artwork ->
-                val artworkBytes = artwork.binaryData
-
-                artworkBytes != null &&
-                        artworkBytes.isNotEmpty() &&
-                        artworkBytes.sha256() == expectedArtworkHash
-            }
-        } catch (exception: Exception) {
-            false
-        } catch (error: LinkageError) {
-            false
-        }
-    }
+    private fun ArtworkImageData.toFrontArtwork() = FrontArtworkImageData(bytes, mimeType, width, height)
 
     private fun ByteArray.sha256(): String {
         val bytes = MessageDigest
@@ -784,10 +816,6 @@ class TagEditorRepository internal constructor(
     )
 
     companion object {
-        private const val FRONT_COVER_PICTURE_TYPE = 3
-        private const val DEFAULT_COLOUR_DEPTH = 24
-        private const val DEFAULT_INDEXED_COLOUR_COUNT = 0
-
         private const val MAX_ARTWORK_SIZE_PX = 1000
         private const val ARTWORK_JPEG_QUALITY = 90
         private const val OPTIMIZED_ARTWORK_MIME_TYPE = "image/jpeg"
