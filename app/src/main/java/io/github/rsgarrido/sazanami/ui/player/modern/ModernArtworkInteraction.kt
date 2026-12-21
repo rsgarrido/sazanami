@@ -20,7 +20,7 @@ internal fun modernArtworkClickCallback(
     carousel: ModernArtworkCarouselState,
     hasVisibleOwner: Boolean
 ): ((Song) -> Unit)? {
-    fun eligible() = hasVisibleOwner && displayedSong.albumArtUri != null &&
+    fun eligible() = hasVisibleOwner && displayedSong.displayArtworkUri != null &&
             displayedSong.membershipKey() == currentSong.membershipKey() && carousel.isIdle &&
             canOpenArtworkAtExpandedEndpoint(player, lyrics)
     if (onViewArtwork == null || !eligible()) return null

@@ -294,7 +294,7 @@ class MusicOverlayState internal constructor(
         destinationState(transientDestination, MusicOverlayDestination.ARTWORK_VIEWER)
 
     internal fun openArtworkViewer(song: Song): Boolean {
-        val uri = song.albumArtUri ?: return false
+        val uri = song.displayArtworkUri ?: return false
         dismissNowPlayingDetails()
         artworkViewerRequest = NowPlayingArtworkViewerRequest(song, uri)
         isArtworkViewerVisible.value = true

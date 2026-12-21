@@ -49,7 +49,7 @@ internal class AlbumPresentationMetadataRepository(context: Context) {
             val releaseYear = async { getReleaseYear(album) }
             val audioQuality = async { getAudioQualitySummary(album.songs) }
             val artworkAccent = async {
-                getArtworkAccentArgb(album.songs.firstOrNull()?.albumArtUri)
+                getArtworkAccentArgb(album.songs.firstOrNull()?.displayArtworkUri)
             }
 
             AlbumPresentationMetadata(

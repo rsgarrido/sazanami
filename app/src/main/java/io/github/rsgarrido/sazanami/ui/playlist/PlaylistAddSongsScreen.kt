@@ -174,7 +174,7 @@ internal fun PlaylistAddSongsScreen(
                             ListItem(
                                 leadingContent = {
                                     AsyncImage(
-                                        model = song.albumArtUri,
+                                        model = song.displayArtworkUri,
                                         contentDescription = null,
                                         modifier = Modifier
                                             .size(52.dp)

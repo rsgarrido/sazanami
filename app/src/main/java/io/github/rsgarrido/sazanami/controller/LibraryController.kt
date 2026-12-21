@@ -8,6 +8,17 @@ import android.os.SystemClock
 import android.content.pm.ApplicationInfo
 import androidx.room.withTransaction
 import io.github.rsgarrido.sazanami.data.EditableSongTags
+import io.github.rsgarrido.sazanami.data.AlbumArtworkAssignment
+import io.github.rsgarrido.sazanami.data.AlbumArtworkRepository
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSideResolver
+import io.github.rsgarrido.sazanami.data.ManagedAlbumArtworkUris
+import io.github.rsgarrido.sazanami.data.ResolvedAlbumArtworkSides
+import io.github.rsgarrido.sazanami.data.ResolvedLibraryAlbum
+import io.github.rsgarrido.sazanami.data.albumArtworkIdentities
+import io.github.rsgarrido.sazanami.data.appliedAlbumArtworkAssignments
+import io.github.rsgarrido.sazanami.data.managedFrontArtworkByMembership
+import io.github.rsgarrido.sazanami.data.resolveLibraryAlbums
+import io.github.rsgarrido.sazanami.data.withManagedAlbumArtwork
 import io.github.rsgarrido.sazanami.data.ArtworkResolutionCache
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.ArtistPictureReplacements
@@ -103,6 +114,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
@@ -168,6 +180,20 @@ class LibraryController(
     private val artistVisualAssetStore = VisualAssetStore(applicationContext)
     private val artistPictureReplacements = ArtistPictureReplacements.coordinator
     private val localArtistArtworkStore = LocalArtistArtworkStore(applicationContext)
+    private val albumArtworkRepository = AlbumArtworkRepository(appDatabase)
+    private val managedAlbumArtworkUris = ManagedAlbumArtworkUris(applicationContext)
+
+    /** The stored album artwork assignments, once read; null until the first read. */
+    @Volatile private var albumArtworkAssignments: List<AlbumArtworkAssignment>? = null
+
+    /**
+     * The app-managed front artwork applied at the last full publication, by membership key, so
+     * progressive batches (same songs) show it without regrouping the library on the main thread.
+     */
+    @Volatile private var managedFrontArtwork: Map<String, Uri> = emptyMap()
+
+    /** The last folder artwork walk and its tree, kept in memory only for back artwork lookups. */
+    @Volatile private var latestFolderArtwork: Pair<Uri, FolderArtworkSnapshot>? = null
     private var refreshJob: Job? = null
     private var progressiveEnrichmentJob: Job? = null
     private var reconciliationJob: Job? = null
@@ -263,6 +289,14 @@ class LibraryController(
             }
         }
         coroutineScope.launch {
+            // Assignment, replacement and removal (and backup restores) all change this table.
+            albumArtworkRepository.observeAll().distinctUntilChanged().collect { assignments ->
+                val previous = albumArtworkAssignments
+                albumArtworkAssignments = assignments
+                if (previous != assignments) republishEffectiveAlbumArtwork()
+            }
+        }
+        coroutineScope.launch {
             collectProductionListeningHistory(
                 history = listeningStatsRepository.observeProductionHistory(),
                 library = historyLibrarySnapshot
@@ -351,8 +385,60 @@ class LibraryController(
         return true
     }
 
+    /**
+     * Both sides of the library album [albumKey] (its grouping key) for artwork viewers, each on
+     * its own chain (see [AlbumArtworkSideResolver]); null when the album is not in the library.
+     * Files are read only here, on demand: typed embedded back covers are cached per file
+     * revision, and folder back covers come from the last folder artwork walk.
+     */
+    suspend fun resolveAlbumArtwork(albumKey: String): ResolvedAlbumArtworkSides? =
+        resolveAlbumArtworkWhere { album -> album.key == albumKey }
+
+    /** [resolveAlbumArtwork] for the library album that [song] belongs to. */
+    suspend fun resolveAlbumArtworkFor(song: Song): ResolvedAlbumArtworkSides? {
+        val membershipKey = song.membershipKey()
+        return resolveAlbumArtworkWhere { album ->
+            album.songs.any { candidate -> candidate.membershipKey() == membershipKey }
+        }
+    }
+
+    private suspend fun resolveAlbumArtworkWhere(
+        predicate: (ResolvedLibraryAlbum) -> Boolean
+    ): ResolvedAlbumArtworkSides? = withContext(Dispatchers.IO) {
+        val albums = resolveLibraryAlbums(_uiState.value.songs)
+        val album = albums.firstOrNull(predicate) ?: return@withContext null
+        // Bound against the whole library, so an ambiguous assignment is never applied.
+        val identities = albumArtworkIdentities(albums)
+        val applied = identities[album.key]?.let { identity ->
+            appliedAlbumArtworkAssignments(
+                ownerKey = identity.ownerKey,
+                assignments = currentAlbumArtworkAssignments(),
+                library = identities.values
+            )
+        }.orEmpty()
+        val embedded = EmbeddedArtworkResolver(applicationContext)
+        val folder = folderArtworkForBackCovers()
+        AlbumArtworkSideResolver(
+            managedUri = managedAlbumArtworkUris::uriFor,
+            embeddedBack = embedded::resolveBack,
+            folderBack = { song -> folder?.resolveBack(song) }
+        ).resolve(album, applied)
+    }
+
+    /** The last folder artwork walk of the current tree; walked once, on demand, if there is none. */
+    private fun folderArtworkForBackCovers(): FolderArtworkResolver? {
+        val tree = folderArtworkTreeUri ?: return null
+        val snapshot = latestFolderArtwork?.takeIf { (walkedTree, _) -> walkedTree == tree }?.second
+            ?: FolderArtworkResolver.scan(applicationContext, tree)?.also { walked ->
+                rememberFolderArtwork(tree, walked)
+            }
+            ?: return null
+        return FolderArtworkResolver(applicationContext, tree, snapshot)
+    }
+
     fun setFolderArtworkTreeUri(uri: Uri?) {
         folderArtworkTreeUri = uri
+        if (latestFolderArtwork?.first != uri) latestFolderArtwork = null
         val hadArtwork = _uiState.value.localArtistArtwork.isNotEmpty()
         updateState { copy(localArtistArtwork = emptyMap()) }
         if (hadArtwork) PlaybackLibraryBridge.notifyCatalogArtworkChanged()
@@ -397,6 +483,7 @@ class LibraryController(
                         val tree = folderArtworkTreeUri
                         val snapshot = FolderArtworkResolver.scan(applicationContext, tree)
                             ?: FolderArtworkSnapshot.EMPTY
+                        rememberFolderArtwork(tree, snapshot)
                         val cachedSongs = libraryCacheRepository.getAllCachedSongs()
                         val selectedCachedSongs = cachedSongs.filter { song ->
                             folderSelection.includes(song.folderPath)
@@ -1592,6 +1679,7 @@ class LibraryController(
             val tree = folderArtworkTreeUri
             val snapshot = folderSnapshot ?: FolderArtworkResolver.scan(applicationContext, tree)
                 ?: FolderArtworkSnapshot.EMPTY
+            rememberFolderArtwork(tree, snapshot)
             val embeddedResolver = EmbeddedArtworkResolver(applicationContext)
             val folderResolver = FolderArtworkResolver(
                 context = applicationContext,
@@ -1738,18 +1826,21 @@ class LibraryController(
         ) {
             return
         }
+        // The same songs as the last full publication: its app-managed artwork still applies.
+        val managed = managedFrontArtwork
+        val effectiveSongs = updatedSongs.withManagedAlbumArtwork(managed)
         referenceSongsSnapshot = replaceSelectedSongReferences(
             referenceSongs = referenceSongsSnapshot,
-            selectedSongs = updatedSongs
+            selectedSongs = effectiveSongs
         )
         updateState {
             copy(
-                songs = updatedSongs,
-                recentlyAddedSongs = recentlyAddedSongs
+                songs = effectiveSongs,
+                recentlyAddedSongs = recentlyAddedSongs.withManagedAlbumArtwork(managed)
             )
         }
-        PlaybackLibraryBridge.updateSongs(updatedSongs)
-        playbackController.handleLibrarySongsChanged(updatedSongs)
+        PlaybackLibraryBridge.updateSongs(effectiveSongs)
+        playbackController.handleLibrarySongsChanged(effectiveSongs)
     }
 
     private fun launchProtectedRefresh(
@@ -1810,10 +1901,88 @@ class LibraryController(
         reconcilePlayback: Boolean,
         traceName: String = PerformanceTraceNames.LIBRARY_PUBLICATION
     ) = libraryPublicationMutex.withLock {
+        publishLibraryDataLocked(
+            libraryData = withEffectiveAlbumArtwork(libraryData),
+            reconcilePlayback = reconcilePlayback,
+            traceName = traceName,
+            artworkOnly = false
+        )
+    }
+
+    /**
+     * Publishes the current library again with the current app-managed album artwork, after an
+     * assignment, replacement or removal. Only presentation changes: the same songs are handed to
+     * playback, which refreshes the current item's metadata in place (no restart, the queue and
+     * position are kept). Loading and refresh progress are left as they are.
+     */
+    private fun republishEffectiveAlbumArtwork() {
+        coroutineScope.launch {
+            libraryPublicationMutex.withLock {
+                val state = _uiState.value
+                if (!state.hasPublishedInitialLibraryState || permissionGate.tokenOrNull() == null) {
+                    return@withLock
+                }
+                val current = MusicLibraryData(
+                    songs = state.songs,
+                    libraryFolders = state.folders,
+                    referenceSongs = referenceSongsSnapshot
+                )
+                publishLibraryDataLocked(
+                    libraryData = withEffectiveAlbumArtwork(current),
+                    reconcilePlayback = true,
+                    traceName = PerformanceTraceNames.LIBRARY_PUBLICATION,
+                    artworkOnly = true
+                )
+            }
+        }
+    }
+
+    /**
+     * [libraryData] with the app-managed front artwork of its albums, as display-only overlay
+     * ([Song.managedAlbumArtworkUri]); the file-derived artwork is never changed. On failure the
+     * library is published with its file-derived artwork only.
+     */
+    private suspend fun withEffectiveAlbumArtwork(libraryData: MusicLibraryData): MusicLibraryData =
+        withContext(Dispatchers.IO) {
+            val managed = try {
+                managedFrontArtworkByMembership(
+                    songs = libraryData.songs,
+                    assignments = currentAlbumArtworkAssignments(),
+                    availableUri = managedAlbumArtworkUris::uriFor
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                Log.w("LibraryController", "Album artwork could not be applied.", exception)
+                emptyMap()
+            }
+            managedFrontArtwork = managed
+            libraryData.withManagedAlbumArtwork(managed)
+        }
+
+    private suspend fun currentAlbumArtworkAssignments(): List<AlbumArtworkAssignment> =
+        albumArtworkAssignments ?: albumArtworkRepository.getAll().also { loaded ->
+            if (albumArtworkAssignments == null) albumArtworkAssignments = loaded
+        }
+
+    /** Keeps a completed walk of the current tree; a failed walk (EMPTY) is walked again on demand. */
+    private fun rememberFolderArtwork(tree: Uri?, snapshot: FolderArtworkSnapshot) {
+        latestFolderArtwork = tree
+            ?.takeIf { it == folderArtworkTreeUri && snapshot !== FolderArtworkSnapshot.EMPTY }
+            ?.let { it to snapshot }
+    }
+
+    private suspend fun publishLibraryDataLocked(
+        libraryData: MusicLibraryData,
+        reconcilePlayback: Boolean,
+        traceName: String,
+        artworkOnly: Boolean
+    ) {
         val hasChanged = withContext(Dispatchers.Default) {
             publicationTracker.shouldPublish(libraryData)
         }
         if (!hasChanged) {
+            if (artworkOnly) return
             updateState {
                 copy(
                     lastRefreshSummary = lastLibraryRefreshResult?.toUiSummary(),
@@ -1822,7 +1991,7 @@ class LibraryController(
                     errorMessage = null
                 )
             }
-            return@withLock
+            return
         }
         val indexStartedAt = SystemClock.elapsedRealtime()
         val (indexedSnapshot, recentlyAddedSongs) = withContext(Dispatchers.Default) {
@@ -1847,7 +2016,8 @@ class LibraryController(
             reconcilePlayback,
             indexedSnapshot,
             recentlyAddedSongs,
-            traceName
+            traceName,
+            keepProgress = artworkOnly
         )
         debugLibraryTiming(
             "library-publication-complete trace=$traceName elapsedMs=" +
@@ -1861,7 +2031,8 @@ class LibraryController(
         reconcilePlayback: Boolean,
         indexedSnapshot: IndexedLibrarySnapshot,
         recentlyAddedSongs: List<Song>,
-        traceName: String
+        traceName: String,
+        keepProgress: Boolean = false
     ) = tracePerformance(traceName) {
         songReferenceIndex = indexedSnapshot.index
         referenceSongsSnapshot = libraryData.referenceSongs.toList()
@@ -1893,9 +2064,9 @@ class LibraryController(
                 unresolvedPlaylistRowCount = current.unresolvedPlaylistRowCount,
                 unresolvedListeningHistoryCount = current.unresolvedListeningHistoryCount,
                 lastRefreshResult = lastLibraryRefreshResult,
-                isLoading = false,
-                isRefreshing = false,
-                errorMessage = null
+                isLoading = keepProgress && current.isLoading,
+                isRefreshing = keepProgress && current.isRefreshing,
+                errorMessage = if (keepProgress) current.errorMessage else null
             )
         }
         PlaybackLibraryBridge.updateSongs(publishedSongs)
@@ -1973,6 +2144,7 @@ class LibraryController(
             val folderScanStartedAt = SystemClock.elapsedRealtime()
             val snapshot = FolderArtworkResolver.scan(applicationContext, tree)
                 ?: FolderArtworkSnapshot.EMPTY
+            rememberFolderArtwork(tree, snapshot)
             debugLibraryTiming(
                 "folder-artwork-scan elapsedMs=${SystemClock.elapsedRealtime() - folderScanStartedAt} " +
                     "candidates=${snapshot.artists.size} scan=$scanNumber"

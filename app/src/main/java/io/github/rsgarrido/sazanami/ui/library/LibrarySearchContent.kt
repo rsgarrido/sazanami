@@ -255,12 +255,12 @@ private fun SearchEntityRow(
         }) },
         leadingContent = {
             when (result) {
-                is LibrarySearchResult.Album -> AsyncImage(result.album.songs.firstOrNull()?.albumArtUri,
+                is LibrarySearchResult.Album -> AsyncImage(result.album.songs.firstOrNull()?.displayArtworkUri,
                     stringResource(R.string.core_artwork_for, title), modifier = artworkModifier, contentScale = ContentScale.Crop,
                     error = painterResource(android.R.drawable.ic_media_play),
                     placeholder = painterResource(android.R.drawable.ic_media_play))
                 is LibrarySearchResult.Artist -> ArtistPicture(result.artist.identity,
-                    result.artist.songs.firstOrNull()?.albumArtUri, stringResource(R.string.core_artwork_for, title), artworkModifier)
+                    result.artist.songs.firstOrNull()?.displayArtworkUri, stringResource(R.string.core_artwork_for, title), artworkModifier)
                 is LibrarySearchResult.PlaylistItem -> PlaylistArtwork(result.playlist, stringResource(R.string.core_artwork_for, result.title), artworkModifier)
                 is LibrarySearchResult.Track -> Unit
             }
@@ -272,7 +272,7 @@ private fun SearchEntityRow(
                         is LibrarySearchResult.Album -> albumActionSheetTarget(
                             albumTitle = result.title,
                             subtitle = result.album.artistText,
-                            artworkUri = result.album.songs.firstOrNull()?.albumArtUri,
+                            artworkUri = result.album.songs.firstOrNull()?.displayArtworkUri,
                             albumSongs = result.album.songs,
                             onPlayClick = { _, tracks -> onPlaySongsClick(tracks, PlaybackShuffleMode.OFF) },
                             onShuffleClick = { _, tracks -> onPlaySongsClick(tracks, PlaybackShuffleMode.SONGS) },
@@ -287,7 +287,7 @@ private fun SearchEntityRow(
                         is LibrarySearchResult.Artist -> artistActionSheetTarget(
                             artistName = result.title,
                             subtitle = artistActionSubtitle,
-                            artworkUri = result.artist.songs.firstOrNull()?.albumArtUri,
+                            artworkUri = result.artist.songs.firstOrNull()?.displayArtworkUri,
                             artistIdentity = result.artist.identity,
                             hasCustomPicture = result.artist.key in pictureUi.assignments,
                             onChoosePicture = pictureUi.onChoosePicture,

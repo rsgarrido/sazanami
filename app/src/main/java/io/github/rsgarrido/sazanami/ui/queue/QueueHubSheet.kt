@@ -654,7 +654,7 @@ private fun QueueHubCard(
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(
-                    model = queue.representativeTrack?.albumArtUri,
+                    model = queue.representativeTrack?.displayArtworkUri,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     error = painterResource(AndroidR.drawable.ic_media_play),
@@ -865,7 +865,7 @@ private fun QueueHubEntryRowContent(
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
-            model = entry.song?.albumArtUri,
+            model = entry.song?.displayArtworkUri,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             error = painterResource(AndroidR.drawable.ic_media_play),

@@ -95,7 +95,7 @@ fun AddToAnotherQueueDialog(
                         ListItem(
                             leadingContent = {
                                 AsyncImage(
-                                    model = queue.representativeTrack?.albumArtUri,
+                                    model = queue.representativeTrack?.displayArtworkUri,
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     error = painterResource(R.drawable.ic_media_play),

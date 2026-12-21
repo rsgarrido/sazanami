@@ -130,7 +130,7 @@ fun PlaylistSongList(
                 ListItem(
                     leadingContent = {
                         AsyncImage(
-                            model = song.albumArtUri,
+                            model = song.displayArtworkUri,
                             contentDescription = stringResource(AppR.string.playlist_album_art_for, song.title),
                             modifier = Modifier
                                 .size(56.dp)
@@ -265,7 +265,7 @@ fun PlaylistSongList(
                             actionSheetTarget = LibraryItemActionSheetTarget(
                                 title = song.title.ifBlank { resources.getString(AppR.string.playlist_unknown_title) },
                                 subtitle = subtitleParts.joinToString(" • "),
-                                artworkUri = song.albumArtUri,
+                                artworkUri = song.displayArtworkUri,
                                 artworkDescription = resources.getString(AppR.string.playlist_album_art_for, song.title),
                                 actions = actions
                             )

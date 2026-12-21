@@ -41,7 +41,7 @@ internal fun canOpenArtworkAtExpandedEndpoint(
 
 @Composable
 internal fun Modifier.artworkViewerClick(song: Song?, onViewArtwork: ((Song) -> Unit)?): Modifier =
-    if (song?.albumArtUri == null || onViewArtwork == null) this else
+    if (song?.displayArtworkUri == null || onViewArtwork == null) this else
         testTag(ArtworkViewerEntryTag).clickable(
             role = Role.Button,
             onClickLabel = stringResource(R.string.player_view_artwork),

@@ -30,7 +30,7 @@ data class AutoBrowseNode(
     val subtitle: String? = null,
     val subtitleFallback: AutoBrowseSubtitleFallback? = null,
     val song: Song? = null,
-    val artworkUri: Uri? = song?.albumArtUri,
+    val artworkUri: Uri? = song?.displayArtworkUri,
     val children: List<AutoBrowseNode> = emptyList(),
     val browsableChildrenStyle: AutoBrowseContentStyle? = null,
     val playableChildrenStyle: AutoBrowseContentStyle? = null
@@ -145,11 +145,11 @@ private fun songNode(song: Song, parentId: String) = AutoBrowseNode(
     title = song.title,
     subtitle = song.artist.ifBlank { "Unknown Artist" },
     song = song,
-    artworkUri = song.albumArtUri
+    artworkUri = song.displayArtworkUri
 )
 
 private fun firstArtworkUri(songs: List<Song>): Uri? =
-    songs.asSequence().mapNotNull(Song::albumArtUri).firstOrNull()
+    songs.asSequence().mapNotNull(Song::displayArtworkUri).firstOrNull()
 
 private fun songCountSubtitle(count: Int): String =
     if (count == 1) "1 song" else "$count songs"

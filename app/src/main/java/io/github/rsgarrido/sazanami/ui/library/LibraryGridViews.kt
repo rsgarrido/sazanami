@@ -167,7 +167,7 @@ fun SongGrid(
             val isSelectionSelected = selectionActive &&
                 song.membershipKey() in selectionUi.state.selectedKeys
             LibraryGridCard(
-                artworkUri = song.albumArtUri,
+                artworkUri = song.displayArtworkUri,
                 unresolvedNull = song.hasUnresolvedLibraryArtwork(),
                 artworkDescription = stringResource(R.string.library_song_album_art_for, song.title),
                 title = song.title.ifBlank { stringResource(R.string.library_song_unknown_title) },
@@ -298,7 +298,7 @@ fun AlbumGridScreen(
                         albumActionSheetTarget(
                             albumTitle = album.title,
                             subtitle = album.artistText,
-                            artworkUri = album.songs.firstOrNull()?.albumArtUri,
+                            artworkUri = album.songs.firstOrNull()?.displayArtworkUri,
                             albumSongs = album.songs,
                             onPlayClick = onAlbumPlayClick,
                             onShuffleClick = onAlbumShuffleClick,
@@ -346,7 +346,7 @@ fun AlbumGridScreen(
             key = { album -> album.key }
         ) { album ->
             val title = album.localizedTitle(resources)
-            val artworkModel = album.songs.firstOrNull()?.albumArtUri
+            val artworkModel = album.songs.firstOrNull()?.displayArtworkUri
             val artworkRequest = rememberLibraryArtworkRequest(
                 ownerType = LibraryArtworkOwnerType.ALBUM,
                 ownerKey = album.key,
@@ -407,7 +407,7 @@ fun AlbumGridScreen(
                     actionSheetTarget = albumActionSheetTarget(
                         albumTitle = album.title,
                         subtitle = "${album.artistText} • $songCountText",
-                        artworkUri = album.songs.firstOrNull()?.albumArtUri,
+                        artworkUri = album.songs.firstOrNull()?.displayArtworkUri,
                         albumSongs = album.songs,
                         onPlayClick = onAlbumPlayClick,
                         onShuffleClick = onAlbumShuffleClick,
@@ -511,7 +511,7 @@ fun ArtistGridScreen(
                 artist.songs.size
             )
             LibraryGridCard(
-                artworkUri = artist.songs.firstOrNull()?.albumArtUri,
+                artworkUri = artist.songs.firstOrNull()?.displayArtworkUri,
                 artworkDescription = stringResource(R.string.library_artist_artwork_for, name),
                 artworkContent = {
                     LibrarySharedArtworkSource(
@@ -526,11 +526,11 @@ fun ArtistGridScreen(
                             LibrarySharedArtworkSourceSlotTreatment.NEUTRAL_SURFACE,
                         hasResolvedArtwork = artist.key in artistPictureUi.assignments ||
                                 artist.key in artistPictureUi.localArtwork ||
-                                artist.songs.firstOrNull()?.albumArtUri != null
+                                artist.songs.firstOrNull()?.displayArtworkUri != null
                     ) { artworkModifier ->
                         ArtistPicture(
                             identity = artist.identity,
-                            fallbackModel = artist.songs.firstOrNull()?.albumArtUri,
+                            fallbackModel = artist.songs.firstOrNull()?.displayArtworkUri,
                             unresolvedFallbackArtwork = artist.songs.firstOrNull()
                                 .hasUnresolvedLibraryArtwork(),
                             neutralWhileLoading = true,
@@ -549,7 +549,7 @@ fun ArtistGridScreen(
                     actionSheetTarget = artistActionSheetTarget(
                         artistName = artist.name,
                         subtitle = songCountText,
-                        artworkUri = artist.songs.firstOrNull()?.albumArtUri,
+                        artworkUri = artist.songs.firstOrNull()?.displayArtworkUri,
                         artistIdentity = artist.identity,
                         hasCustomPicture = artist.key in artistPictureUi.assignments,
                         onChoosePicture = artistPictureUi.onChoosePicture,

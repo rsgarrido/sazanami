@@ -23,7 +23,7 @@ internal class StatisticsArtworkIndex(songs: List<Song>) {
     init {
         val albumTitleArtwork = mutableMapOf<String, MutableSet<Uri>>()
         songs.forEach { song ->
-            val artwork = song.albumArtUri ?: return@forEach
+            val artwork = song.displayArtworkUri ?: return@forEach
             artworkByContentUri.putIfAbsent(song.uri.toString(), artwork)
             trackArtwork.putIfAbsent(
                 TrackMetadataKey(

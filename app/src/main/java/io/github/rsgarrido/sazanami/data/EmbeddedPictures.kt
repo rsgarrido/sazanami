@@ -263,9 +263,10 @@ internal data class TypedEmbeddedArtwork(
 )
 
 /**
- * Read-only: identifies the front and back cover embedded in an audio file. It never writes,
- * and it is not used by production artwork resolution yet (that is integrated separately), so
- * existing artwork behavior is unchanged.
+ * Read-only: identifies the front and back cover embedded in an audio file. It never writes.
+ * Production artwork resolution uses it through [EmbeddedArtworkResolver]: the front cover for
+ * library artwork (so a typed back cover is never shown as the front) and the back cover for
+ * album artwork viewers.
  *
  * [read] accepts an explicit extension so read-only `/proc/self/fd` paths work, as in
  * [EmbeddedArtworkResolver]. Returns null when the file cannot be read.

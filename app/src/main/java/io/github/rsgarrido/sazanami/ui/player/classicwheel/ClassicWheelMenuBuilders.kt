@@ -138,7 +138,7 @@ fun buildClassicWheelAlbumCarouselItems(
         ClassicWheelAlbumCarouselItem(
             title = albumGroup.title,
             artist = albumGroup.artist,
-            albumArtUri = albumGroup.songs.firstOrNull()?.albumArtUri
+            albumArtUri = albumGroup.songs.firstOrNull()?.displayArtworkUri
         )
     }
 }

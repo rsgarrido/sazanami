@@ -733,6 +733,7 @@ internal fun MusicScreen(
                 BatchMetadataEditorContext.Album(
                     albumKey = album.key,
                     title = album.title,
+                    // Metadata editors show the file-derived artwork, never app-managed artwork.
                     artworkUri = album.songs.firstOrNull()?.albumArtUri?.toString()
                 )
             )

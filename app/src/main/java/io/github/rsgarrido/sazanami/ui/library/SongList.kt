@@ -200,7 +200,7 @@ fun SongList(
                         )
                     } else {
                         LibraryArtworkImage(
-                            model = song.albumArtUri,
+                            model = song.displayArtworkUri,
                             unresolvedNull = neutralArtworkWhileLoading &&
                                 song.hasUnresolvedLibraryArtwork(),
                             contentDescription = stringResource(AppR.string.library_song_album_art_for, song.title),
@@ -412,7 +412,7 @@ internal fun songActionSheetTarget(
     return LibraryItemActionSheetTarget(
         title = song.title.ifBlank { resolveString(AppR.string.library_song_unknown_title) },
         subtitle = subtitle,
-        artworkUri = song.albumArtUri,
+        artworkUri = song.displayArtworkUri,
         artworkDescription = resolveArtworkDescription(song.title),
         actions = buildList {
             add(

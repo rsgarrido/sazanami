@@ -123,7 +123,7 @@ internal fun ModernPlayerArtworkPages(
     val separateViewerRegion = immersiveHeight != null && immersiveTrackDetailsInset > 0.dp
     val viewerSong = if (separateViewerRegion && onViewArtwork != null && carouselState.isIdle &&
         fitFrameProgress == 1f) {
-        carouselItems.firstOrNull { it.isCurrent }?.song?.takeIf { it.albumArtUri != null }
+        carouselItems.firstOrNull { it.isCurrent }?.song?.takeIf { it.displayArtworkUri != null }
     } else null
     Box(
         modifier = modifier.fillMaxSize().then(if (immersiveHeight != null) Modifier.clipToBounds() else Modifier),
@@ -468,14 +468,14 @@ internal fun ModernPlayerAlbumImage(
     decoratePainter: ((Painter) -> Painter)? = null
 ) {
     val context = LocalContext.current
-    val artworkIdentity = currentSong.albumArtUri?.toString()?.takeIf(String::isNotBlank)
+    val artworkIdentity = currentSong.displayArtworkUri?.toString()?.takeIf(String::isNotBlank)
     val requestPolicy = modernArtworkRequestPolicy(
         expandedTargetSizePx = requestSizePx,
         artworkIdentity = artworkIdentity
     )
-    val request = remember(currentSong.albumArtUri, requestPolicy) {
+    val request = remember(currentSong.displayArtworkUri, requestPolicy) {
         ImageRequest.Builder(context)
-            .data(currentSong.albumArtUri)
+            .data(currentSong.displayArtworkUri)
             .crossfade(transitionDurationMillis)
             .placeholder(AndroidR.drawable.ic_media_play)
             .error(AndroidR.drawable.ic_media_play)

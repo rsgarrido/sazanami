@@ -377,7 +377,7 @@ private fun PocketDiscArtwork(
     ) {
         if (!transitionOwnsArtwork) {
             RetainedArtworkImage(
-                model = song?.albumArtUri,
+                model = song?.displayArtworkUri,
             contentDescription = stringResource(R.string.player_current_album_artwork),
                 contentScale = ContentScale.Fit,
                 error = painterResource(AndroidR.drawable.ic_media_play),

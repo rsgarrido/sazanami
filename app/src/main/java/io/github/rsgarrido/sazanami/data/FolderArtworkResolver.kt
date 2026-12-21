@@ -19,7 +19,7 @@ internal data class FolderArtworkSnapshot(
     val complete: Boolean = true,
     /**
      * Back cover files per relative directory, found by the same walk (see
-     * [albumBackArtworkFilenamePriority]). Not used by production artwork resolution yet.
+     * [albumBackArtworkFilenamePriority]). Used only for back artwork, never as a front cover.
      */
     val backCovers: Map<String, Uri> = emptyMap()
 ) {

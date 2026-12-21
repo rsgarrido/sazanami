@@ -150,7 +150,7 @@ private fun PocketAdvanceArchiveArtwork(
     onActivateAlbum: (String) -> Unit, modifier: Modifier
 ) {
     val colors = LocalPocketAdvancePalette.current
-    val uri = album?.songs?.firstOrNull()?.albumArtUri?.takeIf { isPocketAdvanceArchiveArtworkSchemeLocal(it.scheme) }
+    val uri = album?.songs?.firstOrNull()?.displayArtworkUri?.takeIf { isPocketAdvanceArchiveArtworkSchemeLocal(it.scheme) }
     val sharedRequest = rememberLibraryArtworkRequest(LibraryArtworkOwnerType.ALBUM, album?.key.orEmpty(), uri, VisualAssetVariant.DISPLAY)
     // A fixed decode size avoids resizing/redecoding the cover on every opening-animation frame.
     val request = remember(sharedRequest) { sharedRequest?.newBuilder()?.size(512)?.crossfade(false)?.build() }

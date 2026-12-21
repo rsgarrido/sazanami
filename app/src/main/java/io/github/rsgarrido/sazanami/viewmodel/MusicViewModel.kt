@@ -33,6 +33,7 @@ import io.github.rsgarrido.sazanami.data.ArtistFolderArtworkToken
 import io.github.rsgarrido.sazanami.data.LocalReconciliationTarget
 import io.github.rsgarrido.sazanami.data.ListeningHistoryAutomaticReconciler
 import io.github.rsgarrido.sazanami.data.Song
+import io.github.rsgarrido.sazanami.data.ResolvedAlbumArtworkSides
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecovery
@@ -613,6 +614,18 @@ class MusicViewModel(
         viewModelScope.launch { appPreferencesRepository.setShowNotCountedPlays(show) }
     }
 
+    /**
+     * Front and back artwork of a library album (by grouping key), for album and Now Playing
+     * artwork viewers; see [LibraryController.resolveAlbumArtwork].
+     */
+    internal suspend fun resolveAlbumArtwork(albumKey: String): ResolvedAlbumArtworkSides? =
+        libraryController.resolveAlbumArtwork(albumKey)
+
+    /** Front and back artwork of the library album that [song] belongs to. */
+    internal suspend fun resolveAlbumArtworkFor(song: Song): ResolvedAlbumArtworkSides? =
+        libraryController.resolveAlbumArtworkFor(song)
+
+    /** Metadata editors read the file-derived artwork ([Song.albumArtUri]), never app-managed artwork. */
     fun readEditableSongTags(song: Song): EditableSongTags = tagEditorRepository.readTags(song)
 
     fun getTagEditingIssue(song: Song): TagEditorResult? =

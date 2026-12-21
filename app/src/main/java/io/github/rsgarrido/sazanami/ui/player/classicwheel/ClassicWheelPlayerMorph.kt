@@ -183,7 +183,7 @@ private fun ClassicWheelMorphSharedContent(
     val density = LocalDensity.current
     val artworkRadius = (8f - 5f * progress).coerceAtLeast(3f).dp
     RetainedArtworkImage(
-        model = song.albumArtUri,
+        model = song.displayArtworkUri,
         contentDescription = stringResource(R.string.player_album_art_for, song.title),
         modifier = Modifier
             .offset { IntOffset(geometry.artwork.left.roundToInt(), geometry.artwork.top.roundToInt()) }

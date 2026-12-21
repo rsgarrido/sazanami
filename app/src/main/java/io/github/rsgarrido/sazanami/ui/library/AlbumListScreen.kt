@@ -103,7 +103,7 @@ fun AlbumListScreen(
                         albumActionSheetTarget(
                             albumTitle = album.title,
                             subtitle = album.artistText,
-                            artworkUri = album.songs.firstOrNull()?.albumArtUri,
+                            artworkUri = album.songs.firstOrNull()?.displayArtworkUri,
                             albumSongs = album.songs,
                             onPlayClick = onAlbumPlayClick,
                             onShuffleClick = onAlbumShuffleClick,
@@ -148,7 +148,7 @@ fun AlbumListScreen(
             val artworkRequest = rememberLibraryArtworkRequest(
                 ownerType = LibraryArtworkOwnerType.ALBUM,
                 ownerKey = album.key,
-                model = firstSong?.albumArtUri,
+                model = firstSong?.displayArtworkUri,
                 variant = VisualAssetVariant.THUMBNAIL
             )
             val albumSubtitle = pluralStringResource(
@@ -233,7 +233,7 @@ fun AlbumListScreen(
                             actionSheetTarget = albumActionSheetTarget(
                                 albumTitle = album.title,
                                 subtitle = albumSubtitle,
-                                artworkUri = firstSong?.albumArtUri,
+                                artworkUri = firstSong?.displayArtworkUri,
                                 albumSongs = album.songs,
                                 onPlayClick = onAlbumPlayClick,
                                 onShuffleClick = onAlbumShuffleClick,

@@ -123,7 +123,7 @@ fun AlbumDetailScreen(
     }
     LaunchedEffect(metadataKey) {
         val artworkAccentArgb = metadataRepository.getArtworkAccentArgb(
-            album.songs.firstOrNull()?.albumArtUri
+            album.songs.firstOrNull()?.displayArtworkUri
         )
         presentationMetadata = presentationMetadata.copy(
             artworkAccentArgb = artworkAccentArgb
@@ -233,7 +233,7 @@ fun AlbumDetailScreen(
                     actionSheetTarget = albumActionSheetTarget(
                         albumTitle = album.title,
                         subtitle = actionSheetSubtitle,
-                        artworkUri = songs.firstOrNull()?.albumArtUri,
+                        artworkUri = songs.firstOrNull()?.displayArtworkUri,
                         albumSongs = songs,
                         onPlayClick = { _, _ -> onPlayAllClick() },
                         onShuffleClick = { _, _ -> onShuffleAllClick() },
@@ -359,7 +359,7 @@ private fun AlbumDetailHero(
     onShuffleClick: () -> Unit,
     onAddToPlaylistClick: () -> Unit
 ) {
-    val artworkModel = album.songs.firstOrNull()?.albumArtUri
+    val artworkModel = album.songs.firstOrNull()?.displayArtworkUri
     val title = album.localizedTitle(LocalResources.current)
     val artworkRequest = rememberLibraryArtworkRequest(
         ownerType = LibraryArtworkOwnerType.ALBUM,

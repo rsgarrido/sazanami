@@ -33,8 +33,21 @@ data class Song(
     /** Embedded disc number when available. MediaStore track-number encoding remains supported. */
     val discNumber: Int? = null,
     /** Embedded total disc count when available. */
-    val discTotal: Int? = null
+    val discTotal: Int? = null,
+    /**
+     * The app-managed front artwork of the song's album, applied for display only (see
+     * [withManagedAlbumArtwork]). Never persisted, exported or written to files: [albumArtUri]
+     * always remains the file-derived (embedded or folder) artwork, which metadata editors use.
+     */
+    val managedAlbumArtworkUri: Uri? = null
 ) {
+    /**
+     * The front artwork to display: the album's app-managed artwork, otherwise the file-derived
+     * artwork, otherwise none (the caller's placeholder).
+     */
+    val displayArtworkUri: Uri?
+        get() = managedAlbumArtworkUri ?: albumArtUri
+
     /** Warmed by [SongReferenceIndex] off the main thread for cheap UI membership checks. */
     internal val cachedIdentity: SongIdentity by lazy(LazyThreadSafetyMode.PUBLICATION) {
         buildSongIdentity(this)

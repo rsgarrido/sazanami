@@ -291,9 +291,9 @@ private fun PocketFlipArtwork(
             .pocketFlipArtworkFrameFinish(),
         contentAlignment = Alignment.Center
     ) {
-        if (renderContent && song?.albumArtUri != null) {
+        if (renderContent && song?.displayArtworkUri != null) {
             RetainedArtworkImage(
-                model = song.albumArtUri,
+                model = song.displayArtworkUri,
             contentDescription = stringResource(R.string.player_current_album_artwork),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier

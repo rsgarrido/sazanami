@@ -97,7 +97,7 @@ private fun RetroRackSharedContent(
         .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
         .size(with(density) { rect.width.toDp() }, with(density) { rect.height.toDp() })
     RetainedArtworkImage(
-        model = song.albumArtUri,
+        model = song.displayArtworkUri,
         contentDescription = stringResource(R.string.player_album_art_for, song.title),
         contentScale = ContentScale.Crop,
         error = painterResource(android.R.drawable.ic_media_play),

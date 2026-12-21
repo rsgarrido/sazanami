@@ -215,7 +215,7 @@ private fun QueuedSongRow(
     ListItem(
         leadingContent = {
             AsyncImage(
-                model = song.albumArtUri,
+                model = song.displayArtworkUri,
                 contentDescription = stringResource(R.string.core_artwork_for, title),
                 modifier = Modifier
                     .size(56.dp)
@@ -288,7 +288,7 @@ private fun UpcomingSongRow(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 AsyncImage(
-                    model = song.albumArtUri,
+                    model = song.displayArtworkUri,
                     contentDescription = stringResource(R.string.core_artwork_for, title),
                     modifier = Modifier
                         .size(48.dp)

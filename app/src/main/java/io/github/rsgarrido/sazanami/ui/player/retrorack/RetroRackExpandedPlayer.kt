@@ -307,7 +307,7 @@ private fun MainDeck(
             ) {
                 if (sharedOwner == RetroRackSharedOwner.EXPANDED) {
                     RetainedArtworkImage(
-                        model = currentSong?.albumArtUri,
+                        model = currentSong?.displayArtworkUri,
             contentDescription = stringResource(R.string.player_current_album_artwork),
                         modifier = Modifier.fillMaxSize()
                     )

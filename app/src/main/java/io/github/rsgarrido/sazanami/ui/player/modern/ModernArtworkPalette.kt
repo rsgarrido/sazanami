@@ -58,7 +58,7 @@ data class ModernAlbumGradientColors(
 )
 
 internal fun modernArtworkPaletteCacheKey(song: Song): String? =
-    song.albumArtUri?.toString()?.takeIf(String::isNotBlank)
+    song.displayArtworkUri?.toString()?.takeIf(String::isNotBlank)
 
 internal class BoundedArtworkPaletteCache(
     private val maximumSize: Int
@@ -138,7 +138,7 @@ internal class ModernArtworkPaletteRepository private constructor(
         return withContext(Dispatchers.IO) {
             cache.loadMissing(key, { ModernArtworkPalette.fallback(fallbackAccent) }) {
                 val request = ImageRequest.Builder(context)
-                    .data(song.albumArtUri)
+                    .data(song.displayArtworkUri)
                     .size(PALETTE_BITMAP_SIZE)
                     .allowHardware(false)
                     .build()

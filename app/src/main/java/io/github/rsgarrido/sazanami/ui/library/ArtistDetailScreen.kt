@@ -189,7 +189,7 @@ fun ArtistDetailScreen(
                 actionSheetTarget = artistActionSheetTarget(
                     artistName = artistName,
                     subtitle = subtitle,
-                    artworkUri = artistSongs.firstOrNull()?.albumArtUri,
+                    artworkUri = artistSongs.firstOrNull()?.displayArtworkUri,
                     artistIdentity = artistGroup.identity,
                     hasCustomPicture = artistGroup.key in artistPictureUi.assignments,
                     onChoosePicture = artistPictureUi.onChoosePicture,
@@ -255,7 +255,7 @@ fun ArtistDetailScreen(
                             Box {
                                 ArtistPicture(
                                     identity = artistGroup.identity,
-                                    fallbackModel = artistSongs.firstOrNull()?.albumArtUri,
+                                    fallbackModel = artistSongs.firstOrNull()?.displayArtworkUri,
                                     contentDescription = stringResource(R.string.library_artist_picture_of, displayName),
                                     modifier = Modifier
                                         .size(artistImageSize)
@@ -418,7 +418,7 @@ fun ArtistDetailScreen(
                             actionSheetTarget = albumActionSheetTarget(
                                 albumTitle = album.title,
                                 subtitle = actionSheetSubtitle,
-                                artworkUri = firstSong?.albumArtUri,
+                                artworkUri = firstSong?.displayArtworkUri,
                                 albumSongs = album.songs,
                                 onPlayClick = { _, songs ->
                                     onPlayAlbumClick(songs)
@@ -522,7 +522,7 @@ private fun ArtistAlbumCard(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
             )
             AsyncImage(
-                model = album.songs.firstOrNull()?.albumArtUri,
+                model = album.songs.firstOrNull()?.displayArtworkUri,
                 contentDescription = stringResource(R.string.library_album_art_for, title),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop

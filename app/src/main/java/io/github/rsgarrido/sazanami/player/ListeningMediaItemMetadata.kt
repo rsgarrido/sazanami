@@ -127,7 +127,8 @@ internal fun Song.toPlayableMediaItem(
         .setTitle(title)
         .setArtist(artist)
         .setAlbumTitle(album)
-        .setArtworkUri(albumArtUri)
+        // App-managed album artwork when assigned, else the file-derived artwork.
+        .setArtworkUri(displayArtworkUri)
         .setExtras(extras)
         .build()
 

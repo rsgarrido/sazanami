@@ -18,7 +18,7 @@ import io.github.rsgarrido.sazanami.data.Song
 
 /** A null URI remains provisional until artwork enrichment has checked the song. */
 internal fun Song?.hasUnresolvedLibraryArtwork(): Boolean =
-    this != null && albumArtUri == null &&
+    this != null && displayArtworkUri == null &&
         artworkEnrichmentVersion < CURRENT_ARTWORK_ENRICHMENT_VERSION
 
 /** Uses the existing Coil request, showing the missing-artwork visual only after resolution. */
