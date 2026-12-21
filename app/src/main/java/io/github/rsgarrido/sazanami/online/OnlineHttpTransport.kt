@@ -19,9 +19,10 @@ import java.net.SocketTimeoutException
  * [OnlineAuthorizationTicket] for its feature; nothing in the app calls this yet.
  *
  * Authorization is checked before validating the URL, before every connection (including each
- * redirect hop), after the response headers, after the body is read, and once more before the
- * result is returned. A watchdog also follows [OnlineAccessPolicy.access] for the whole request
- * and aborts the active connection the moment the ticket stops being valid, so revocation
+ * redirect hop) is prepared and again immediately before it is opened, once it is established and
+ * before the response is asked for, after the response headers, after the body is read, and once
+ * more before the result is returned. A watchdog also follows [OnlineAccessPolicy.access] for the
+ * whole request and aborts the active connection when the ticket stops being valid, so revocation
  * interrupts blocking I/O rather than waiting for a timeout. A body read under a ticket that is no
  * longer valid is handed to [OnlineBodyReader.discard] and never returned.
  *
@@ -151,8 +152,14 @@ class OnlineHttpTransport internal constructor(
             }
             var bounded: BoundedInputStream? = null
             try {
+                // Revocation may have happened since the check above, e.g. while the network state
+                // was read, and the watchdog that reports it may not have run yet.
+                if (!policy.isValid(ticket)) return failure(OnlineFailureReason.AUTHORIZATION_REVOKED)
                 onConnectionAttempt()
-                exchange.connect()
+                exchange.connect(beforeRequest = {
+                    // Or while the connection was being established.
+                    if (call.isAborted || !policy.isValid(ticket)) throw RequestRefusedException()
+                })
                 call.abortedResult()?.let { return it }
                 val status = exchange.statusCode
                 if (status in REDIRECT_STATUSES) {
@@ -208,6 +215,8 @@ class OnlineHttpTransport internal constructor(
                 }
                 call.holdPending { reader.discard(body) }
                 return OnlineHttpResult.Success(body, status, contentType, headers, endpoint.host)
+            } catch (_: RequestRefusedException) {
+                return call.abortedResult() ?: failure(OnlineFailureReason.AUTHORIZATION_REVOKED)
             } catch (error: IOException) {
                 call.abortedResult()?.let { return it }
                 return when {
@@ -249,6 +258,9 @@ class OnlineHttpTransport internal constructor(
 
 private fun failure(reason: OnlineFailureReason, cause: Throwable? = null) =
     OnlineHttpResult.Failure(reason, cause)
+
+/** Stops an exchange whose request was aborted or lost its authorization while connecting. */
+private class RequestRefusedException : IOException("Request refused")
 
 /** Per-request abort state shared by the watchdog and the I/O thread. */
 internal class OnlineCall {

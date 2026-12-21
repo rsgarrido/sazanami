@@ -273,13 +273,17 @@ class CoverArtArchiveClientTest {
         }
 
     @Test fun revocationBetweenHopsStopsBeforeTheArchive() = onlineClientTest(folder.root, record = consent) { env ->
-        env.respond({
-            // Revoked while the first hop is in flight.
-            runBlocking { env.policy.setFeatureEnabled(album, false) }
-            redirect(STORED_LISTING)()
-        })
+        val first = FakeOnlineHttpExchange(
+            statusCode = 307,
+            headers = mapOf("Location" to STORED_LISTING),
+            // The first hop has answered with its redirect.
+            onHeader = { name -> if (name == "Location") runBlocking { env.policy.setFeatureEnabled(album, false) } }
+        )
+        env.respond({ first }, json(listing(image())))
         assertSame(OnlineOperationResult.NotAuthorized, env.list())
-        assertEquals(listOf("coverartarchive.org"), env.connector.hosts)
+        assertTrue("The first hop must have connected", first.connected && first.requested)
+        assertEquals("The second hop must not be prepared", listOf("coverartarchive.org"), env.connector.hosts)
+        assertTrue(first.closed)
     }
 
     @Test fun cancellationDuringTheSecondHopAbortsItAndKeepsNothing() = onlineClientTest(folder.root, record = consent) { env ->

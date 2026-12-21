@@ -25,9 +25,13 @@ interface OnlineHttpConnector {
 
 /** One HTTP GET exchange. */
 interface OnlineHttpExchange : Closeable {
-    /** Blocking: sends the request and reads the status line and headers. */
+    /**
+     * Blocking: establishes the connection, sends the request and reads the status line and
+     * headers. [beforeRequest] runs once the connection is established and before the response is
+     * asked for; if it throws, the exchange goes no further and the exception is passed on.
+     */
     @Throws(IOException::class)
-    fun connect()
+    fun connect(beforeRequest: () -> Unit)
 
     val statusCode: Int
     val headers: Map<String?, List<String>>
@@ -39,7 +43,9 @@ interface OnlineHttpExchange : Closeable {
     fun body(): InputStream
 
     /**
-     * Aborts the exchange from any thread, unblocking a pending connect or read. Idempotent.
+     * Aborts the exchange from any thread, unblocking a pending connect or read. Permanent and
+     * idempotent: an exchange cancelled before or while it connects does not go on to ask for a
+     * response.
      */
     fun cancel()
 
@@ -67,13 +73,28 @@ class HttpsUrlConnectionConnector : OnlineHttpConnector {
     }
 }
 
+/**
+ * The platform ignores disconnect() until connect() has set up its internals, so a cancellation
+ * arriving earlier would be lost. It is therefore remembered here and checked around connect().
+ */
 internal class HttpsUrlConnectionExchange(internal val connection: HttpsURLConnection) : OnlineHttpExchange {
+    // Guards only [cancelled], never I/O. A cancel() that connect() did not see is ordered after
+    // the preceding connection work, so its disconnect() finds the established connection.
+    private val cancellationLock = Any()
+    private var cancelled = false
     @Volatile private var stream: InputStream? = null
     @Volatile private var status = -1
 
-    override fun connect() {
+    override fun connect(beforeRequest: () -> Unit) {
+        throwIfCancelled()
         connection.connect()
+        beforeRequest()
+        throwIfCancelled()
         status = connection.responseCode
+    }
+
+    private fun throwIfCancelled() {
+        if (synchronized(cancellationLock) { cancelled }) throw IOException("Canceled")
     }
 
     override val statusCode: Int get() = status
@@ -86,6 +107,7 @@ internal class HttpsUrlConnectionExchange(internal val connection: HttpsURLConne
 
     // disconnect() closes the socket, which is how a blocked connect or read is interrupted.
     override fun cancel() {
+        synchronized(cancellationLock) { cancelled = true }
         connection.disconnect()
     }
 
