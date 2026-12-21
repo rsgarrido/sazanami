@@ -53,15 +53,20 @@ sealed class CoverArtDownloadResult {
  * Downloads one listed image into staging and verifies its bytes with [OnlineImageInspector].
  * Anything unacceptable is deleted immediately and reported. Nothing is decoded, imported or
  * assigned here.
+ *
+ * `stageImage` is where the bytes come from: the archive, unless a debug build's synthetic source
+ * stages its own. Whatever it is, what it staged passes the same verification.
  */
 internal object CoverArtDownloader {
     suspend fun download(
         operation: OnlineOperationScope,
         image: CoverArtImage,
         size: CoverArtSize,
-        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        stageImage: suspend (OnlineOperationScope, CoverArtImage, CoverArtSize) -> OnlineCatalogResult<OnlineStagedFile> =
+            CoverArtArchiveClient::stageImage
     ): CoverArtDownloadResult {
-        val staged = when (val result = CoverArtArchiveClient.stageImage(operation, image, size)) {
+        val staged = when (val result = stageImage(operation, image, size)) {
             is OnlineCatalogResult.Found -> result.value
             OnlineCatalogResult.NotFound -> return CoverArtDownloadResult.NotFound
             is OnlineCatalogResult.Failed -> return CoverArtDownloadResult.Failed(result.failure)

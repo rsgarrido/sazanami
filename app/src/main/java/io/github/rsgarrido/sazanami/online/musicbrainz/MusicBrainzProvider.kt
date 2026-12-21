@@ -29,7 +29,7 @@ import io.github.rsgarrido.sazanami.online.OnlineTransmittedData
  *
  * That review covered the artist fields only. The release fields read for album artwork
  * ([RELEASE_FEATURES]) and the release endpoints still have to be checked against the published
- * terms before any build offers them; no source, setting or entry point does yet.
+ * terms before any build offers them; the album artwork availability offers them in none yet.
  */
 object MusicBrainzProvider {
     const val ID = "musicbrainz"

@@ -45,10 +45,12 @@ class CoverArtImage internal constructor(
      * pending. A review of the catalog entry only, never a permission to use the image.
      */
     val isCommunityApproved: Boolean?,
+    /** The editors' free-text remark about the image, exactly as stated. Untrusted text. */
+    val comment: String?,
     /** Sizes the listing names. Other sizes are not requested. */
     val availableSizes: Set<CoverArtSize>
 ) {
-    /** Never includes identifiers. */
+    /** Never includes identifiers or the comment. */
     override fun toString(): String =
         "CoverArtImage($types, front=$isFront, back=$isBack, approved=$isCommunityApproved, sizes=$availableSizes)"
 }

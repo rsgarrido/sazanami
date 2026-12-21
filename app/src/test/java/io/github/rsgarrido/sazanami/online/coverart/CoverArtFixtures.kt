@@ -32,6 +32,7 @@ internal object CoverArtFixtures {
         front: String? = "true",
         back: String? = "false",
         approved: String? = "true",
+        comment: String? = "\"\"",
         thumbnails: String? = thumbnails("250", "500", "1200", "small", "large")
     ): String = listOfNotNull(
         id?.let { "\"id\":$it" },
@@ -40,8 +41,8 @@ internal object CoverArtFixtures {
         back?.let { "\"back\":$it" },
         approved?.let { "\"approved\":$it" },
         thumbnails?.let { "\"thumbnails\":$it" },
+        comment?.let { "\"comment\":$it" },
         "\"image\":\"http://example.invalid/never-followed.jpg\"",
-        "\"comment\":\"\"",
         "\"edit\":1"
     ).joinToString(",", "{", "}")
 
@@ -55,6 +56,7 @@ internal object CoverArtFixtures {
         isFront = true,
         isBack = false,
         isCommunityApproved = true,
+        comment = null,
         availableSizes = sizes
     )
 }

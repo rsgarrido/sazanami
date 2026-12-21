@@ -70,6 +70,7 @@ object CoverArtResponseParser {
             isFront = fields["front"].optionalBoolean(),
             isBack = fields["back"].optionalBoolean(),
             isCommunityApproved = fields["approved"].optionalBoolean(),
+            comment = fields["comment"].optionalText(MAX_TEXT_FIELD_LENGTH),
             availableSizes = SIZE_KEYS.filterValues { keys ->
                 keys.any { thumbnails?.get(it).optionalText(MAX_TEXT_FIELD_LENGTH) != null }
             }.keys.toSet()

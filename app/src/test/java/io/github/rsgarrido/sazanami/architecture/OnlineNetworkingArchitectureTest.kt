@@ -164,7 +164,8 @@ class OnlineNetworkingArchitectureTest {
         val catalogSources = sources.filterKeys { path -> CATALOG_PACKAGES.any(path::startsWith) }
         listOf(
             MUSICBRAINZ_PROVIDER, WIKIMEDIA_PROVIDER, COVER_ART_PROVIDER,
-            MUSICBRAINZ_CLIENT, WIKIMEDIA_CLIENT, COVER_ART_CLIENT, ARTIST_PICTURE_SOURCE
+            MUSICBRAINZ_CLIENT, WIKIMEDIA_CLIENT, COVER_ART_CLIENT, ARTIST_PICTURE_SOURCE,
+            ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_DISCOVERY, ALBUM_ARTWORK_PREVIEW
         ).forEach { path ->
             assertTrue("Expected $path to be found", path in catalogSources)
         }
@@ -202,30 +203,108 @@ class OnlineNetworkingArchitectureTest {
 
     @Test
     fun albumArtworkHasNoEntryPointYet() {
-        // The MusicBrainz and Cover Art Archive clients exist, but no source, session, setting or
-        // build type starts them, so no build can offer the feature or ask consent for it.
+        // The clients, the source and the session exist, but nothing composes a session and no
+        // setting lists the category, so no build can offer the feature or ask consent for it.
         assertEquals(
-            setOf(MUSICBRAINZ_PROVIDER, COVER_ART_PROVIDER),
+            setOf(MUSICBRAINZ_PROVIDER, COVER_ART_PROVIDER, ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_SEARCH_CONTROLLER),
             sources.filter { (_, s) -> Regex("""\bOnlineFeature\s*\.\s*ALBUM_ARTWORK\b""").containsMatchIn(s.code) }.keys
         )
         val releaseCalls = Regex("""\b(searchReleases|lookupRelease)\s*\(""")
         assertEquals(
-            setOf(MUSICBRAINZ_CLIENT, "online/musicbrainz/MusicBrainzRequests.kt"),
+            setOf(
+                MUSICBRAINZ_CLIENT, "online/musicbrainz/MusicBrainzRequests.kt",
+                ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_DISCOVERY, ALBUM_ARTWORK_SEARCH_CONTROLLER
+            ),
             sources.filter { (_, s) -> releaseCalls.containsMatchIn(s.code) }.keys
         )
         listOf("debug", "release", "benchmark").forEach { buildType ->
             assertFalse(releaseCalls.containsMatchIn(buildTypeSource(buildType, ARTIST_PICTURES_DEVELOPMENT_HOOK).code))
         }
         val coverArt = Regex("""\bCoverArt\w*|\bonline\.coverart\b""")
+        val featurePackages = listOf(ALBUM_ARTWORK_PACKAGE, ALBUM_ARTWORK_SEARCH_PACKAGE)
         assertEquals(
-            "Nothing outside its package uses the Cover Art Archive",
+            "Only album artwork discovery uses the Cover Art Archive",
             emptySet<String>(),
-            sources.filter { (path, s) -> !path.startsWith(COVER_ART_PACKAGE) && coverArt.containsMatchIn(s.code) }.keys
+            sources.filter { (path, s) ->
+                (featurePackages + COVER_ART_PACKAGE).none(path::startsWith) && coverArt.containsMatchIn(s.code)
+            }.keys
         )
-        listOf("debug", "release", "benchmark").forEach { buildType ->
-            val users = buildTypeSources(buildType).filter { (_, s) -> coverArt.containsMatchIn(s.code) || releaseCalls.containsMatchIn(s.code) }
-            assertEquals("$buildType must not register album artwork", emptySet<String>(), users.keys)
+        val feature = Regex("""\bOnlineAlbumArtwork\w*|\bMusicBrainzCoverArtSource\b|\bonline\.albumartwork(search)?\b""")
+        assertEquals(
+            "Nothing outside its packages refers to online album artwork",
+            emptySet<String>(),
+            sources.filter { (path, s) -> featurePackages.none(path::startsWith) && feature.containsMatchIn(s.code) }.keys
+        )
+        val sessions = Regex("""(?<!class )\bOnlineAlbumArtworkSearchController\s*\(""")
+        assertEquals("No session is composed yet", emptySet<String>(), sources.filter { (_, s) -> sessions.containsMatchIn(s.code) }.keys)
+        mapOf("debug" to setOf(ALBUM_ARTWORK_DEVELOPMENT_HOOK), "release" to emptySet<String>(), "benchmark" to emptySet<String>())
+            .forEach { (buildType, expected) ->
+                val users = buildTypeSources(buildType)
+                    .filter { (_, s) -> coverArt.containsMatchIn(s.code) || releaseCalls.containsMatchIn(s.code) }
+                assertEquals("$buildType may use album artwork only in its hook", expected, users.keys)
+            }
+    }
+
+    @Test
+    fun onlineAlbumArtworkStaysReleaseBlockedAndSyntheticResultsStayInDebugBuilds() {
+        assertTrue(Regex("""\bPROVIDER_APPROVED_FOR_RELEASE\s*=\s*false\b""").containsMatchIn(source(ALBUM_ARTWORK_SOURCE).code))
+        val noSource = Regex("""\bval\s+source\s*:\s*OnlineAlbumArtworkSource\?\s*=\s*null\b""")
+        listOf("release", "benchmark").forEach { buildType ->
+            val hook = buildTypeSource(buildType, ALBUM_ARTWORK_DEVELOPMENT_HOOK)
+            assertTrue("$buildType must declare no development source", noSource.containsMatchIn(hook.code))
+            assertFalse("$buildType must not contain synthetic results", Regex("""\bSynthetic\w*""").containsMatchIn(hook.code))
         }
+        val debug = buildTypeSource("debug", ALBUM_ARTWORK_DEVELOPMENT_HOOK)
+        assertTrue(
+            Regex("""\bval\s+source\s*:\s*OnlineAlbumArtworkSource\?\s*=\s*SyntheticOnlineAlbumArtworkSource\b""").containsMatchIn(debug.code)
+        )
+        // Synthetic results are made up locally: no request, transport or client of any kind.
+        val networking = Regex(
+            """\b(MusicBrainzClient|CoverArtArchiveClient|MusicBrainzRequests|CoverArtRequests|OnlineHttpTransport|""" +
+                """OnlineHttpConnector|OnlineOperationManager|OnlineAccessPolicy|HttpsURLConnection|HttpURLConnection|""" +
+                """URLConnection|Socket|okhttp3|OkHttp\w*|GlobalScope)\b|\.\s*(request|stage|fetchBytes)\s*\("""
+        )
+        assertFalse(networking.containsMatchIn(debug.code))
+        assertTrue(debug.strings.none { Regex("""(?i)\b(https?|wss?|ftp)://""").containsMatchIn(it) })
+        assertEquals(
+            emptySet<String>(),
+            sources.filter { (_, s) -> Regex("""\bSyntheticOnlineAlbumArtworkSource\b""").containsMatchIn(s.code) }.keys
+        )
+    }
+
+    @Test
+    fun albumArtworkSessionsReachProvidersOnlyThroughExplicitOperations() {
+        val featureSources = sources.filterKeys { path ->
+            path.startsWith(ALBUM_ARTWORK_PACKAGE) || path.startsWith(ALBUM_ARTWORK_SEARCH_PACKAGE)
+        }
+        assertTrue("Expected the album artwork session sources", ALBUM_ARTWORK_SEARCH_CONTROLLER in featureSources)
+        // No infrastructure of their own, and no assignment, persistence, backup, embedding,
+        // image loading or artist picture code.
+        val outOfScope = Regex(
+            """\b(OnlineHttpTransport|OnlineHttpConnector|OnlineHttpRequest|OnlineProviderThrottle|OnlineSearchCache|""" +
+                """OnlineDownloadStaging|OnlineAccessPolicy|GlobalScope|getInstance|peekInstance|Log|println|printStackTrace|""" +
+                """AlbumArtworkRepository|AlbumArtworkAssignment\w*|AlbumArtworkManagement\w*|ArtistPicture\w*|Wikimedia\w*|""" +
+                """Commons\w*|VisualAsset\w*|AppDatabase|\w+Dao|Backup\w*|JournaledFileCommit|TagEditorRepository|""" +
+                """LibraryController|ContentResolver|contentResolver|Uri|URL|BitmapFactory|ImageRequest|AsyncImage|coil3?)\b"""
+        )
+        assertEquals(emptySet<String>(), featureSources.filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys)
+        val clients = Regex("""\b(MusicBrainzClient|CoverArtArchiveClient)\s*\.""")
+        assertEquals(setOf(ALBUM_ARTWORK_SOURCE), featureSources.filter { (_, s) -> clients.containsMatchIn(s.code) }.keys)
+
+        val controller = source(ALBUM_ARTWORK_SEARCH_CONTROLLER).code
+        // Search, the chosen release's artwork, and the chosen image: three explicit operations.
+        assertEquals(3, Regex("""\bmanager\s*\.\s*start\s*\(""").findAll(controller).count())
+        assertEquals(3, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*ALBUM_ARTWORK\b""").findAll(controller).count())
+        assertEquals(1, Regex("""\bsource\s*\.\s*searchReleases\s*\(\s*this\b""").findAll(controller).count())
+        assertEquals(1, Regex("""\bOnlineAlbumArtworkDiscoverer\s*\.\s*discover\s*\(""").findAll(controller).count())
+        assertEquals(1, Regex("""\bOnlineAlbumArtworkPreviews\s*\.\s*acquire\s*\(""").findAll(controller).count())
+        assertFalse(Regex("""\bsource\s*(\.|::)\s*(lookupRelease|listArtwork|stageImage)\b""").containsMatchIn(controller))
+        // Discovery never downloads, and image bytes are reached only through the verifying downloader.
+        assertFalse(Regex("""\b(stageImage|CoverArtDownloader)\b""").containsMatchIn(source(ALBUM_ARTWORK_DISCOVERY).code))
+        assertTrue(
+            Regex("""\bCoverArtDownloader\s*\.\s*download\s*\([^)]*source::stageImage""")
+                .containsMatchIn(source(ALBUM_ARTWORK_PREVIEW).code)
+        )
     }
 
     @Test
@@ -726,12 +805,19 @@ class OnlineNetworkingArchitectureTest {
         const val COVER_ART_REQUESTS = "online/coverart/CoverArtRequests.kt"
         const val COVER_ART_CLIENT = "online/coverart/CoverArtArchiveClient.kt"
         const val COVER_ART_DOWNLOAD = "online/coverart/CoverArtDownload.kt"
+        const val ALBUM_ARTWORK_PACKAGE = "online/albumartwork/"
+        const val ALBUM_ARTWORK_SOURCE = "online/albumartwork/OnlineAlbumArtworkSource.kt"
+        const val ALBUM_ARTWORK_DISCOVERY = "online/albumartwork/OnlineAlbumArtworkDiscovery.kt"
+        const val ALBUM_ARTWORK_PREVIEW = "online/albumartwork/OnlineAlbumArtworkPreview.kt"
+        const val ALBUM_ARTWORK_DEVELOPMENT_HOOK = "online/albumartwork/OnlineAlbumArtworkDevelopment.kt"
+        const val ALBUM_ARTWORK_SEARCH_PACKAGE = "online/albumartworksearch/"
+        const val ALBUM_ARTWORK_SEARCH_CONTROLLER = "online/albumartworksearch/OnlineAlbumArtworkSearchController.kt"
         const val IMAGES_PACKAGE = "online/images/"
         const val IMAGE_INSPECTOR = "online/images/OnlineImageInspector.kt"
         const val MUSICBRAINZ_RELEASE_PARSER = "online/musicbrainz/MusicBrainzReleaseParser.kt"
         const val MUSICBRAINZ_RELEASE_MODELS = "online/musicbrainz/MusicBrainzReleaseModels.kt"
         val CATALOG_PACKAGES = listOf("online/catalog/", "online/musicbrainz/", "online/wikimedia/", "online/artistpictures/",
-            IMAGES_PACKAGE, COVER_ART_PACKAGE)
+            IMAGES_PACKAGE, COVER_ART_PACKAGE, ALBUM_ARTWORK_PACKAGE)
     }
 
     /** Kotlin source split into code (comments and literals removed) and string literal contents. */

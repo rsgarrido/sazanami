@@ -17,7 +17,7 @@ import io.github.rsgarrido.sazanami.online.images.OnlineImageInspector
  * release groups, whose artwork is chosen from another edition, are not used.
  *
  * NOT APPROVED FOR ANY RELEASE. The integration is approved for implementation and synthetic
- * testing only, and nothing in the app calls it. Open before it may be offered:
+ * testing only; the album artwork availability offers it in no build. Open before it may be:
  *
  * - Storage redirects. Requests are answered with a redirect to archive.org (see
  *   [CoverArtRequests] for the exact destinations accepted). archive.org is expected to redirect

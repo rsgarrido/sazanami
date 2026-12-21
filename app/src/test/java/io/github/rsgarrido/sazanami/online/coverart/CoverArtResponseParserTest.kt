@@ -70,6 +70,17 @@ class CoverArtResponseParserTest {
         assertTrue(parsed(image(types = "[]", front = "true")).types.isEmpty())
     }
 
+    @Test fun commentsAreKeptExactlyAsStated() {
+        val commented = parsed(image(comment = "\" Obi & <b>spine</b> \""))
+        assertEquals(" Obi & <b>spine</b> ", commented.comment)
+        assertFalse("No comments in logs", "$commented".contains("Obi"))
+        listOf(null, "null", "\"\"", "\"  \"").forEach { assertNull(parsed(image(comment = it)).comment) }
+        // Like any other field of the wrong form, a comment that cannot be shown rejects its record.
+        val result = parse(listing(image(), image(id = OTHER_IMAGE, comment = "\"a\\u0000b\""), image(id = OTHER_IMAGE, comment = "42")))
+        assertEquals(listOf(IMAGE), result.images.map { it.id.value })
+        assertEquals(2, result.skippedRecords)
+    }
+
     @Test fun onlyStatedSupportedSizesAreAvailable() {
         assertEquals(setOf(CoverArtSize.SMALL, CoverArtSize.LARGE), parsed(image(thumbnails = thumbnails("250", "1200"))).availableSizes)
         assertEquals("Deprecated names", setOf(CoverArtSize.SMALL, CoverArtSize.MEDIUM), parsed(image(thumbnails = thumbnails("small", "large"))).availableSizes)
