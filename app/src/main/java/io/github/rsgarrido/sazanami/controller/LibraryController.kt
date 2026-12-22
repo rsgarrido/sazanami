@@ -140,6 +140,16 @@ internal suspend fun <T> runLibraryScanOffMain(block: suspend () -> T): T {
     return withContext(Dispatchers.IO) { block() }
 }
 
+/** Whether a song in both lists has another file state (size or modification time) in [current]. */
+internal fun anySongFileChanged(previous: List<Song>, current: List<Song>): Boolean {
+    if (previous === current || previous.isEmpty()) return false
+    val before = previous.associateBy(Song::id)
+    return current.any { song ->
+        val known = before[song.id] ?: return@any false
+        known.dateModifiedEpochSeconds != song.dateModifiedEpochSeconds || known.fileSizeBytes != song.fileSizeBytes
+    }
+}
+
 internal class LibraryPublicationTracker {
     private var lastSnapshot: MusicLibraryData? = null
 
@@ -210,8 +220,9 @@ class LibraryController(
 
     /**
      * Changes whenever the stored album artwork assignments change (an assignment, replacement or
-     * removal, here or by a backup restore), so viewers of back artwork, which is not part of the
-     * published songs, resolve again.
+     * removal, here or by a backup restore), and when the library is published with a music file
+     * that changed, whose embedded artwork may have too. Viewers of back artwork, which is not
+     * part of the published songs, then resolve again.
      */
     val albumArtworkRevision: StateFlow<Int> = _albumArtworkRevision.asStateFlow()
 
@@ -2267,6 +2278,10 @@ class LibraryController(
                     "referenceSongs=${libraryData.referenceSongs.size} " +
                     "visibleSongs=${libraryData.songs.size}"
         )
+        val previousSongs = _uiState.value.songs
+        val filesChanged = !artworkOnly && withContext(Dispatchers.Default) {
+            anySongFileChanged(previousSongs, libraryData.songs)
+        }
         val publicationStartedAt = SystemClock.elapsedRealtime()
         publishLibrarySnapshot(
             libraryData,
@@ -2276,6 +2291,7 @@ class LibraryController(
             traceName,
             keepProgress = artworkOnly
         )
+        if (filesChanged) _albumArtworkRevision.update { it + 1 }
         debugLibraryTiming(
             "library-publication-complete trace=$traceName elapsedMs=" +
                     "${SystemClock.elapsedRealtime() - publicationStartedAt} " +

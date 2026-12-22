@@ -22,6 +22,9 @@ internal enum class ArtworkWriteRefusal(
     /** The front cover cannot be told apart from the file's other embedded pictures. */
     AMBIGUOUS_FRONT_COVER(false),
 
+    /** A back cover was to be added, and the file has no usable front cover. Never for other edits. */
+    NO_FRONT_COVER(false),
+
     /**
      * The container, or this file's layout of it, is not one whose audio can be proven unchanged
      * by an artwork write ([AudioContainerLayout]); text-only editing is unaffected.
@@ -29,7 +32,7 @@ internal enum class ArtworkWriteRefusal(
     UNSUPPORTED_FORMAT(false),
 
     /**
-     * The edited private copy did not hold exactly the intended change (text, front cover, every
+     * The edited private copy did not hold exactly the intended change (text, cover, every
      * other picture in order, all other metadata, and the audio). The same edit would fail again.
      */
     VERIFICATION_FAILED(false),
@@ -104,7 +107,8 @@ internal class ArtworkMetadataFileWriter(
         change: FrontArtworkChange,
         textEditsMatch: (File) -> Boolean
     ): ArtworkWriteResult = commitChange(
-        file, identity, textEdits, change, AudioFileRevision(file.length(), file.lastModified()), NotCancellable, textEditsMatch
+        file, identity, textEdits, FrontPictureEdit(change), AudioFileRevision(file.length(), file.lastModified()),
+        NotCancellable, textEditsMatch
     )
 
     /**
@@ -118,13 +122,79 @@ internal class ArtworkMetadataFileWriter(
         change: FrontArtworkChange,
         reviewed: AudioFileRevision,
         guard: EmbeddedLyricsWriteGuard
-    ): ArtworkWriteResult = commitChange(file, identity, emptyMap(), change, reviewed, guard) { true }
+    ): ArtworkWriteResult = commitChange(file, identity, emptyMap(), FrontPictureEdit(change), reviewed, guard) { true }
+
+    /**
+     * [writeReviewed] for making [artwork] the typed back cover of [file] beside its front cover
+     * ([EmbeddedBackArtworkEditor]): MP3 and FLAC only, and the front cover must be usable.
+     */
+    fun writeReviewedBack(
+        file: File,
+        identity: EmbeddedLyricsTargetIdentity,
+        artwork: FrontArtworkImageData,
+        reviewed: AudioFileRevision,
+        guard: EmbeddedLyricsWriteGuard
+    ): ArtworkWriteResult {
+        if (!supportsBackCover(file.extension)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
+        return commitChange(file, identity, emptyMap(), BackPictureEdit(artwork), reviewed, guard) { true }
+    }
+
+    /** The picture part of an edit: applied to the private copy's tag, then checked in what was written. */
+    private abstract class PictureEdit {
+        /** Why [apply] declined. */
+        var refusal: FrontArtworkRefusal? = null
+            protected set
+
+        /** Changes [tag], read from [staged], in memory; false leaves it untouched. */
+        abstract fun apply(tag: Tag, staged: File): Boolean
+
+        /** Whether the written [tag] holds exactly the pictures [apply] intended. */
+        abstract fun verify(tag: Tag?): Boolean
+    }
+
+    private class FrontPictureEdit(private val change: FrontArtworkChange) : PictureEdit() {
+        private var expectation: FrontArtworkExpectation? = null
+
+        override fun apply(tag: Tag, staged: File): Boolean =
+            when (val applied = EmbeddedFrontArtworkEditor.apply(tag, change)) {
+                is FrontArtworkEditResult.Applied -> {
+                    expectation = applied.expectation
+                    true
+                }
+                is FrontArtworkEditResult.Refused -> {
+                    refusal = applied.reason
+                    false
+                }
+            }
+
+        override fun verify(tag: Tag?): Boolean =
+            expectation?.let { expected -> EmbeddedFrontArtworkEditor.verify(tag, expected) } == true
+    }
+
+    private class BackPictureEdit(private val artwork: FrontArtworkImageData) : PictureEdit() {
+        private var expectation: BackArtworkExpectation? = null
+
+        override fun apply(tag: Tag, staged: File): Boolean =
+            when (val applied = EmbeddedBackArtworkEditor.apply(tag, staged, artwork)) {
+                is BackArtworkEditResult.Applied -> {
+                    expectation = applied.expectation
+                    true
+                }
+                is BackArtworkEditResult.Refused -> {
+                    refusal = applied.reason
+                    false
+                }
+            }
+
+        override fun verify(tag: Tag?): Boolean =
+            expectation?.let { expected -> EmbeddedBackArtworkEditor.verify(tag, expected) } == true
+    }
 
     private fun commitChange(
         file: File,
         identity: EmbeddedLyricsTargetIdentity,
         textEdits: Map<FieldKey, MetadataTextEdit>,
-        change: FrontArtworkChange,
+        pictures: PictureEdit,
         expectedState: AudioFileRevision,
         guard: EmbeddedLyricsWriteGuard,
         textEditsMatch: (File) -> Boolean
@@ -134,20 +204,12 @@ internal class ArtworkMetadataFileWriter(
         if (!layoutSupported(file, format)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
         val playbackKeys = PlaybackFileUsage.keys(identity.contentUri.ifBlank { null }, file)
         if (playback.isHeld(playbackKeys)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.PLAYBACK_CONFLICT)
-        var refusal: FrontArtworkRefusal? = null
-        var expectation: FrontArtworkExpectation? = null
 
         val edit = object : JournaledCommitEdit {
             override fun editStagedCopy(staged: File): Boolean {
                 val target = MetadataTagIO.openForWrite(staged)
                 applyMetadataTextEdits(target.tag, textEdits)
-                when (val applied = EmbeddedFrontArtworkEditor.apply(target.tag, change)) {
-                    is FrontArtworkEditResult.Applied -> expectation = applied.expectation
-                    is FrontArtworkEditResult.Refused -> {
-                        refusal = applied.reason
-                        return false
-                    }
-                }
+                if (!pictures.apply(target.tag, staged)) return false
                 try {
                     target.write()
                 } catch (exhausted: OutOfMemoryError) {
@@ -157,18 +219,14 @@ internal class ArtworkMetadataFileWriter(
                 return true
             }
 
-            override fun verifyStaged(original: File, staged: File): Boolean {
-                val expected = expectation ?: return false
-                return textEditsMatch(staged) &&
-                    EmbeddedFrontArtworkEditor.verify(MetadataTagIO.readTag(staged), expected) &&
+            override fun verifyStaged(original: File, staged: File): Boolean =
+                textEditsMatch(staged) &&
+                    pictures.verify(MetadataTagIO.readTag(staged)) &&
                     AudioContainerLayout.contentPreserved(original, staged, format) &&
                     unrelatedMetadataPreserved(original, staged, format, textEdits.keys)
-            }
 
-            override fun verifyCommitted(target: File): Boolean {
-                val expected = expectation ?: return false
-                return textEditsMatch(target) && EmbeddedFrontArtworkEditor.verify(readTagOrNull(target), expected)
-            }
+            override fun verifyCommitted(target: File): Boolean =
+                textEditsMatch(target) && pictures.verify(readTagOrNull(target))
         }
         val stillExpected = { expectedState.matches(file) }
         return when (val result = commit.commit(file, identity, JournaledWriteOperation.ARTWORK, guard, stillExpected, edit)) {
@@ -180,8 +238,9 @@ internal class ArtworkMetadataFileWriter(
             is JournaledCommitResult.NotWritten -> ArtworkWriteResult.NotWritten(
                 when (result.problem) {
                     JournaledCommitProblem.STAGING_REFUSED -> {
-                        logger.log(Level.INFO, "Artwork change refused: $refusal")
-                        ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER
+                        logger.log(Level.INFO, "Artwork change refused: ${pictures.refusal}")
+                        if (pictures.refusal == FrontArtworkRefusal.NO_FRONT_COVER) ArtworkWriteRefusal.NO_FRONT_COVER
+                        else ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER
                     }
                     JournaledCommitProblem.VERIFICATION_FAILED -> ArtworkWriteRefusal.VERIFICATION_FAILED
                     JournaledCommitProblem.PLAYBACK_CONFLICT -> ArtworkWriteRefusal.PLAYBACK_CONFLICT
@@ -258,6 +317,12 @@ internal class ArtworkMetadataFileWriter(
 
         /** Whether artwork in [file] can be changed by this writer at all, judged by its extension. */
         fun supportsExtension(extension: String): Boolean = AudioContainerKind.forExtension(extension) != null
+
+        /** Whether a file can be given a back cover: only MP3 and FLAC, where one is typed and read as such. */
+        fun supportsBackCover(extension: String): Boolean = when (AudioContainerKind.forExtension(extension)) {
+            AudioContainerKind.MP3, AudioContainerKind.FLAC -> true
+            else -> false
+        }
 
         /**
          * Every metadata item but the edited fields and the pictures is unchanged: the same

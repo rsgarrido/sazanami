@@ -135,8 +135,8 @@ internal data class OnlineAlbumArtworkWorkflowState(
             (save is OnlineAlbumArtworkSaveStatus.Idle || save is OnlineAlbumArtworkSaveStatus.NotSaved) &&
             (embed is OnlineAlbumArtworkEmbedStatus.Idle || embed is OnlineAlbumArtworkEmbedStatus.NotEmbedded)
 
-    /** Embedding is offered for front covers only, under the same conditions as saving. */
-    val canReviewEmbedding: Boolean get() = side == AlbumArtworkSide.FRONT && canReview
+    /** Embedding is offered for the side searched for, under the same conditions as saving. */
+    val canReviewEmbedding: Boolean get() = canReview
 
     /** The chosen image may be downloaded again, because its preview did not arrive or is gone. */
     val canDownloadAgain: Boolean

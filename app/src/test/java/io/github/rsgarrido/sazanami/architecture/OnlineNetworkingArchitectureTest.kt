@@ -474,6 +474,11 @@ class OnlineNetworkingArchitectureTest {
             setOf("data/TagEditorRepository.kt"),
             sources.filter { (_, s) -> Regex("""\bobject\s*:\s*FrontArtworkFiles\b|\)\s*:\s*FrontArtworkFiles\s*\{""").containsMatchIn(s.code) }.keys
         )
+        // Back covers are edited only within the journaled artwork writer's commit.
+        assertEquals(
+            setOf("data/ArtworkMetadataFileWriter.kt"),
+            sources.filter { (_, s) -> Regex("""\bEmbeddedBackArtworkEditor\s*\.\s*apply\s*\(""").containsMatchIn(s.code) }.keys
+        )
     }
 
     @Test
@@ -833,6 +838,7 @@ class OnlineNetworkingArchitectureTest {
             "data/EmbeddedLyricsFileWriter.kt",
             "data/ArtworkMetadataFileWriter.kt",
             "data/FrontArtworkFiles.kt",
+            "data/EmbeddedBackArtworkEditor.kt",
             "data/EmbeddedLyricsRecovery.kt",
             "data/TagEditorRepository.kt",
             "recovery/FileWriteRecovery.kt",

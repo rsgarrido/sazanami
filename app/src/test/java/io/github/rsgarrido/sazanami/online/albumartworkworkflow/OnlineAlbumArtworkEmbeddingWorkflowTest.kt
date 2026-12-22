@@ -7,6 +7,7 @@ import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.albumartwork.FakeOnlineAlbumArtworkSource
 import io.github.rsgarrido.sazanami.online.albumartworkembedding.FakeFrontArtworkFiles
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK
 import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT
 import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED
 import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES
@@ -99,13 +100,45 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
         assertEquals(OnlineAlbumArtworkEmbedStatus.Idle, current?.embed)
     }
 
-    @Test fun onlyFrontCoversCanBeEmbedded() = workflowTest {
+    @Test fun aBackCoverIsEmbeddedAsTheSideThatWasSearchedFor() = workflowTest {
+        val saved = given(BACK, "manual-back.image")
         list(BACK)
-        val shown = show(BACK_IMAGE)
-        assertTrue(shown.canReview)
-        assertFalse(shown.canReviewEmbedding)
-        host.reviewEmbedding()
-        assertEquals(OnlineAlbumArtworkEmbedStatus.Idle, current?.embed)
+        assertTrue(show(BACK_IMAGE).canReviewEmbedding)
+        val confirming = reviewEmbedding()
+        assertEquals(BACK, confirming.review.side)
+        assertEquals(setOf(SYNTHETIC_BECOMES_PART_OF_FILES), confirming.required)
+        host.onFileAccess(acceptAndConfirm(confirming).id, granted = true)
+        assertEquals(List(2) { FrontArtworkEmbedResult.WRITTEN }, finished().results())
+        assertEquals(List(2) { BACK }, files.sides.toList())
+        assertEquals("Saved artwork is as it was", listOf(saved), repository.getAll())
+        assertTrue(assets.imported.isEmpty() && assets.deleted.isEmpty())
+    }
+
+    @Test fun replacingMoreBackCoversIsAskedAgain() = workflowTest {
+        SONGS.forEach { files.inspections[it.id] = FakeFrontArtworkFiles.writable(hasFrontCover = true, hasBackCover = true) }
+        list(BACK)
+        show(FRONT_IMAGE)
+        val review = reviewEmbedding().review
+        fun confirming() = current?.embed as OnlineAlbumArtworkEmbedStatus.Confirming
+        val all = setOf(REPLACES_EMBEDDED_BACK, SIDE_NOT_REPORTED, SYNTHETIC_BECOMES_PART_OF_FILES)
+        assertEquals(all, confirming().required)
+        host.chooseTracks(review, setOf(first))
+        all.forEach { host.acknowledgeEmbedding(review, it, true) }
+        assertTrue(confirming().canConfirm)
+        host.chooseTracks(review, setOf(first, second))
+        assertEquals(all - REPLACES_EMBEDDED_BACK, confirming().accepted)
+        assertNull(host.confirmEmbedding(review))
+        assertTrue(files.asked.isEmpty())
+    }
+
+    @Test fun backCoverResultsOutliveARevocation() = workflowTest {
+        files.whileCommitting = { revoke() }
+        list(BACK)
+        show(BACK_IMAGE)
+        host.onFileAccess(acceptAndConfirm(reviewEmbedding()).id, granted = true)
+        assertEquals(listOf(FrontArtworkEmbedResult.WRITTEN, FrontArtworkEmbedResult.CANCELLED), leftResults().status.results())
+        untilClosed()
+        assertEquals(0, env.manager.staging().stagedCount)
     }
 
     @Test fun eachPointIsAcceptedAndAWiderChoiceAsksAgain() = workflowTest {

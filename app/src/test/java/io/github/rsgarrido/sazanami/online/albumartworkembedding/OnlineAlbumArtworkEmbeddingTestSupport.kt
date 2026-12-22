@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.online.albumartworkembedding
 
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AudioFileRevision
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteGuard
 import io.github.rsgarrido.sazanami.data.FrontArtworkEmbedResult
@@ -15,7 +16,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * before it is prepared, and once more at its commit boundary.
  */
 internal class FakeFrontArtworkFiles : FrontArtworkFiles {
-    /** By song id; any other song is writable and has no front cover. */
+    /** By song id; any other song is writable, and has no cover for the side it is inspected for. */
     val inspections = ConcurrentHashMap<Long, FrontArtworkInspection>()
 
     /** How a write past its commit boundary ends, by song id; by default it is written. */
@@ -25,19 +26,25 @@ internal class FakeFrontArtworkFiles : FrontArtworkFiles {
     val asked = CopyOnWriteArrayList<Long>()
     val committed = CopyOnWriteArrayList<Pair<Long, FrontArtworkImageData>>()
 
+    /** The side of each write that was asked for. */
+    val sides = CopyOnWriteArrayList<AlbumArtworkSide>()
+
     /** Runs while a write is prepared, and after it passed its commit boundary. */
     @Volatile var whilePreparing: (Song) -> Unit = {}
     @Volatile var whileCommitting: (Song) -> Unit = {}
 
-    override fun inspect(song: Song): FrontArtworkInspection = inspections[song.id] ?: writable(hasFrontCover = false)
+    override fun inspect(song: Song, side: AlbumArtworkSide): FrontArtworkInspection =
+        inspections[song.id] ?: writable(hasFrontCover = side == AlbumArtworkSide.BACK)
 
     override fun embed(
         song: Song,
+        side: AlbumArtworkSide,
         artwork: FrontArtworkImageData,
         reviewed: AudioFileRevision,
         guard: EmbeddedLyricsWriteGuard
     ): FrontArtworkEmbedResult {
         asked += song.id
+        sides += side
         if (!guard.isCurrent()) return FrontArtworkEmbedResult.CANCELLED
         whilePreparing(song)
         if (!guard.beginCommit()) return FrontArtworkEmbedResult.CANCELLED
@@ -47,6 +54,7 @@ internal class FakeFrontArtworkFiles : FrontArtworkFiles {
     }
 
     companion object {
-        fun writable(hasFrontCover: Boolean) = FrontArtworkInspection.Writable(AudioFileRevision(1L, 1L), hasFrontCover)
+        fun writable(hasFrontCover: Boolean, hasBackCover: Boolean = false) =
+            FrontArtworkInspection.Writable(AudioFileRevision(1L, 1L), hasFrontCover, hasBackCover)
     }
 }

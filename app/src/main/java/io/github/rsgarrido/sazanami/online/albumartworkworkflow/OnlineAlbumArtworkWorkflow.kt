@@ -241,17 +241,17 @@ internal class OnlineAlbumArtworkWorkflow(
     /** Reads which of the album's files could take the picture on screen, then asks for the decision. */
     fun reviewEmbedding() {
         sync()
-        val (preview, current) = synchronized(lock) {
+        val (preview, forSide, current) = synchronized(lock) {
             if (_state.value?.canReviewEmbedding != true) return
             val held = shown ?: return
             save = OnlineAlbumArtworkSaveStatus.Idle
             embed = OnlineAlbumArtworkEmbedStatus.Reviewing
             concluded = null
             publishLocked()
-            held to ++decision
+            Triple(held, side, ++decision)
         }
         scope.launch {
-            val outcome = embedder.review(preview)
+            val outcome = embedder.review(preview, forSide)
             val answered = synchronized(lock) {
                 if (current != decision) return@synchronized false
                 embed = when (outcome) {
@@ -268,14 +268,17 @@ internal class OnlineAlbumArtworkWorkflow(
     }
 
     /**
-     * Sets which tracks of [review] are chosen. Accepting that their front covers are replaced
+     * Sets which tracks of [review] are chosen. Accepting that their covers are replaced
      * was about the earlier choice, so it is asked for again when the choice grows.
      */
     fun chooseTracks(review: OnlineAlbumArtworkEmbeddingReview, chosen: Set<String>) = synchronized(lock) {
         val confirming = embeddingConfirmationLocked(review) ?: return@synchronized
         val valid = chosen intersect review.choosable
         val kept = if (review.replacing(valid - confirming.chosen) > 0) {
-            confirming.accepted - OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT
+            confirming.accepted - setOf(
+                OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT,
+                OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK
+            )
         } else {
             confirming.accepted
         }

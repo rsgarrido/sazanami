@@ -235,7 +235,8 @@ class TagEditorRepository internal constructor(
                 ArtworkWriteResult.RecoveryRequired -> TagEditorResult(TagEditorOutcome.ARTWORK_RECOVERY_REQUIRED)
                 is ArtworkWriteResult.NotWritten -> TagEditorResult(
                     when (result.refusal) {
-                        ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER -> TagEditorOutcome.ARTWORK_AMBIGUOUS
+                        ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER,
+                        ArtworkWriteRefusal.NO_FRONT_COVER -> TagEditorOutcome.ARTWORK_AMBIGUOUS
                         ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> TagEditorOutcome.ARTWORK_FORMAT_UNSUPPORTED
                         ArtworkWriteRefusal.VERIFICATION_FAILED -> TagEditorOutcome.ARTWORK_NOT_VERIFIED
                         ArtworkWriteRefusal.PLAYBACK_CONFLICT -> TagEditorOutcome.ARTWORK_IN_USE
@@ -449,7 +450,8 @@ class TagEditorRepository internal constructor(
                     ExplicitPatchFailureKind.RECOVERY_REQUIRED
                 )
                 is ArtworkWriteResult.NotWritten -> when (result.refusal) {
-                    ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER -> ExplicitMetadataPatchResult(
+                    ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER,
+                    ArtworkWriteRefusal.NO_FRONT_COVER -> ExplicitMetadataPatchResult(
                         false,
                         "This file's front cover cannot be told apart from its other embedded pictures.",
                         ExplicitPatchFailureKind.ARTWORK_UNSAFE
@@ -501,28 +503,37 @@ class TagEditorRepository internal constructor(
         }
     }
 
-    /** Front cover embedding with an image's exact bytes, through the same journaled writes as the editors. */
+    /** Cover embedding with an image's exact bytes, through the same journaled writes as the editors. */
     internal fun frontArtworkFiles(): FrontArtworkFiles = object : FrontArtworkFiles {
-        override fun inspect(song: Song): FrontArtworkInspection = inspectFrontArtwork(File(song.filePath))
+        override fun inspect(song: Song, side: AlbumArtworkSide): FrontArtworkInspection = inspectArtwork(File(song.filePath), side)
 
         override fun embed(
             song: Song,
+            side: AlbumArtworkSide,
             artwork: FrontArtworkImageData,
             reviewed: AudioFileRevision,
             guard: EmbeddedLyricsWriteGuard
-        ): FrontArtworkEmbedResult = embedFrontArtwork(song, artwork, reviewed, guard)
+        ): FrontArtworkEmbedResult = embedArtwork(song, side, artwork, reviewed, guard)
     }
 
-    private fun inspectFrontArtwork(file: File): FrontArtworkInspection {
+    private fun supportsArtwork(file: File, side: AlbumArtworkSide): Boolean = when (side) {
+        AlbumArtworkSide.FRONT -> ArtworkMetadataFileWriter.supportsExtension(file.extension)
+        AlbumArtworkSide.BACK -> ArtworkMetadataFileWriter.supportsBackCover(file.extension)
+    }
+
+    private fun inspectArtwork(file: File, side: AlbumArtworkSide): FrontArtworkInspection {
         // Taken before the tag is read: a change in between is then noticed when writing.
         val revision = AudioFileRevision.of(file) ?: return FrontArtworkInspection.Missing
-        if (artworkWriter == null || !ArtworkMetadataFileWriter.supportsExtension(file.extension)) {
-            return FrontArtworkInspection.UnsupportedFormat
-        }
+        if (artworkWriter == null || !supportsArtwork(file, side)) return FrontArtworkInspection.UnsupportedFormat
         if (recoveryPending(file)) return FrontArtworkInspection.RecoveryPending
         return try {
-            val front = MetadataTagIO.readTag(file)?.let(EmbeddedFrontArtworkEditor::currentFront).orEmpty()
-            FrontArtworkInspection.Writable(revision, hasFrontCover = front.isNotEmpty())
+            when (side) {
+                AlbumArtworkSide.FRONT -> {
+                    val front = MetadataTagIO.readTag(file)?.let(EmbeddedFrontArtworkEditor::currentFront).orEmpty()
+                    FrontArtworkInspection.Writable(revision, hasFrontCover = front.isNotEmpty())
+                }
+                AlbumArtworkSide.BACK -> inspectForBackCover(file, revision)
+            }
         } catch (_: Exception) {
             FrontArtworkInspection.Unreadable
         } catch (_: LinkageError) {
@@ -530,8 +541,21 @@ class TagEditorRepository internal constructor(
         }
     }
 
-    private fun embedFrontArtwork(
+    private fun inspectForBackCover(file: File, revision: AudioFileRevision): FrontArtworkInspection =
+        when (val plan = EmbeddedBackArtworkEditor.plan(file)) {
+            is BackArtworkPlan.Place ->
+                FrontArtworkInspection.Writable(revision, hasFrontCover = true, hasBackCover = plan.replaced.isNotEmpty())
+            is BackArtworkPlan.Refuse -> when (plan.reason) {
+                FrontArtworkRefusal.NO_FRONT_COVER -> FrontArtworkInspection.NoFrontCover
+                FrontArtworkRefusal.SELECTIVE_EDIT_UNSUPPORTED -> FrontArtworkInspection.UnsupportedFormat
+                FrontArtworkRefusal.AMBIGUOUS_FRONT_COVER,
+                FrontArtworkRefusal.UNREADABLE_PICTURE -> FrontArtworkInspection.AmbiguousFrontCover
+            }
+        }
+
+    private fun embedArtwork(
         song: Song,
+        side: AlbumArtworkSide,
         artwork: FrontArtworkImageData,
         reviewed: AudioFileRevision,
         guard: EmbeddedLyricsWriteGuard
@@ -539,9 +563,7 @@ class TagEditorRepository internal constructor(
         val file = File(song.filePath)
         if (!file.isFile) return FrontArtworkEmbedResult.MISSING
         val writer = artworkWriter
-        if (writer == null || !ArtworkMetadataFileWriter.supportsExtension(file.extension)) {
-            return FrontArtworkEmbedResult.UNSUPPORTED_FORMAT
-        }
+        if (writer == null || !supportsArtwork(file, side)) return FrontArtworkEmbedResult.UNSUPPORTED_FORMAT
         return writeLocks.acquire(file).use {
             try {
                 when {
@@ -549,14 +571,23 @@ class TagEditorRepository internal constructor(
                     !file.isFile -> FrontArtworkEmbedResult.MISSING
                     !reviewed.matches(file) -> FrontArtworkEmbedResult.FILE_CHANGED
                     !guard.isCurrent() -> FrontArtworkEmbedResult.CANCELLED
-                    alreadyHolds(file, artwork) -> FrontArtworkEmbedResult.UNCHANGED
-                    else -> writer.writeReviewed(
-                        file = file,
-                        identity = recoveryIdentity(song, file),
-                        change = FrontArtworkChange.Replace(artwork),
-                        reviewed = reviewed,
-                        guard = guard
-                    ).toEmbedResult()
+                    alreadyHolds(file, side, artwork) -> FrontArtworkEmbedResult.UNCHANGED
+                    else -> when (side) {
+                        AlbumArtworkSide.FRONT -> writer.writeReviewed(
+                            file = file,
+                            identity = recoveryIdentity(song, file),
+                            change = FrontArtworkChange.Replace(artwork),
+                            reviewed = reviewed,
+                            guard = guard
+                        )
+                        AlbumArtworkSide.BACK -> writer.writeReviewedBack(
+                            file = file,
+                            identity = recoveryIdentity(song, file),
+                            artwork = artwork,
+                            reviewed = reviewed,
+                            guard = guard
+                        )
+                    }.toEmbedResult()
                 }
             } catch (_: Exception) {
                 // Only preparation throws here: the writer reports every failure as a result.
@@ -568,8 +599,13 @@ class TagEditorRepository internal constructor(
     }
 
     /** A file whose tag cannot be read is left to the writer, which refuses it. */
-    private fun alreadyHolds(file: File, artwork: FrontArtworkImageData): Boolean = try {
-        MetadataTagIO.readTag(file)?.let { EmbeddedFrontArtworkEditor.alreadyHolds(it, artwork) } == true
+    private fun alreadyHolds(file: File, side: AlbumArtworkSide, artwork: FrontArtworkImageData): Boolean = try {
+        MetadataTagIO.readTag(file)?.let { tag ->
+            when (side) {
+                AlbumArtworkSide.FRONT -> EmbeddedFrontArtworkEditor.alreadyHolds(tag, artwork)
+                AlbumArtworkSide.BACK -> EmbeddedBackArtworkEditor.alreadyHolds(tag, artwork)
+            }
+        } == true
     } catch (_: Exception) {
         false
     }
@@ -580,6 +616,7 @@ class TagEditorRepository internal constructor(
         ArtworkWriteResult.RecoveryRequired -> FrontArtworkEmbedResult.RECOVERY_REQUIRED
         is ArtworkWriteResult.NotWritten -> when (refusal) {
             ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER -> FrontArtworkEmbedResult.AMBIGUOUS_FRONT_COVER
+            ArtworkWriteRefusal.NO_FRONT_COVER -> FrontArtworkEmbedResult.NO_FRONT_COVER
             ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> FrontArtworkEmbedResult.UNSUPPORTED_FORMAT
             ArtworkWriteRefusal.VERIFICATION_FAILED -> FrontArtworkEmbedResult.NOT_VERIFIED
             ArtworkWriteRefusal.PLAYBACK_CONFLICT -> FrontArtworkEmbedResult.PLAYBACK_CONFLICT

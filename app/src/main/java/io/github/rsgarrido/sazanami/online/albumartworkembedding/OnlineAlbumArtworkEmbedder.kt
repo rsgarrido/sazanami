@@ -3,6 +3,7 @@ package io.github.rsgarrido.sazanami.online.albumartworkembedding
 import io.github.rsgarrido.sazanami.BuildConfig
 import io.github.rsgarrido.sazanami.data.AlbumArtworkCompatibility
 import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkTracks
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteGuard
 import io.github.rsgarrido.sazanami.data.FrontArtworkEmbedResult
@@ -41,8 +42,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Embeds the verified preview an online album artwork session holds as the front cover of the
- * music files of the session's album. It is separate from saving artwork in the app: no saved
+ * Embeds the verified preview an online album artwork session holds as the front or back cover of
+ * the music files of the session's album. It is separate from saving artwork in the app: no saved
  * artwork, and nothing recorded about it, is read or changed here. Nothing starts on its own, and
  * nothing is ever requested or downloaded.
  *
@@ -125,10 +126,13 @@ internal class OnlineAlbumArtworkEmbedder(
     }
 
     /**
-     * Prepares embedding [preview], which the session must be holding, in the files of the album
-     * the session is for. Supersedes any earlier review. Reads local files only.
+     * Prepares embedding [preview], which the session must be holding, as the cover for [side] in
+     * the files of the album the session is for. Supersedes any earlier review. Reads local files only.
      */
-    suspend fun review(preview: OnlineAlbumArtworkPreview): OnlineAlbumArtworkEmbeddingReviewOutcome {
+    suspend fun review(
+        preview: OnlineAlbumArtworkPreview,
+        side: AlbumArtworkSide
+    ): OnlineAlbumArtworkEmbeddingReviewOutcome {
         val request = synchronized(lock) {
             if (active != null) return notReviewed(OnlineAlbumArtworkEmbeddingProblem.IN_PROGRESS)
             pending = null
@@ -143,7 +147,7 @@ internal class OnlineAlbumArtworkEmbedder(
         )
         if (preview.image.format !in EMBEDDABLE) return notReviewed(OnlineAlbumArtworkEmbeddingProblem.IMAGE_FORMAT_UNSUPPORTED)
         val prepared = try {
-            withContext(ioDispatcher) { prepare(chosenFor, preview) }
+            withContext(ioDispatcher) { prepare(chosenFor, side, preview) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -165,20 +169,27 @@ internal class OnlineAlbumArtworkEmbedder(
     }
 
     /** Null when the library no longer has the album, or has another one in its place. */
-    private suspend fun prepare(chosenFor: AlbumArtworkIdentity, preview: OnlineAlbumArtworkPreview): OnlineAlbumArtworkEmbeddingReview? {
+    private suspend fun prepare(
+        chosenFor: AlbumArtworkIdentity,
+        side: AlbumArtworkSide,
+        preview: OnlineAlbumArtworkPreview
+    ): OnlineAlbumArtworkEmbeddingReview? {
         val current = currentAlbum(chosenFor) ?: return null
         val reviewed = sortSongsInAlbumOrder(current.songs.distinctBy(Song::membershipKey)).map { song ->
             currentCoroutineContext().ensureActive()
-            when (val found = files.inspect(song)) {
+            when (val found = files.inspect(song, side)) {
                 is FrontArtworkInspection.Writable ->
-                    OnlineAlbumArtworkEmbeddingTrack(song, found.revision, found.hasFrontCover, obstacle = null)
+                    OnlineAlbumArtworkEmbeddingTrack(song, found.revision, found.hasFrontCover, obstacle = null, hasBackCover = found.hasBackCover)
                 FrontArtworkInspection.UnsupportedFormat -> unavailable(song, OnlineAlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT)
                 FrontArtworkInspection.Missing -> unavailable(song, OnlineAlbumArtworkTrackObstacle.MISSING)
                 FrontArtworkInspection.Unreadable -> unavailable(song, OnlineAlbumArtworkTrackObstacle.UNREADABLE)
                 FrontArtworkInspection.RecoveryPending -> unavailable(song, OnlineAlbumArtworkTrackObstacle.RECOVERY_PENDING)
+                FrontArtworkInspection.NoFrontCover -> unavailable(song, OnlineAlbumArtworkTrackObstacle.NO_FRONT_COVER)
+                FrontArtworkInspection.AmbiguousFrontCover ->
+                    unavailable(song, OnlineAlbumArtworkTrackObstacle.AMBIGUOUS_FRONT_COVER)
             }
         }
-        return OnlineAlbumArtworkEmbeddingReview(current.album, preview, reviewed)
+        return OnlineAlbumArtworkEmbeddingReview(current.album, side, preview, reviewed)
     }
 
     private fun unavailable(song: Song, obstacle: OnlineAlbumArtworkTrackObstacle) =
@@ -340,7 +351,7 @@ internal class OnlineAlbumArtworkEmbedder(
                 return !moved && isCurrent()
             }
         }
-        val result = files.embed(song, artwork, revision, guard)
+        val result = files.embed(song, attempt.review.side, artwork, revision, guard)
         // Not cancelled by anyone: the track left the album while its write was prepared.
         return if (result == FrontArtworkEmbedResult.CANCELLED && moved) FrontArtworkEmbedResult.FILE_CHANGED else result
     }

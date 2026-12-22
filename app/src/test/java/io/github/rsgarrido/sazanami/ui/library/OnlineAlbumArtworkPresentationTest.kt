@@ -196,9 +196,14 @@ class OnlineAlbumArtworkPresentationTest {
 
     // --- Embedding in music files --------------------------------------------------------------------
 
-    private fun track(id: Long, hasFrontCover: Boolean = false, obstacle: OnlineAlbumArtworkTrackObstacle? = null) =
+    private fun track(
+        id: Long,
+        hasFrontCover: Boolean = false,
+        obstacle: OnlineAlbumArtworkTrackObstacle? = null,
+        hasBackCover: Boolean = false
+    ) =
         OnlineAlbumArtworkEmbeddingTrack(
-            song(id, "Music/Artist/Album"), AudioFileRevision(1L, 1L).takeIf { obstacle == null }, hasFrontCover, obstacle
+            song(id, "Music/Artist/Album"), AudioFileRevision(1L, 1L).takeIf { obstacle == null }, hasFrontCover, obstacle, hasBackCover
         )
 
     private fun finished(vararg results: FrontArtworkEmbedResult, endedBy: OnlineAlbumArtworkEmbeddingProblem? = null) =
@@ -221,11 +226,25 @@ class OnlineAlbumArtworkPresentationTest {
         fun distinct(resources: List<Int>) = assertEquals(resources.size, resources.filter { it != 0 }.distinct().size)
         distinct(OnlineAlbumArtworkEmbeddingProblem.entries.map(::albumArtworkNotEmbeddedRes))
         distinct(FrontArtworkEmbedResult.entries.map(::albumArtworkEmbedResultRes))
-        distinct(OnlineAlbumArtworkEmbeddingAcknowledgement.entries.map(::albumArtworkEmbeddingAcknowledgementRes))
-        distinct(
-            (listOf(track(1), track(1, hasFrontCover = true)) + OnlineAlbumArtworkTrackObstacle.entries.map { track(1, obstacle = it) })
-                .map(::albumArtworkEmbeddingTrackRes)
+        AlbumArtworkSide.entries.forEach { side ->
+            distinct(OnlineAlbumArtworkEmbeddingAcknowledgement.entries.map { albumArtworkEmbeddingAcknowledgementRes(it, side) })
+            distinct(
+                (listOf(track(1), track(1, hasFrontCover = true, hasBackCover = true)) +
+                    OnlineAlbumArtworkTrackObstacle.entries.map { track(1, obstacle = it) })
+                    .map { albumArtworkEmbeddingTrackRes(it, side) }
+            )
+        }
+    }
+
+    @Test fun eachSideIsNamedInWhatIsAskedAndReplaced() {
+        val sideNotReported = OnlineAlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED
+        assertEquals(
+            listOf(R.string.online_album_artwork_embed_accept_side, R.string.online_album_artwork_embed_accept_side_back),
+            listOf(AlbumArtworkSide.FRONT, AlbumArtworkSide.BACK).map { albumArtworkEmbeddingAcknowledgementRes(sideNotReported, it) }
         )
+        val frontOnly = track(1, hasFrontCover = true)
+        assertEquals(R.string.online_album_artwork_embed_track_front, albumArtworkEmbeddingTrackRes(frontOnly, AlbumArtworkSide.FRONT))
+        assertEquals(R.string.online_album_artwork_embed_track_no_back, albumArtworkEmbeddingTrackRes(frontOnly, AlbumArtworkSide.BACK))
     }
 
     @Test fun anEmbeddingSaysHowItIsGoingAndHowItEnded() {

@@ -78,7 +78,9 @@ internal class AudioContainerLayout(
     /** Non-audio structures that must survive unchanged, by kind. */
     val preserved: List<Pair<String, FileRegion>> = emptyList(),
     /** Position-independent fingerprints of structures that must survive unchanged and in order. */
-    val structure: List<String> = emptyList()
+    val structure: List<String> = emptyList(),
+    /** FLAC only: how many picture blocks the file has, whether or not a tag reader understands them. */
+    val pictureBlocks: Int = 0
 ) {
     /** The audio occupies the same byte ranges in both files. */
     fun payloadInPlace(other: AudioContainerLayout): Boolean = payload == other.payload
@@ -159,6 +161,7 @@ internal class AudioContainerLayout(
             if (length < 8 || input.ascii(0, 4) != "fLaC") throw AudioContainerMismatchException("Not native FLAC")
             var position = 4L
             val preserved = mutableListOf<Pair<String, FileRegion>>()
+            var pictures = 0
             var index = 0
             while (true) {
                 if (index >= MAX_STRUCTURES || position + 4 > length) {
@@ -174,6 +177,7 @@ internal class AudioContainerLayout(
                 val body = FileRegion(position + 4, size)
                 if (body.start + size > length) throw AudioContainerMismatchException("Truncated FLAC metadata")
                 if (type !in setOf(1, 4, 6)) preserved += "flac-$type" to body
+                if (type == 6) pictures++
                 position = body.start + size
                 index++
                 if (header and 0x80 != 0) break
@@ -184,7 +188,7 @@ internal class AudioContainerLayout(
                 val second = input.readUnsignedByte()
                 if (first != 0xff || second and 0xfe != 0xf8) throw AudioContainerMismatchException("No FLAC frame at audio start")
             }
-            return AudioContainerLayout(listOf(FileRegion(position, length - position)), preserved)
+            return AudioContainerLayout(listOf(FileRegion(position, length - position)), preserved, pictureBlocks = pictures)
         }
 
         private fun mp4(input: RandomAccessFile): AudioContainerLayout {

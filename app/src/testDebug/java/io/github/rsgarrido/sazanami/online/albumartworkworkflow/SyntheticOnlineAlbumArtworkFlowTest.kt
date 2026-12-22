@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.online.albumartworkworkflow
 
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.BACK
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.FRONT
 import io.github.rsgarrido.sazanami.online.albumartwork.SyntheticOnlineAlbumArtworkSource
@@ -38,9 +39,13 @@ class SyntheticOnlineAlbumArtworkFlowTest {
         assertEquals(0, env.manager.staging().stagedCount)
     }
 
-    @Test fun aSyntheticFrontIsEmbeddedOnlyWithItsWarningAccepted() = albumArtworkWorkflowTest(folder.root, source) {
-        list(FRONT, source.releaseId(1))
-        show(source.imageId(1, 1))
+    @Test fun aSyntheticFrontIsEmbeddedOnlyWithItsWarningAccepted() = embedsOnlyWithItsWarningAccepted(FRONT, image = 1)
+
+    @Test fun aSyntheticBackIsEmbeddedOnlyWithItsWarningAccepted() = embedsOnlyWithItsWarningAccepted(BACK, image = 2)
+
+    private fun embedsOnlyWithItsWarningAccepted(side: AlbumArtworkSide, image: Int) = albumArtworkWorkflowTest(folder.root, source) {
+        list(side, source.releaseId(1))
+        show(source.imageId(1, image))
         host.reviewEmbedding()
         val confirming = until { it.embed is OnlineAlbumArtworkEmbedStatus.Confirming }.embed as OnlineAlbumArtworkEmbedStatus.Confirming
         val synthetic = OnlineAlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES
@@ -50,6 +55,7 @@ class SyntheticOnlineAlbumArtworkFlowTest {
         host.onFileAccess(host.confirmEmbedding(confirming.review)!!.id, granted = true)
         until { it.embed is OnlineAlbumArtworkEmbedStatus.Finished }
         assertEquals(2, files.committed.size)
+        assertEquals(List(2) { side }, files.sides.toList())
         assertTrue("It is not recorded as saved artwork", repository.getAll().isEmpty())
     }
 

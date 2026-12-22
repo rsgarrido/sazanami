@@ -102,6 +102,7 @@ import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtw
 import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingOutcome
 import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingReview
 import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingTrack
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkTrackObstacle
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkPreviewStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSelection
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseArtworkStatus
@@ -856,13 +857,11 @@ private fun PreviewButtons(
                     )
                 )
             }
-            if (state.side == AlbumArtworkSide.FRONT) {
-                OutlinedButton(
-                    onClick = actions.onReviewEmbedding,
-                    enabled = state.canReviewEmbedding,
-                    modifier = Modifier.testTag(OnlineAlbumArtworkEmbedTag)
-                ) { Text(stringResource(R.string.online_album_artwork_embed_action)) }
-            }
+            OutlinedButton(
+                onClick = actions.onReviewEmbedding,
+                enabled = state.canReviewEmbedding,
+                modifier = Modifier.testTag(OnlineAlbumArtworkEmbedTag)
+            ) { Text(stringResource(R.string.online_album_artwork_embed_action)) }
         }
         if (state.canDownloadAgain) {
             OutlinedButton(
@@ -971,10 +970,17 @@ internal fun OnlineAlbumArtworkEmbeddingDialog(
     val review = confirming.review
     val chosen = confirming.chosen
     val replacing = review.replacing(chosen)
+    val front = review.side == AlbumArtworkSide.FRONT
     AlertDialog(
         onDismissRequest = { actions.onDismissEmbedding(review) },
         modifier = Modifier.testTag(OnlineAlbumArtworkEmbedReviewTag),
-        title = { Text(stringResource(R.string.online_album_artwork_embed_title)) },
+        title = {
+            Text(
+                stringResource(
+                    if (front) R.string.online_album_artwork_embed_title else R.string.online_album_artwork_embed_title_back
+                )
+            )
+        },
         text = {
             LazyColumn(Modifier.testTag(OnlineAlbumArtworkEmbedListTag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "summary") {
@@ -988,7 +994,7 @@ internal fun OnlineAlbumArtworkEmbeddingDialog(
                         val image = review.preview.image
                         Text(
                             stringResource(
-                                R.string.online_album_artwork_embed_body,
+                                if (front) R.string.online_album_artwork_embed_body else R.string.online_album_artwork_embed_body_back,
                                 albumArtworkFormatName(image.format.mediaType),
                                 image.width,
                                 image.height
@@ -1001,12 +1007,35 @@ internal fun OnlineAlbumArtworkEmbeddingDialog(
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            if (replacing > 0) pluralStringResource(R.plurals.online_album_artwork_embed_replacing, replacing, replacing)
-                            else stringResource(R.string.online_album_artwork_embed_replacing_none)
+                            if (replacing > 0) {
+                                pluralStringResource(
+                                    if (front) R.plurals.online_album_artwork_embed_replacing
+                                    else R.plurals.online_album_artwork_embed_replacing_back,
+                                    replacing,
+                                    replacing
+                                )
+                            } else {
+                                stringResource(
+                                    if (front) R.string.online_album_artwork_embed_replacing_none
+                                    else R.string.online_album_artwork_embed_replacing_none_back
+                                )
+                            }
                         )
-                        Note(stringResource(R.string.online_album_artwork_embed_formats))
+                        if (review.tracks.any { it.obstacle == OnlineAlbumArtworkTrackObstacle.NO_FRONT_COVER }) {
+                            Text(stringResource(R.string.online_album_artwork_embed_needs_front))
+                        }
+                        Note(
+                            stringResource(
+                                if (front) R.string.online_album_artwork_embed_formats else R.string.online_album_artwork_embed_formats_back
+                            )
+                        )
                         Note(stringResource(R.string.online_album_artwork_embed_one_by_one))
-                        Note(stringResource(R.string.online_album_artwork_embed_saved_note))
+                        Note(
+                            stringResource(
+                                if (front) R.string.online_album_artwork_embed_saved_note
+                                else R.string.online_album_artwork_embed_saved_note_back
+                            )
+                        )
                     }
                 }
                 val required = OnlineAlbumArtworkEmbeddingAcknowledgement.entries.filter { it in confirming.required }
@@ -1020,7 +1049,7 @@ internal fun OnlineAlbumArtworkEmbeddingDialog(
                         checked = acknowledgement in confirming.accepted,
                         onCheckedChange = { actions.onAcknowledgeEmbedding(review, acknowledgement, it) },
                         modifier = Modifier.testTag(onlineAlbumArtworkEmbedAcceptTag(acknowledgement))
-                    ) { Text(stringResource(albumArtworkEmbeddingAcknowledgementRes(acknowledgement))) }
+                    ) { Text(stringResource(albumArtworkEmbeddingAcknowledgementRes(acknowledgement, review.side))) }
                 }
                 item(key = "tracks") {
                     Text(
@@ -1044,7 +1073,7 @@ internal fun OnlineAlbumArtworkEmbeddingDialog(
                         onCheckedChange = { actions.onChooseTracks(review, if (it) chosen + track.key else chosen - track.key) },
                         modifier = Modifier.testTag(onlineAlbumArtworkEmbedTrackTag(index)),
                         enabled = track.canBeChosen
-                    ) { EmbeddingTrackLabel(track) }
+                    ) { EmbeddingTrackLabel(track, review.side) }
                 }
             }
         },
@@ -1062,10 +1091,10 @@ internal fun OnlineAlbumArtworkEmbeddingDialog(
 }
 
 @Composable
-private fun EmbeddingTrackLabel(track: OnlineAlbumArtworkEmbeddingTrack) {
+private fun EmbeddingTrackLabel(track: OnlineAlbumArtworkEmbeddingTrack, side: AlbumArtworkSide) {
     Column {
         Text(track.song.title)
-        Note(stringResource(albumArtworkEmbeddingTrackRes(track), track.format.ifEmpty { "?" }))
+        Note(stringResource(albumArtworkEmbeddingTrackRes(track, side), track.format.ifEmpty { "?" }))
     }
 }
 

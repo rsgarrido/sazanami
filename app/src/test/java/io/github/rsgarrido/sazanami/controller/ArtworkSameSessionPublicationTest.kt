@@ -118,6 +118,16 @@ class ArtworkSameSessionPublicationTest {
     }
 
     @Test
+    fun onlyAKnownSongsChangedFileMakesEmbeddedArtworkResolveAgain() {
+        val known = song(albumArtUri = null).copy(fileSizeBytes = 10L, dateModifiedEpochSeconds = 20L)
+        assertFalse("The first publication", anySongFileChanged(emptyList(), listOf(known)))
+        assertFalse(anySongFileChanged(listOf(known), listOf(known.copy(title = "Renamed"))))
+        assertFalse("Added or removed songs", anySongFileChanged(listOf(known), listOf(known.copy(id = 2L))))
+        assertTrue(anySongFileChanged(listOf(known), listOf(known.copy(fileSizeBytes = 11L))))
+        assertTrue("Restored to the same size", anySongFileChanged(listOf(known), listOf(known.copy(dateModifiedEpochSeconds = 21L))))
+    }
+
+    @Test
     fun cacheClearReconstructionAppearsWithoutActivityResume() {
         repairedArtworkIsPublishedDuringSameSession()
     }

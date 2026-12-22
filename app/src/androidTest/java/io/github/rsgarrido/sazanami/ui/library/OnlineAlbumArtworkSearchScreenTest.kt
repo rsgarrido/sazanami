@@ -392,14 +392,19 @@ class OnlineAlbumArtworkSearchScreenTest {
 
     // --- Embedding in music files -------------------------------------------------------------------
 
-    private fun embeddingTrack(number: Int, hasFrontCover: Boolean = false, obstacle: OnlineAlbumArtworkTrackObstacle? = null): OnlineAlbumArtworkEmbeddingTrack {
+    private fun embeddingTrack(
+        number: Int,
+        hasFrontCover: Boolean = false,
+        obstacle: OnlineAlbumArtworkTrackObstacle? = null,
+        hasBackCover: Boolean = false
+    ): OnlineAlbumArtworkEmbeddingTrack {
         val song = Song(
             id = number.toLong(), title = "Synthetic track $number", artist = "Synthetic Artist", album = "Synthetic Tides",
             trackNumber = number, duration = 1_000L, uri = Uri.parse("content://media/external_primary/audio/media/$number"),
             filePath = "/storage/emulated/0/Music/Album/$number.flac", folderPath = "/storage/emulated/0/Music/Album", albumArtUri = null,
             volumeName = "external_primary", displayName = "$number.flac", relativePath = "Music/Album/"
         )
-        return OnlineAlbumArtworkEmbeddingTrack(song, AudioFileRevision(1L, 1L).takeIf { obstacle == null }, hasFrontCover, obstacle)
+        return OnlineAlbumArtworkEmbeddingTrack(song, AudioFileRevision(1L, 1L).takeIf { obstacle == null }, hasFrontCover, obstacle, hasBackCover)
     }
 
     private fun withEmbedding(embed: OnlineAlbumArtworkEmbedStatus) = previewing().copy(embed = embed)
@@ -412,7 +417,29 @@ class OnlineAlbumArtworkSearchScreenTest {
             embeddingTrack(1, hasFrontCover = true), embeddingTrack(2),
             embeddingTrack(3, obstacle = OnlineAlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT)
         )
-        val review = OnlineAlbumArtworkEmbeddingReview(album, preview(image(2, "Back")), tracks)
+        showEmbeddingReview(
+            OnlineAlbumArtworkEmbeddingReview(album, AlbumArtworkSide.FRONT, preview(image(2, "Back")), tracks), chosen, accepted
+        )
+    }
+
+    /** An image reported as a front, to be embedded as the back cover. */
+    private fun showBackEmbeddingReview() = showEmbeddingReview(
+        OnlineAlbumArtworkEmbeddingReview(
+            album, AlbumArtworkSide.BACK, preview(image(1, "Front")),
+            listOf(
+                embeddingTrack(1, hasFrontCover = true, hasBackCover = true), embeddingTrack(2, hasFrontCover = true),
+                embeddingTrack(3, obstacle = OnlineAlbumArtworkTrackObstacle.NO_FRONT_COVER)
+            )
+        ),
+        chosen = { it.choosable },
+        accepted = emptySet()
+    )
+
+    private fun showEmbeddingReview(
+        review: OnlineAlbumArtworkEmbeddingReview,
+        chosen: (OnlineAlbumArtworkEmbeddingReview) -> Set<String>,
+        accepted: Set<OnlineAlbumArtworkEmbeddingAcknowledgement>
+    ) {
         compose.setContent {
             MaterialTheme {
                 OnlineAlbumArtworkEmbeddingDialog(
@@ -427,7 +454,7 @@ class OnlineAlbumArtworkSearchScreenTest {
         return compose.onNodeWithTag(tag)
     }
 
-    @Test fun embeddingIsOfferedApartFromSavingAndForFrontsOnly() {
+    @Test fun embeddingIsOfferedApartFromSaving() {
         show(previewing())
         compose.onNodeWithTag(OnlineAlbumArtworkSaveTag).performScrollTo().assertIsEnabled()
         compose.onNodeWithText(text(R.string.online_album_artwork_embed_action_note)).performScrollTo().assertIsDisplayed()
@@ -435,10 +462,29 @@ class OnlineAlbumArtworkSearchScreenTest {
         expectCalls("reviewEmbedding")
     }
 
-    @Test fun embeddingIsNotOfferedForABackCover() {
+    @Test fun embeddingIsOfferedForABackCoverToo() {
         show(previewing().copy(side = AlbumArtworkSide.BACK))
         compose.onNodeWithTag(OnlineAlbumArtworkSaveTag).performScrollTo().assertIsEnabled()
-        compose.onAllNodesWithTag(OnlineAlbumArtworkEmbedTag).assertCountEquals(0)
+        compose.onNodeWithTag(OnlineAlbumArtworkEmbedTag).performScrollTo().assertIsEnabled().performClick()
+        expectCalls("reviewEmbedding")
+    }
+
+    @Test fun aBackCoverReviewNamesTheBackAndExplainsWhyAFrontIsNeeded() {
+        showBackEmbeddingReview()
+        compose.onNodeWithText(text(R.string.online_album_artwork_embed_title_back)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.online_album_artwork_embed_replacing_back, 1, 1))
+            .assertExists()
+        compose.onNodeWithText(text(R.string.online_album_artwork_embed_needs_front)).assertExists()
+        compose.onNodeWithText(text(R.string.online_album_artwork_embed_formats_back)).assertExists()
+        compose.onNodeWithTag(OnlineAlbumArtworkEmbedConfirmTag).assertIsNotEnabled()
+        inReview(onlineAlbumArtworkEmbedAcceptTag(OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK))
+            .assertIsOff().assertTextContains(text(R.string.online_album_artwork_embed_accept_replace_back))
+        inReview(onlineAlbumArtworkEmbedAcceptTag(OnlineAlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED))
+            .assertIsOff().assertTextContains(text(R.string.online_album_artwork_embed_accept_side_back))
+        inReview(onlineAlbumArtworkEmbedTrackTag(0)).assertIsOn()
+            .assertTextContains(text(R.string.online_album_artwork_embed_track_back, "FLAC"))
+        inReview(onlineAlbumArtworkEmbedTrackTag(2)).assertIsOff().assertIsNotEnabled()
+            .assertTextContains(text(R.string.online_album_artwork_embed_track_needs_front, "FLAC"))
     }
 
     @Test fun theReviewStatesWhatIsChangedAndEveryPointIsAccepted() {
@@ -448,7 +494,7 @@ class OnlineAlbumArtworkSearchScreenTest {
         compose.onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.online_album_artwork_embed_replacing, 1, 1))
             .assertExists()
         compose.onNodeWithTag(OnlineAlbumArtworkEmbedConfirmTag).assertIsNotEnabled()
-        OnlineAlbumArtworkEmbeddingAcknowledgement.entries.forEach { point ->
+        (OnlineAlbumArtworkEmbeddingAcknowledgement.entries - OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK).forEach { point ->
             inReview(onlineAlbumArtworkEmbedAcceptTag(point)).assertIsOff()
         }
         compose.onNodeWithText(text(R.string.online_album_artwork_embed_accept_synthetic)).assertExists()

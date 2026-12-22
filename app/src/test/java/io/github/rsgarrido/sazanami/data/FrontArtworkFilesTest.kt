@@ -62,7 +62,7 @@ class FrontArtworkFilesTest {
     }
 
     private fun FrontArtworkFiles.reviewed(file: File): FrontArtworkInspection.Writable {
-        val inspection = inspect(song(file))
+        val inspection = inspect(song(file), AlbumArtworkSide.FRONT)
         assertTrue("Expected ${file.name} to be writable, got $inspection", inspection is FrontArtworkInspection.Writable)
         return inspection as FrontArtworkInspection.Writable
     }
@@ -73,7 +73,7 @@ class FrontArtworkFilesTest {
         artwork: FrontArtworkImageData = jpeg,
         guard: EmbeddedLyricsWriteGuard = guard(),
         revision: AudioFileRevision = requireNotNull(AudioFileRevision.of(file))
-    ): FrontArtworkEmbedResult = files(hooks).embed(song(file), artwork, revision, guard)
+    ): FrontArtworkEmbedResult = files(hooks).embed(song(file), AlbumArtworkSide.FRONT, artwork, revision, guard)
 
     private fun pictures(file: File) = EmbeddedPictureInventory.list(requireNotNull(MetadataTagIO.readTag(file)))
 
@@ -185,7 +185,7 @@ class FrontArtworkFilesTest {
     @Test fun unsupportedFormatsAndUnfollowableLayoutsAreRefused() {
         listOf("synthetic.opus", "synthetic.wma").forEach { name ->
             val file = File(music, name).apply { writeBytes(ByteArray(64) { it.toByte() }) }
-            assertEquals(FrontArtworkInspection.UnsupportedFormat, files().inspect(song(file)))
+            assertEquals(FrontArtworkInspection.UnsupportedFormat, files().inspect(song(file), AlbumArtworkSide.FRONT))
             assertUntouched(FrontArtworkEmbedResult.UNSUPPORTED_FORMAT, file) { embed(file) }
         }
         listOf("damaged.wav", "damaged.aiff", "damaged.ogg").forEach { name ->
@@ -197,9 +197,9 @@ class FrontArtworkFilesTest {
     @Test fun withoutTheJournaledWriterNothingIsOffered() {
         val file = mp3()
         val plain = TagEditorRepository().frontArtworkFiles()
-        assertEquals(FrontArtworkInspection.UnsupportedFormat, plain.inspect(song(file)))
+        assertEquals(FrontArtworkInspection.UnsupportedFormat, plain.inspect(song(file), AlbumArtworkSide.FRONT))
         assertUntouched(FrontArtworkEmbedResult.UNSUPPORTED_FORMAT, file) {
-            plain.embed(song(file), jpeg, AudioFileRevision.of(file)!!, guard())
+            plain.embed(song(file), AlbumArtworkSide.FRONT, jpeg, AudioFileRevision.of(file)!!, guard())
         }
     }
 
@@ -211,7 +211,7 @@ class FrontArtworkFilesTest {
 
         assertTrue(file.delete())
         assertEquals(FrontArtworkEmbedResult.MISSING, embed(file, revision = reviewed))
-        assertEquals(FrontArtworkInspection.Missing, files().inspect(song(file)))
+        assertEquals(FrontArtworkInspection.Missing, files().inspect(song(file), AlbumArtworkSide.FRONT))
         assertNull(AudioFileRevision.of(file))
         assertFalse(file.exists())
     }
@@ -339,7 +339,7 @@ class FrontArtworkFilesTest {
             }
         }
         assertUntouched(FrontArtworkEmbedResult.RESTORED, file) { embed(file, damages) }
-        assertTrue(files().inspect(song(file)) is FrontArtworkInspection.Writable)
+        assertTrue(files().inspect(song(file), AlbumArtworkSide.FRONT) is FrontArtworkInspection.Writable)
     }
 
     @Test fun anUnresolvedWriteIsNeverTriedAgain() {
@@ -356,7 +356,7 @@ class FrontArtworkFilesTest {
         assertEquals(JournaledWriteOperation.ARTWORK, EmbeddedLyricsWriteJournal.read(kept)?.operation)
 
         // Neither another embedding nor the metadata editor touches it.
-        assertEquals(FrontArtworkInspection.RecoveryPending, files().inspect(song(file)))
+        assertEquals(FrontArtworkInspection.RecoveryPending, files().inspect(song(file), AlbumArtworkSide.FRONT))
         assertEquals(FrontArtworkEmbedResult.RECOVERY_PENDING, embed(file))
         val batch = repository().writeExplicitMetadataPatch(
             mock(Context::class.java), song(file), emptyMap(), BatchArtworkExecutionEdit.Untouched

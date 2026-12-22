@@ -15,7 +15,10 @@ internal enum class OnlineAlbumArtworkEmbeddingAcknowledgement {
     /** At least one chosen file has an embedded front cover, which is replaced. */
     REPLACES_EMBEDDED_FRONT,
 
-    /** The image is not reported to show a front (or nothing is reported). */
+    /** At least one chosen file has a typed embedded back cover, which is replaced. */
+    REPLACES_EMBEDDED_BACK,
+
+    /** The image is not reported to show the side it is embedded as (or nothing is reported). */
     SIDE_NOT_REPORTED,
 
     /** Made-up test artwork becomes part of the files, where nothing identifies it as such afterwards. */
@@ -23,7 +26,18 @@ internal enum class OnlineAlbumArtworkEmbeddingAcknowledgement {
 }
 
 /** Why a track of the album cannot be chosen. Its file is not touched. */
-internal enum class OnlineAlbumArtworkTrackObstacle { UNSUPPORTED_FORMAT, MISSING, UNREADABLE, RECOVERY_PENDING }
+internal enum class OnlineAlbumArtworkTrackObstacle {
+    UNSUPPORTED_FORMAT,
+    MISSING,
+    UNREADABLE,
+    RECOVERY_PENDING,
+
+    /** For a back cover: without a usable embedded front cover, it could be shown as the front. */
+    NO_FRONT_COVER,
+
+    /** For a back cover: the front cover is not told apart from other pictures, or one cannot be read. */
+    AMBIGUOUS_FRONT_COVER
+}
 
 /** One track of the reviewed album, with its file exactly as it was then. */
 internal class OnlineAlbumArtworkEmbeddingTrack internal constructor(
@@ -31,7 +45,9 @@ internal class OnlineAlbumArtworkEmbeddingTrack internal constructor(
     /** The file's state when reviewed; null when the track cannot be chosen. */
     internal val revision: AudioFileRevision?,
     val hasFrontCover: Boolean,
-    val obstacle: OnlineAlbumArtworkTrackObstacle?
+    val obstacle: OnlineAlbumArtworkTrackObstacle?,
+    /** Known only when reviewed for a back cover. */
+    val hasBackCover: Boolean = false
 ) {
     val key: String = song.membershipKey()
 
@@ -47,12 +63,14 @@ internal class OnlineAlbumArtworkEmbeddingTrack internal constructor(
 
 /**
  * One proposed change to an album's music files, as the user is asked to decide on it: this image
- * as the embedded front cover of whichever of these tracks the user chooses. Nothing in it can be
- * changed, and it is what [OnlineAlbumArtworkEmbedder.confirm] takes.
+ * as the embedded front or back cover ([side]) of whichever of these tracks the user chooses.
+ * Nothing in it can be changed, and it is what [OnlineAlbumArtworkEmbedder.confirm] takes.
  */
 internal class OnlineAlbumArtworkEmbeddingReview internal constructor(
     /** The library album as it was when reviewed. */
     val album: AlbumArtworkIdentity,
+    /** What the image becomes in the files, whatever it is reported to show. */
+    val side: AlbumArtworkSide,
     val preview: OnlineAlbumArtworkPreview,
     /** Every track the album had, in album order. */
     val tracks: List<OnlineAlbumArtworkEmbeddingTrack>
@@ -66,13 +84,25 @@ internal class OnlineAlbumArtworkEmbeddingReview internal constructor(
 
     /** What has to be accepted for changing the files of [chosen] tracks. */
     fun required(chosen: Set<String>): Set<OnlineAlbumArtworkEmbeddingAcknowledgement> = buildSet {
-        if (replacing(chosen) > 0) add(OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT)
-        if (!preview.candidate.isReportedAs(AlbumArtworkSide.FRONT)) add(OnlineAlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED)
+        if (replacing(chosen) > 0) {
+            add(
+                when (side) {
+                    AlbumArtworkSide.FRONT -> OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT
+                    AlbumArtworkSide.BACK -> OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK
+                }
+            )
+        }
+        if (!preview.candidate.isReportedAs(side)) add(OnlineAlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED)
         if (isSynthetic) add(OnlineAlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES)
     }
 
-    /** How many of the [chosen] tracks have an embedded front cover, which would be replaced. */
-    fun replacing(chosen: Set<String>): Int = tracks.count { it.key in chosen && it.hasFrontCover }
+    /** How many of the [chosen] tracks have an embedded cover for [side], which would be replaced. */
+    fun replacing(chosen: Set<String>): Int = tracks.count { track ->
+        track.key in chosen && when (side) {
+            AlbumArtworkSide.FRONT -> track.hasFrontCover
+            AlbumArtworkSide.BACK -> track.hasBackCover
+        }
+    }
 
     override fun toString(): String = "OnlineAlbumArtworkEmbeddingReview($preview, ${choosable.size} of ${tracks.size} tracks)"
 }

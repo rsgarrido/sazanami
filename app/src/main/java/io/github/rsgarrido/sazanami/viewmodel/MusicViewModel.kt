@@ -857,7 +857,7 @@ class MusicViewModel(
     )
 
     /**
-     * After music files were given a new front cover, or restored: MediaStore scans them, then the
+     * After music files were given a new front or back cover, or restored: MediaStore scans them, then the
      * library reads them again with their artwork, as after a batch edit. A file left for recovery
      * is not published; it is offered for recovery at once and rescanned when that is settled.
      */
@@ -972,7 +972,7 @@ class MusicViewModel(
     val libraryUiState = libraryController.uiState
 
     /**
-     * Changes with every stored album artwork change; see [LibraryController.albumArtworkRevision].
+     * Changes with every stored album artwork or music file change; see [LibraryController.albumArtworkRevision].
      * Declared after [libraryController], whose construction it depends on.
      */
     internal val albumArtworkRevision: StateFlow<Int> = libraryController.albumArtworkRevision

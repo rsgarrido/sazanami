@@ -15,7 +15,7 @@ import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTagField
 import org.jaudiotagger.tag.vorbiscomment.util.Base64Coder
 import java.nio.ByteBuffer
 
-/** A prepared front cover image to embed. */
+/** A prepared cover image to embed. */
 internal class FrontArtworkImageData(
     val bytes: ByteArray,
     val mimeType: String,
@@ -31,7 +31,7 @@ internal sealed interface FrontArtworkChange {
     data object Clear : FrontArtworkChange
 }
 
-/** Why a front cover change was refused before anything was changed. */
+/** Why a cover change was refused, to protect the front cover or another picture, before anything was changed. */
 internal enum class FrontArtworkRefusal {
     /** The front cover cannot be told apart from other pictures, so none is removed. */
     AMBIGUOUS_FRONT_COVER,
@@ -40,7 +40,10 @@ internal enum class FrontArtworkRefusal {
     UNREADABLE_PICTURE,
 
     /** This container's pictures cannot be edited one by one, and it holds other pictures. */
-    SELECTIVE_EDIT_UNSUPPORTED
+    SELECTIVE_EDIT_UNSUPPORTED,
+
+    /** There is no usable front cover, which a back cover is only ever added beside. */
+    NO_FRONT_COVER
 }
 
 /** What the file must contain after the write: checked by [EmbeddedFrontArtworkEditor.verify]. */

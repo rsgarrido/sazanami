@@ -154,23 +154,35 @@
     <string name="online_album_artwork_embed_action_note">Salvar mantém uma cópia no Sazanami e não altera seus arquivos de música. Incorporar grava a imagem nos arquivos de música que você escolher e não salva nada no Sazanami.</string>
     <string name="online_album_artwork_embed_reviewing">Verificando os arquivos de música deste álbum…</string>
     <string name="online_album_artwork_embed_title">Incorporar como capa?</string>
+    <string name="online_album_artwork_embed_title_back">Incorporar como contracapa?</string>
     <string name="online_album_artwork_embed_body">Esta mesma imagem (%1$s, %2$d × %3$d) será gravada nos arquivos de música que você escolher. As contracapas, outras imagens, tags e o áudio deles são mantidos.</string>
+    <string name="online_album_artwork_embed_body_back">Esta mesma imagem (%1$s, %2$d × %3$d) será gravada nos arquivos de música que você escolher. As capas, outras imagens, tags e o áudio deles são mantidos.</string>
     <string name="online_album_artwork_embed_saved_note">As imagens salvas no Sazanami não mudam. Se este álbum tiver uma capa salva lá, o Sazanami continuará mostrando essa.</string>
+    <string name="online_album_artwork_embed_saved_note_back">As imagens salvas no Sazanami não mudam. Se este álbum tiver uma contracapa salva lá, o Sazanami continuará mostrando essa.</string>
     <string name="online_album_artwork_embed_formats">Arquivos compatíveis: MP3, FLAC, M4A, MP4, WAV, AIFF e Ogg Vorbis. Um arquivo que não possa ser alterado com segurança fica como está.</string>
+    <string name="online_album_artwork_embed_formats_back">Arquivos compatíveis: MP3 e FLAC que já tenham uma capa incorporada. Um arquivo que não possa ser alterado com segurança fica como está.</string>
+    <string name="online_album_artwork_embed_needs_front">Arquivos sem uma capa incorporada não podem ser alterados: os players que mostram a primeira imagem que encontram mostrariam a contracapa como capa. Incorpore antes uma capa neles.</string>
     <string name="online_album_artwork_embed_one_by_one">Os arquivos são alterados um por vez. Se você parar, os que já foram alterados continuam alterados.</string>
     <string name="online_album_artwork_embed_replacing_none">Nenhum dos arquivos escolhidos tem uma capa a ser substituída.</string>
+    <string name="online_album_artwork_embed_replacing_none_back">Nenhum dos arquivos escolhidos tem uma contracapa a ser substituída.</string>
     <string name="online_album_artwork_embed_confirm_each">Confirme cada ponto para continuar:</string>
     <string name="online_album_artwork_embed_accept_replace">Substituir as capas incorporadas nos arquivos escolhidos. O Sazanami não guarda uma cópia delas</string>
+    <string name="online_album_artwork_embed_accept_replace_back">Substituir as contracapas incorporadas nos arquivos escolhidos. O Sazanami não guarda uma cópia delas</string>
     <string name="online_album_artwork_embed_accept_side">Incorporá-la como capa mesmo que não esteja descrita assim</string>
+    <string name="online_album_artwork_embed_accept_side_back">Incorporá-la como contracapa mesmo que não esteja descrita assim</string>
     <string name="online_album_artwork_embed_accept_synthetic">Tornar esta imagem de teste sintética parte dos arquivos de música escolhidos. Nada neles indicará que ela é de teste, e o Sazanami não poderá identificá-la lá depois</string>
     <string name="online_album_artwork_embed_tracks">Faixas</string>
     <string name="online_album_artwork_embed_all_tracks">Todas as faixas que podem ser alteradas</string>
     <string name="online_album_artwork_embed_track_front">%1$s · Tem capa</string>
     <string name="online_album_artwork_embed_track_no_front">%1$s · Sem capa</string>
+    <string name="online_album_artwork_embed_track_back">%1$s · Tem contracapa</string>
+    <string name="online_album_artwork_embed_track_no_back">%1$s · Sem contracapa</string>
     <string name="online_album_artwork_embed_track_unsupported">%1$s · Formato incompatível</string>
     <string name="online_album_artwork_embed_track_missing">%1$s · Arquivo não encontrado</string>
     <string name="online_album_artwork_embed_track_unreadable">%1$s · Não é possível ler o arquivo</string>
     <string name="online_album_artwork_embed_track_recovery">%1$s · É preciso resolver antes uma gravação interrompida</string>
+    <string name="online_album_artwork_embed_track_needs_front">%1$s · Sem capa incorporada, que é necessária antes</string>
+    <string name="online_album_artwork_embed_track_ambiguous">%1$s · Não é possível distinguir ou ler as imagens incorporadas</string>
     <string name="online_album_artwork_embed_awaiting_access">Aguardando permissão para alterar os arquivos…</string>
     <string name="online_album_artwork_embed_stop">Parar</string>
     <string name="online_album_artwork_embed_stopping">Parando. Antes, o arquivo atual é concluído com segurança…</string>
@@ -186,6 +198,7 @@
     <string name="online_album_artwork_embed_result_changed">Mudaram desde a revisão, sem alteração: %1$d</string>
     <string name="online_album_artwork_embed_result_unsupported">Formato ou estrutura incompatível, sem alteração: %1$d</string>
     <string name="online_album_artwork_embed_result_ambiguous">Não é possível distinguir a capa de outras imagens, sem alteração: %1$d</string>
+    <string name="online_album_artwork_embed_result_needs_front">Sem capa incorporada, sem alteração: %1$d</string>
     <string name="online_album_artwork_embed_result_not_verified">Não foi possível verificar a alteração, sem alteração: %1$d</string>
     <string name="online_album_artwork_embed_result_in_use">Em uso pela reprodução, sem alteração: %1$d</string>
     <string name="online_album_artwork_embed_result_permission">Sem permissão de gravação, sem alteração: %1$d</string>
@@ -215,6 +228,11 @@
         <item quantity="one">%1$d arquivo escolhido tem uma capa, que será substituída.</item>
         <item quantity="many">%1$d arquivos escolhidos têm uma capa, que será substituída.</item>
         <item quantity="other">%1$d arquivos escolhidos têm uma capa, que será substituída.</item>
+    </plurals>
+    <plurals name="online_album_artwork_embed_replacing_back">
+        <item quantity="one">%1$d arquivo escolhido tem uma contracapa, que será substituída.</item>
+        <item quantity="many">%1$d arquivos escolhidos têm uma contracapa, que será substituída.</item>
+        <item quantity="other">%1$d arquivos escolhidos têm uma contracapa, que será substituída.</item>
     </plurals>
     <plurals name="online_album_artwork_embed_confirm">
         <item quantity="one">Alterar %1$d arquivo</item>

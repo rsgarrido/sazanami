@@ -266,6 +266,7 @@ internal fun albumArtworkEmbedResultRes(result: FrontArtworkEmbedResult): Int = 
     FrontArtworkEmbedResult.FILE_CHANGED -> R.string.online_album_artwork_embed_result_changed
     FrontArtworkEmbedResult.UNSUPPORTED_FORMAT -> R.string.online_album_artwork_embed_result_unsupported
     FrontArtworkEmbedResult.AMBIGUOUS_FRONT_COVER -> R.string.online_album_artwork_embed_result_ambiguous
+    FrontArtworkEmbedResult.NO_FRONT_COVER -> R.string.online_album_artwork_embed_result_needs_front
     FrontArtworkEmbedResult.NOT_VERIFIED -> R.string.online_album_artwork_embed_result_not_verified
     FrontArtworkEmbedResult.PLAYBACK_CONFLICT -> R.string.online_album_artwork_embed_result_in_use
     FrontArtworkEmbedResult.PERMISSION_DENIED -> R.string.online_album_artwork_embed_result_permission
@@ -294,22 +295,35 @@ internal fun albumArtworkNotEmbeddedRes(problem: OnlineAlbumArtworkEmbeddingProb
 }
 
 @StringRes
-internal fun albumArtworkEmbeddingAcknowledgementRes(acknowledgement: OnlineAlbumArtworkEmbeddingAcknowledgement): Int =
+internal fun albumArtworkEmbeddingAcknowledgementRes(
+    acknowledgement: OnlineAlbumArtworkEmbeddingAcknowledgement,
+    side: AlbumArtworkSide
+): Int =
     when (acknowledgement) {
         OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT -> R.string.online_album_artwork_embed_accept_replace
-        OnlineAlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED -> R.string.online_album_artwork_embed_accept_side
+        OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK -> R.string.online_album_artwork_embed_accept_replace_back
+        OnlineAlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED ->
+            if (side == AlbumArtworkSide.FRONT) R.string.online_album_artwork_embed_accept_side
+            else R.string.online_album_artwork_embed_accept_side_back
         OnlineAlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES ->
             R.string.online_album_artwork_embed_accept_synthetic
     }
 
-/** What is known about a track's file, after its format. */
+/** What is known about a track's file when embedding a cover for [side], after its format. */
 @StringRes
-internal fun albumArtworkEmbeddingTrackRes(track: OnlineAlbumArtworkEmbeddingTrack): Int = when (track.obstacle) {
-    null -> if (track.hasFrontCover) R.string.online_album_artwork_embed_track_front else R.string.online_album_artwork_embed_track_no_front
+internal fun albumArtworkEmbeddingTrackRes(track: OnlineAlbumArtworkEmbeddingTrack, side: AlbumArtworkSide): Int = when (track.obstacle) {
+    null -> when (side) {
+        AlbumArtworkSide.FRONT ->
+            if (track.hasFrontCover) R.string.online_album_artwork_embed_track_front else R.string.online_album_artwork_embed_track_no_front
+        AlbumArtworkSide.BACK ->
+            if (track.hasBackCover) R.string.online_album_artwork_embed_track_back else R.string.online_album_artwork_embed_track_no_back
+    }
     OnlineAlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT -> R.string.online_album_artwork_embed_track_unsupported
     OnlineAlbumArtworkTrackObstacle.MISSING -> R.string.online_album_artwork_embed_track_missing
     OnlineAlbumArtworkTrackObstacle.UNREADABLE -> R.string.online_album_artwork_embed_track_unreadable
     OnlineAlbumArtworkTrackObstacle.RECOVERY_PENDING -> R.string.online_album_artwork_embed_track_recovery
+    OnlineAlbumArtworkTrackObstacle.NO_FRONT_COVER -> R.string.online_album_artwork_embed_track_needs_front
+    OnlineAlbumArtworkTrackObstacle.AMBIGUOUS_FRONT_COVER -> R.string.online_album_artwork_embed_track_ambiguous
 }
 
 /** Null means something unexpected went wrong locally. */

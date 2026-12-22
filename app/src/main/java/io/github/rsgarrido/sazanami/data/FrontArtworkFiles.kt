@@ -14,7 +14,7 @@ internal data class AudioFileRevision(val sizeBytes: Long, val modifiedMillis: L
     }
 }
 
-/** Whether a file's front cover can be replaced, as far as can be told without changing anything. */
+/** Whether a cover can be embedded in a file, as far as can be told without changing anything. */
 internal sealed interface FrontArtworkInspection {
     /**
      * Its format is supported and its tag readable. The write itself may still refuse the file
@@ -22,8 +22,13 @@ internal sealed interface FrontArtworkInspection {
      */
     data class Writable(
         val revision: AudioFileRevision,
-        /** An embedded front cover would be replaced. Other pictures are always kept. */
-        val hasFrontCover: Boolean
+        /** An embedded front cover, which a new front cover replaces and a new back cover never touches. */
+        val hasFrontCover: Boolean,
+        /**
+         * An explicitly typed back cover, which a new back cover replaces. Reported only when
+         * inspecting for one; a new front cover keeps it, as it does all other pictures.
+         */
+        val hasBackCover: Boolean = false
     ) : FrontArtworkInspection
 
     data object UnsupportedFormat : FrontArtworkInspection
@@ -32,14 +37,20 @@ internal sealed interface FrontArtworkInspection {
 
     /** An interrupted write to the file is unresolved; it is not modified until that is settled. */
     data object RecoveryPending : FrontArtworkInspection
+
+    /** For a back cover: it has no usable front cover, so a back cover could be taken for one. */
+    data object NoFrontCover : FrontArtworkInspection
+
+    /** For a back cover: which picture is the front cover is unclear, or not every picture can be read. */
+    data object AmbiguousFrontCover : FrontArtworkInspection
 }
 
 /** What became of one file. Unless stated otherwise it was never modified. */
 internal enum class FrontArtworkEmbedResult {
-    /** The new front cover was verified in a private copy and then in the file itself. */
+    /** The new cover was verified in a private copy and then in the file itself. */
     WRITTEN,
 
-    /** The file's front cover was already exactly this image. */
+    /** The file's cover was already exactly this image. */
     UNCHANGED,
     MISSING,
 
@@ -47,6 +58,9 @@ internal enum class FrontArtworkEmbedResult {
     FILE_CHANGED,
     UNSUPPORTED_FORMAT,
     AMBIGUOUS_FRONT_COVER,
+
+    /** A back cover is only embedded beside a usable front cover, and there is none. */
+    NO_FRONT_COVER,
 
     /** The edited private copy did not hold exactly the intended change. */
     NOT_VERIFIED,
@@ -66,19 +80,22 @@ internal enum class FrontArtworkEmbedResult {
 }
 
 /**
- * Embeds a front cover in music files, one at a time, through the metadata editors' own write
- * locks, recovery checks and journaled commit. Blocking; call off the main thread.
+ * Embeds a front cover, or a back cover beside an existing front cover (MP3 and FLAC only), in
+ * music files, one at a time, through the metadata editors' own write locks, recovery checks and
+ * journaled commit. Blocking; call off the main thread.
  */
 internal interface FrontArtworkFiles {
-    /** Reads [song]'s file only. */
-    fun inspect(song: Song): FrontArtworkInspection
+    /** Reads [song]'s file only, to tell whether it can take a cover for [side]. */
+    fun inspect(song: Song, side: AlbumArtworkSide): FrontArtworkInspection
 
     /**
-     * Makes [artwork]'s exact bytes the front cover of [song]'s file, if it is still [reviewed].
-     * [guard] may end the write until its commit boundary; from there it is always settled.
+     * Makes [artwork]'s exact bytes the cover for [side] of [song]'s file, if it is still
+     * [reviewed]. The other side and every other picture are kept. [guard] may end the write
+     * until its commit boundary; from there it is always settled.
      */
     fun embed(
         song: Song,
+        side: AlbumArtworkSide,
         artwork: FrontArtworkImageData,
         reviewed: AudioFileRevision,
         guard: EmbeddedLyricsWriteGuard
