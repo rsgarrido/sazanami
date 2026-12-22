@@ -133,6 +133,7 @@
     <string name="artist_picture_info_none">No artist picture is set. Album artwork is shown instead.</string>
     <string name="artist_picture_info_online">Saved from Wikimedia Commons.</string>
     <string name="artist_picture_info_synthetic">Saved from synthetic test results in a debug build. It isn\'t from Wikimedia Commons, and its credits and license are made up.</string>
+    <string name="artist_picture_info_synthetic_hidden">This version of Sazanami doesn\'t display it, so other artwork is shown instead. You can remove or replace it.</string>
     <string name="artist_picture_info_unreadable">This picture was saved from an online source, but its credits can\'t be read. It\'s still shown, but it\'s left out of backups. Remove it or replace it with another picture.</string>
     <string name="artist_picture_info_retrieved">Downloaded: %1$s</string>
 

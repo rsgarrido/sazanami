@@ -146,6 +146,29 @@ class ArtworkPlayerWidgetInstrumentedTest {
     }
 
     @Test
+    fun coldArtworkStoredByABuildThatShowsSyntheticArtworkIsNotShownByOneThatDoesNot() {
+        withIsolatedPreferences { isolated ->
+            val debug = NowPlayingWidgetSnapshotStore(isolated, presentsSynthetic = true)
+            val release = NowPlayingWidgetSnapshotStore(isolated, presentsSynthetic = false)
+            val saved = "content://${isolated.packageName}.visualassets/album-front/album_key/ref.image/display"
+            val embedded = "content://${isolated.packageName}.embeddedartwork/v2/source/art.png"
+            val snapshot = NowPlayingWidgetSnapshot.EMPTY.copy(mediaIdentity = "track|occurrence", title = "Track", artworkUri = saved)
+
+            debug.write(snapshot)
+            assertEquals(saved, debug.readCold().artworkUri)
+            assertNull(release.readCold().artworkUri)
+            assertEquals("Only the image is left out", "Track", release.readCold().title)
+
+            debug.write(snapshot.copy(artworkUri = embedded))
+            assertEquals(embedded, release.readCold().artworkUri)
+
+            // Published by the release build itself: resolved without synthetic artwork.
+            release.write(snapshot)
+            assertEquals(saved, release.readCold().artworkUri)
+        }
+    }
+
+    @Test
     fun restoreRemapsOverlappingIdsAcrossProvidersWithoutReplayingOverUserEdits() {
         withIsolatedPreferences { isolated ->
             val prefs = NowPlayingWidgetPreferences(isolated)

@@ -93,8 +93,9 @@ enum class ExplicitPatchFailureKind {
     VERIFICATION,
     RECOVERY_PENDING,
     /**
-     * The front cover could not be changed without risking other embedded pictures (which it is not
-     * told apart from, or which cannot be read); nothing was written.
+     * The file could not be changed without risking its embedded pictures: the front cover is not
+     * told apart from the others, or part of the tag cannot be read (which also refuses text-only
+     * edits). Nothing was written, and a retry would be refused the same way.
      */
     ARTWORK_UNSAFE,
     /**

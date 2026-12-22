@@ -8,6 +8,7 @@ import io.github.rsgarrido.sazanami.data.ArtistPictureRepository
 import io.github.rsgarrido.sazanami.data.ManagedAlbumArtworkUris
 import io.github.rsgarrido.sazanami.data.managedFrontArtworkByMembership
 import io.github.rsgarrido.sazanami.data.membershipKey
+import io.github.rsgarrido.sazanami.data.presentableByArtistKey
 import io.github.rsgarrido.sazanami.data.withManagedAlbumArtwork
 import io.github.rsgarrido.sazanami.data.LocalArtistArtwork
 import io.github.rsgarrido.sazanami.data.LocalArtistArtworkStore
@@ -24,6 +25,7 @@ import io.github.rsgarrido.sazanami.data.SmartPlaylistRepository
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.SongReferenceIndex
 import io.github.rsgarrido.sazanami.data.SongReferenceResolution
+import io.github.rsgarrido.sazanami.data.backup.SyntheticArtworkPolicy
 import io.github.rsgarrido.sazanami.data.local.AppDatabase
 import io.github.rsgarrido.sazanami.data.preferences.AppPreferencesRepository
 import io.github.rsgarrido.sazanami.data.visual.AndroidAutoArtworkCache
@@ -67,13 +69,15 @@ class AndroidAutoCatalogRepository(
     private val liveSongsProvider: () -> List<Song> = { PlaybackLibraryBridge.songs },
     private val cachedSongsLoader: suspend () -> List<Song> = {
         LibraryCacheRepository(database.cachedSongDao()).getAllCachedSongs()
-    }
+    },
+    /** Decided by the build type; only tests pass another value. */
+    private val presentsSyntheticArtwork: Boolean = SyntheticArtworkPolicy.PRESENTS_SYNTHETIC
 ) {
     private val appContext = context.applicationContext ?: context
     private val playlistsRepository = PlaylistsRepository(database.playlistDao())
     private val artistPictureRepository = ArtistPictureRepository(database.artistPictureAssignmentDao())
     private val albumArtworkRepository by lazy { AlbumArtworkRepository(database.albumArtworkAssignmentDao()) }
-    private val managedAlbumArtworkUris by lazy { ManagedAlbumArtworkUris(appContext) }
+    private val managedAlbumArtworkUris by lazy { ManagedAlbumArtworkUris(appContext, presentsSyntheticArtwork) }
     private val localArtistArtworkStore = LocalArtistArtworkStore(appContext)
     private val collageStore by lazy { PlaylistCollageStore(appContext) }
     private val androidAutoArtworkCache = AndroidAutoArtworkCache(appContext)
@@ -220,8 +224,9 @@ class AndroidAutoCatalogRepository(
                     )
                 }
 
+                // An assignment whose picture is not displayed falls back to folder artwork too.
                 val assignmentByArtistKey = artistPictureRepository.getAll()
-                    .associateBy { assignment -> assignment.artistKey }
+                    .presentableByArtistKey(presentsSyntheticArtwork)
                 val artistArtworkUris = buildLibraryArtistGroups(songs).mapNotNull { artist ->
                     val assignment = assignmentByArtistKey[artist.key]
                     val uri = if (assignment != null) {

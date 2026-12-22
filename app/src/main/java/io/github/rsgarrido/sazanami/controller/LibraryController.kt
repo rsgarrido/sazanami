@@ -38,6 +38,7 @@ import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.ArtistPictureReplacements
 import io.github.rsgarrido.sazanami.data.ArtistPictureRepository
 import io.github.rsgarrido.sazanami.data.ManualArtistPictureChange
+import io.github.rsgarrido.sazanami.data.isPresentable
 import io.github.rsgarrido.sazanami.data.DuplicateListeningHistoryResolution
 import io.github.rsgarrido.sazanami.data.CURRENT_EMBEDDED_METADATA_ENRICHMENT_VERSION
 import io.github.rsgarrido.sazanami.data.FavoritesRepository
@@ -528,7 +529,8 @@ class LibraryController(
                     isCarriedOver = plan.isCarriedOver,
                     occupant = plan.dormantOwn?.let { AlbumArtworkOccupant.of(it, restoreEpoch) },
                     provenance = plan.applied?.provenance,
-                    hasUnreadableProvenance = plan.applied?.hasUnreadableProvenance == true
+                    hasUnreadableProvenance = plan.applied?.hasUnreadableProvenance == true,
+                    isSyntheticHidden = plan.applied?.isPresentable() == false
                 )
             }
             AlbumArtworkManagementSnapshot(

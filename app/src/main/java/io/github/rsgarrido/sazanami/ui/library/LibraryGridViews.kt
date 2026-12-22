@@ -524,8 +524,7 @@ fun ArtistGridScreen(
                         modifier = Modifier.fillMaxSize(),
                         slotTreatment =
                             LibrarySharedArtworkSourceSlotTreatment.NEUTRAL_SURFACE,
-                        hasResolvedArtwork = artist.key in artistPictureUi.assignments ||
-                                artist.key in artistPictureUi.localArtwork ||
+                        hasResolvedArtwork = artistPictureUi.hasDisplayedPicture(artist.key) ||
                                 artist.songs.firstOrNull()?.displayArtworkUri != null
                     ) { artworkModifier ->
                         ArtistPicture(

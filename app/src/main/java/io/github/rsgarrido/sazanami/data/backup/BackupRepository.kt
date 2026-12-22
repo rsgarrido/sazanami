@@ -107,7 +107,7 @@ class BackupRepository(
     private val appDatabase: AppDatabase,
     private val appPreferencesRepository: AppPreferencesRepository =
         AppPreferencesRepository.getInstance(context),
-    /** Decided by the build type; only tests pass another value. */
+    /** For synthetic lyrics too. Decided by the build type; only tests pass another value. */
     private val restoresSyntheticArtwork: Boolean = SyntheticArtworkPolicy.RESTORES_SYNTHETIC
 ) {
     private val context = context.applicationContext ?: context
@@ -288,8 +288,9 @@ class BackupRepository(
      * already in the app is kept as it is. Artwork saved from an online source is restored with
      * its provenance (schema 22) or left out and reported.
      *
-     * Synthetic artist pictures and album artwork are left out and reported, before any of their
-     * image files is written, unless this build restores them ([SyntheticArtworkPolicy]).
+     * Synthetic artist pictures, album artwork and saved lyrics are left out and reported, before
+     * any of their image files or rows is written, unless this build restores them
+     * ([SyntheticArtworkPolicy]). The backup is validated as a whole either way.
      */
     suspend fun restoreBackup(
         backup: AppBackup,
@@ -310,7 +311,10 @@ class BackupRepository(
                     validatedHistory
                 )
 
-                val validatedLyrics = LyricsBackup.validate(backup.lyricsOverrides)
+                val restorableLyrics = LyricsBackup.restorable(
+                    LyricsBackup.validate(backup.lyricsOverrides),
+                    restoresSynthetic = restoresSyntheticArtwork
+                )
                 // Written before the transaction, so it only swaps rows; each asset is leased
                 // (never collected by maintenance) until the transaction's outcome is known.
                 val stagedAlbumArtwork = if (backup.includesAlbumArtwork) {
@@ -332,7 +336,7 @@ class BackupRepository(
                         // is either in this list (its asset is deleted afterwards) or refused by the
                         // restore epoch that changes here, so no asset is left behind unassigned.
                         previousArtistPictures = artistPictureRepository.getAll()
-                        LyricsBackup.restoreWithinTransaction(appDatabase, validatedLyrics)
+                        LyricsBackup.restoreWithinTransaction(appDatabase, restorableLyrics)
                         appDatabase.playbackQueueDao().deleteQueueStateForBackupRestore()
                         appDatabase.playbackQueueDao().deleteAllQueuesForBackupRestore()
                         val restoredIdentityIds =
@@ -404,7 +408,8 @@ class BackupRepository(
                     listeningHistoryCount = summary.listeningHistoryCount,
                     selectedFolderCount = summary.selectedFolderCount,
                     visualAssetCount = restoredVisualAssets.count,
-                    lyricsOverrideCount = validatedLyrics.size,
+                    lyricsOverrideCount = restorableLyrics.size,
+                    lyricsSyntheticCount = summary.lyricsSyntheticCount,
                     artistPicturesWithoutProvenanceCount = restoredVisualAssets.artistPicturesWithoutProvenance,
                     artistPicturesSyntheticCount = restoredVisualAssets.syntheticArtistPictures,
                     albumArtwork = stagedAlbumArtwork?.counts
@@ -976,7 +981,10 @@ data class BackupRestoreSummary(
     val listeningHistoryCount: Int,
     val selectedFolderCount: Int,
     val visualAssetCount: Int = 0,
+    /** Saved lyrics in the backup, including those counted in [lyricsSyntheticCount]. */
     val lyricsOverrideCount: Int = 0,
+    /** Of those, synthetic lyrics of a debug build that this build does not restore. */
+    val lyricsSyntheticCount: Int = 0,
     /** Online artist pictures in the backup whose provenance is incomplete or invalid; they won't be restored. */
     val artistPicturesWithoutProvenanceCount: Int = 0,
     /** Synthetic artist pictures of a debug build in the backup that this build does not restore. */
@@ -1001,6 +1009,8 @@ data class BackupRestoreResult(
     val selectedFolderCount: Int,
     val visualAssetCount: Int = 0,
     val lyricsOverrideCount: Int = 0,
+    /** Synthetic lyrics of a debug build in the backup, which this build did not restore. */
+    val lyricsSyntheticCount: Int = 0,
     /**
      * Online artist pictures in the backup that were not restored because their attribution or
      * other provenance was incomplete or invalid; never restored as manual pictures instead.
@@ -1054,6 +1064,7 @@ internal fun AppBackup.toBackupRestoreSummary(
         selectedFolderCount = preferences.selectedLibraryFolders.size,
         visualAssetCount = visualAssetPayloads.count { !AlbumArtworkBackup.isAlbumArtworkEntry(it.metadata) },
         lyricsOverrideCount = lyricsOverrides.size,
+        lyricsSyntheticCount = LyricsBackup.syntheticCount(lyricsOverrides, restoresSyntheticArtwork),
         artistPicturesWithoutProvenanceCount = artistPictures.count { it is ArtistPictureProvenanceBackup.Screening.Unreadable },
         artistPicturesSyntheticCount = artistPictures.count { it is ArtistPictureProvenanceBackup.Screening.Synthetic },
         albumArtworkCount = if (includesAlbumArtwork) AlbumArtworkBackup.entryCount(this) else 0,

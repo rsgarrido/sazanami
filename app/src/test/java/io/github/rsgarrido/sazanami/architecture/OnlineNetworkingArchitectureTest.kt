@@ -366,6 +366,20 @@ class OnlineNetworkingArchitectureTest {
         val created = sources.filter { (_, s) -> Regex("""(?<!class )\bBackupRepository\s*\(""").containsMatchIn(s.code) }
         assertEquals(setOf("controller/LibraryController.kt"), created.keys)
         assertFalse(created.values.single().code.contains("restoresSynthetic"))
+        // Whether synthetic artwork already stored is displayed is decided the same way, once...
+        val presentation = Regex("""\bval\s+PRESENTS_SYNTHETIC\s*:\s*Boolean\s*=\s*BuildConfig\s*\.\s*DEBUG\s*\n""")
+        assertTrue(presentation.containsMatchIn(source(SYNTHETIC_ARTWORK_POLICY).code.replace("\r\n", "\n")))
+        assertEquals(
+            setOf(SYNTHETIC_ARTWORK_POLICY),
+            sources.filter { (_, s) -> Regex("""\bval\s+PRESENTS_SYNTHETIC\b""").containsMatchIn(s.code) }.keys
+        )
+        // ...and nothing overrides it: it is only passed on.
+        assertEquals(
+            emptySet<String>(),
+            sources.filter { (_, s) ->
+                Regex("""\bpresentsSynthetic\w*\s*=(?!\s*presentsSynthetic)""").containsMatchIn(s.code)
+            }.keys
+        )
         // Image files of a backup are written only by the two restores that screen them first.
         assertEquals(
             setOf("data/backup/AlbumArtworkRestore.kt", "data/backup/BackupRepository.kt"),

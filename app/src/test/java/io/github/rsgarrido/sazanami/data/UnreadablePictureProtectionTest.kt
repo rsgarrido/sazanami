@@ -1,6 +1,7 @@
 package io.github.rsgarrido.sazanami.data
 
 import android.content.Context
+import android.net.Uri
 import io.github.rsgarrido.sazanami.data.EmbeddedArtworkFixtures.BACK
 import io.github.rsgarrido.sazanami.data.EmbeddedArtworkFixtures.FRONT
 import io.github.rsgarrido.sazanami.data.EmbeddedArtworkFixtures.MEDIA
@@ -108,6 +109,9 @@ class UnreadablePictureProtectionTest {
             assertEquals(name, ExplicitPatchFailureKind.ARTWORK_UNSAFE, result.failureKind)
             assertTrue("$name: ${result.message}", result.message.contains("can't be read"))
         }
+        val edited = repository.readTags(song(file)).copy(title = "Edited title")
+        val saved = repository.writeTagsAndArtwork(mock(Context::class.java), song(file), edited, mock(Uri::class.java))
+        assertEquals("$name: metadata editor", TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE, saved.outcome)
         assertEquals(name, FrontArtworkInspection.AmbiguousFrontCover, inspect(file))
         assertEquals(name, FrontArtworkEmbedResult.UNREADABLE_PICTURE, embed(file))
 

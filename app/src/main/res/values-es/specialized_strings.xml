@@ -297,6 +297,12 @@
     <string name="lyrics_editor_filename">letra</string>
     <string name="lyrics_backup_count">Letras con cambios guardados: %1$d</string>
     <string name="lyrics_backup_restore_notice">Restaurar reemplaza los cambios de letras guardados. Los borradores pendientes se conservan y requieren revisión.</string>
+    <plurals name="backup_lyrics_test_only">
+        <item quantity="one">%1$d versión de letras de prueba de esta copia no se puede restaurar porque se creó con una versión de desarrollo de Sazanami.</item>
+        <item quantity="many">%1$d versiones de letras de prueba de esta copia no se pueden restaurar porque se crearon con una versión de desarrollo de Sazanami.</item>
+        <item quantity="other">%1$d versiones de letras de prueba de esta copia no se pueden restaurar porque se crearon con una versión de desarrollo de Sazanami.</item>
+    </plurals>
+    <string name="lyrics_synthetic_label">Letras de prueba: inventadas por una versión de desarrollo de Sazanami. No son las letras reales de esta canción.</string>
     <string name="backup_size_limit">La copia supera el tamaño permitido (32 MiB de metadatos / 128 MiB de archivo). No se exportó nada, así que no se han omitido letras ni ilustraciones.</string>
     <string name="lyrics_editor_saved">Guardado en Sazanami.</string>
     <string name="lyrics_editor_unsaved_remove_detail">Guarda o descarta los cambios pendientes antes de eliminar la versión guardada. Confirmarás la eliminación por separado.</string>

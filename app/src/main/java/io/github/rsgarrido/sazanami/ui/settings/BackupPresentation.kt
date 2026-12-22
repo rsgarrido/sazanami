@@ -51,9 +51,27 @@ internal fun Resources.backupExportSuccessMessage(result: BackupExportResult): S
 internal fun Resources.backupRestoreSuccessMessage(result: BackupRestoreResult): String {
     val phrases = backupCountPhrases(result.presentationCounts())
     return getString(R.string.backup_restore_success, phrases[0], phrases[1], phrases[2], phrases[3]) + "\n" + getString(R.string.lyrics_backup_count, result.lyricsOverrideCount) +
+        syntheticLyricsLine(BackupSyntheticLyricsWarning.forRestore(result)) +
         artistPictureLines(BackupArtistPictureWarning.forRestore(result)) +
         albumArtworkLines(BackupAlbumArtworkMessages.forRestore(result.albumArtwork))
 }
+
+/**
+ * Saved lyrics that a restore leaves out because they are a debug build's synthetic lyrics and
+ * this build does not restore any; the user is told rather than finding them silently missing.
+ */
+internal data class BackupSyntheticLyricsWarning(@PluralsRes val plural: Int, val count: Int) {
+    companion object {
+        fun forRestore(result: BackupRestoreResult): BackupSyntheticLyricsWarning? = of(result.lyricsSyntheticCount)
+        fun forSummary(summary: BackupRestoreSummary): BackupSyntheticLyricsWarning? = of(summary.lyricsSyntheticCount)
+
+        private fun of(count: Int) =
+            if (count > 0) BackupSyntheticLyricsWarning(R.plurals.backup_lyrics_test_only, count) else null
+    }
+}
+
+private fun Resources.syntheticLyricsLine(warning: BackupSyntheticLyricsWarning?): String =
+    warning?.let { "\n" + getQuantityString(it.plural, it.count, it.count) }.orEmpty()
 
 /**
  * One line about app-managed album artwork: a plural with its count, or (when [plural] is null)
@@ -154,6 +172,7 @@ internal fun Resources.backupRestoreSummaryText(summary: BackupRestoreSummary): 
         getQuantityString(R.plurals.backup_selected_folders, counts.selectedFolders, counts.selectedFolders),
         getQuantityString(R.plurals.backup_pictures, counts.pictures, counts.pictures)
     ) + "\n" + getString(R.string.lyrics_backup_count, counts.lyrics) + "\n" + getString(R.string.lyrics_backup_restore_notice) +
+        syntheticLyricsLine(BackupSyntheticLyricsWarning.forSummary(summary)) +
         artistPictureLines(BackupArtistPictureWarning.forSummary(summary)) +
         albumArtworkLines(BackupAlbumArtworkMessages.forSummary(summary))
 }

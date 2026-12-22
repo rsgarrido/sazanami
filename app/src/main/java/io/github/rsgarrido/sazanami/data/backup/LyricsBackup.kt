@@ -60,4 +60,16 @@ object LyricsBackup {
                 row.revision, row.checksum, row.timing, row.originKind, row.originRevision, row.createdAt, row.updatedAt, "PENDING")
         }
     }
+
+    /**
+     * The rows of [validated] to restore: all but the synthetic lyrics of a debug build, unless
+     * this build restores them ([SyntheticArtworkPolicy]). Applied only after the whole backup
+     * was validated, so rows left out are still checked.
+     */
+    fun restorable(validated: List<LyricsOverrideEntity>, restoresSynthetic: Boolean): List<LyricsOverrideEntity> =
+        if (restoresSynthetic) validated else validated.filterNot { LyricsOverrideOrigin.isSynthetic(it.originId) }
+
+    /** How many of [rows] this build leaves out of a restore because they are synthetic. */
+    fun syntheticCount(rows: List<BackupLyricsOverride>, restoresSynthetic: Boolean): Int =
+        if (restoresSynthetic) 0 else rows.count { LyricsOverrideOrigin.isSynthetic(it.originKind) }
 }

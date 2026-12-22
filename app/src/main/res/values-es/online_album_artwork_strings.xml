@@ -20,6 +20,7 @@
     <string name="album_artwork_action_for_side">%1$s: %2$s</string>
     <string name="album_artwork_source_online">Guardada en Sazanami desde una fuente en línea</string>
     <string name="album_artwork_source_synthetic">Guardada en Sazanami desde resultados de prueba sintéticos</string>
+    <string name="album_artwork_synthetic_hidden">Este lado tiene guardada una imagen de prueba creada con una versión de desarrollo de Sazanami. Esta versión no la muestra. Puedes quitarla o reemplazarla.</string>
 
     <!-- Artwork info: only what was recorded when the image was saved. Never states an author, a license or a permission. -->
     <string name="album_artwork_info_online">Guardada desde MusicBrainz y Cover Art Archive.</string>

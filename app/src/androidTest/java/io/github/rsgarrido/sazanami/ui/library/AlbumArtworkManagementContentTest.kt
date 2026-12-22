@@ -194,6 +194,21 @@ class AlbumArtworkManagementContentTest {
         composeRule.onNodeWithText(string(R.string.artwork_viewer_no_back_cover)).performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun hiddenSyntheticArtworkIsExplainedAndCanBeRemoved() {
+        val embedded = ResolvedAlbumArtwork(AlbumArtworkSide.FRONT, embeddedFront, AlbumArtworkOrigin.EMBEDDED)
+        content(loaded = AlbumArtworkManagementLoad.Ready(snapshot(
+            front = AlbumArtworkManagedSide(
+                AlbumArtworkSide.FRONT, embedded, embedded, hasManagedArtwork = true, isCarriedOver = false, isSyntheticHidden = true
+            )
+        )))
+        composeRule.onNodeWithText(string(R.string.album_artwork_synthetic_hidden)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.album_artwork_managed_unreadable)).assertDoesNotExist()
+        composeRule.onNodeWithTag(albumArtworkSourceTag(AlbumArtworkSide.FRONT)).performScrollTo()
+            .assertTextEquals(source(AlbumArtworkOrigin.EMBEDDED))
+        composeRule.onNodeWithTag(albumArtworkRemoveTag(AlbumArtworkSide.FRONT)).performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(listOf(AlbumArtworkSide.FRONT), removed) }
+    }
+
     @Test fun outcomesAndUnavailableAlbumsAreAnnounced() {
         content(loaded = AlbumArtworkManagementLoad.Unavailable, message = R.string.album_artwork_pick_stale)
         composeRule.onNodeWithTag(AlbumArtworkManagementStatusTag).assertIsDisplayed()

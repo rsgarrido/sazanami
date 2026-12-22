@@ -399,6 +399,7 @@ internal fun fileWriteProblemMessage(problem: OnlineLyricsFileWriteProblem): Int
     OnlineLyricsFileWriteProblem.PERMISSION_DENIED -> R.string.online_lyrics_write_permission_denied
     OnlineLyricsFileWriteProblem.UNSUPPORTED_FORMAT -> R.string.online_lyrics_write_unsupported
     OnlineLyricsFileWriteProblem.UNREADABLE_METADATA -> R.string.online_lyrics_write_unreadable
+    OnlineLyricsFileWriteProblem.UNREADABLE_PICTURE -> R.string.online_lyrics_write_unreadable_picture
     OnlineLyricsFileWriteProblem.UNSUPPORTED_EXISTING_LYRICS -> R.string.online_lyrics_write_unsupported_existing
     OnlineLyricsFileWriteProblem.AMBIGUOUS_EXISTING_LYRICS -> R.string.online_lyrics_write_ambiguous
     OnlineLyricsFileWriteProblem.FILE_UNAVAILABLE -> R.string.online_lyrics_write_unavailable

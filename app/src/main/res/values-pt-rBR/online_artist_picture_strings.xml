@@ -133,6 +133,7 @@
     <string name="artist_picture_info_none">Nenhuma imagem de artista definida. A capa de um álbum é mostrada no lugar.</string>
     <string name="artist_picture_info_online">Salva do Wikimedia Commons.</string>
     <string name="artist_picture_info_synthetic">Salva de resultados de teste sintéticos em uma versão de depuração. Ela não vem do Wikimedia Commons, e os créditos e a licença são inventados.</string>
+    <string name="artist_picture_info_synthetic_hidden">Esta versão do Sazanami não a exibe, então outra imagem aparece no lugar. Você pode removê-la ou substituí-la.</string>
     <string name="artist_picture_info_unreadable">Esta imagem foi salva de uma fonte on-line, mas os créditos dela não podem ser lidos. Ela continua sendo mostrada, mas fica fora dos backups. Remova-a ou substitua-a por outra imagem.</string>
     <string name="artist_picture_info_retrieved">Baixada em: %1$s</string>
 

@@ -131,6 +131,7 @@ const val LyricsBackTag = "lyrics_back"
 const val LyricsPlayPauseTag = "lyrics_play_pause"
 const val LyricsHeaderTag = "lyrics_header"
 const val LyricsActionsTag = "lyrics_actions"
+internal const val LyricsSyntheticLabelTag = "lyrics_synthetic_label"
 internal const val LyricsHeaderDragTag = "lyrics_header_drag"
 
 @Composable
@@ -196,6 +197,9 @@ fun LyricsScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             )
 
+            // Outside the lyrics, so it stays in view and never takes part in following them.
+            if (state.showsSyntheticLyrics()) SyntheticLyricsLabel(colors)
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -229,6 +233,27 @@ fun LyricsScreen(
             }
         }
     }
+}
+
+/** Whether the lyrics shown are made-up ones saved from a debug build's synthetic source. */
+internal fun LyricsPlaybackUiState.showsSyntheticLyrics(): Boolean = when (this) {
+    is LyricsPlaybackUiState.Synced -> sourcedLyrics?.isSynthetic == true
+    is LyricsPlaybackUiState.Unsynced -> sourcedLyrics?.isSynthetic == true
+    else -> false
+}
+
+@Composable
+private fun SyntheticLyricsLabel(colors: LyricsColors?) {
+    Text(
+        text = stringResource(R.string.lyrics_synthetic_label),
+        color = colors?.foreground ?: Color.White,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier
+            .readableContentWidth()
+            .fillMaxWidth()
+            .padding(horizontal = 28.dp, vertical = 8.dp)
+            .testTag(LyricsSyntheticLabelTag)
+    )
 }
 
 @Composable

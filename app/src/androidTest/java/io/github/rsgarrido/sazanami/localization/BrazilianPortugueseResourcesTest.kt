@@ -155,7 +155,7 @@ class BrazilianPortugueseResourcesTest {
             TagEditorOutcome.SAVED to "Tags salvas.",
             TagEditorOutcome.ARTWORK_UNREADABLE to "Não foi possível ler a capa selecionada.",
             TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE to
-                "Não é possível ler uma das imagens incorporadas deste arquivo e ela poderia ser perdida, " +
+                "Não é possível ler uma parte dos metadados deste arquivo, que pode incluir uma imagem, e ela poderia ser perdida, " +
                 "então nada foi salvo. O arquivo de música não foi alterado.",
             TagEditorOutcome.PERMISSION_DENIED to "A permissão para gravar foi negada.",
             TagEditorOutcome.FILE_MISSING to "Não foi possível encontrar o arquivo de áudio.",

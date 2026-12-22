@@ -114,14 +114,19 @@ data class AlbumArtworkManagedSide(
     /** Where the applied app-managed artwork came from, when it was saved from an online source. */
     val provenance: SavedAlbumArtworkProvenance? = null,
     /** The applied artwork was saved from an online source, but what was recorded about it cannot be read. */
-    val hasUnreadableProvenance: Boolean = false
+    val hasUnreadableProvenance: Boolean = false,
+    /**
+     * The applied artwork is synthetic and this build does not display it ([isPresentable]), so
+     * file artwork shows. It can still be replaced or removed.
+     */
+    val isSyntheticHidden: Boolean = false
 ) {
     /** App-managed artwork that did not come from the user's own files. */
     val isFromOnlineSource: Boolean get() = provenance != null || hasUnreadableProvenance
 
     /** App-managed artwork is assigned but its image is missing or unreadable, so file artwork shows. */
     val isManagedArtworkUnreadable: Boolean
-        get() = hasManagedArtwork && shown?.origin != AlbumArtworkOrigin.APP_MANAGED
+        get() = hasManagedArtwork && !isSyntheticHidden && shown?.origin != AlbumArtworkOrigin.APP_MANAGED
 }
 
 /** Both sides of one album for the management screen, read together. */

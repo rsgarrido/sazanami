@@ -503,6 +503,13 @@ private fun AlbumArtworkSideCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (state.isSyntheticHidden) {
+                Text(
+                    stringResource(R.string.album_artwork_synthetic_hidden),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             if (state.isManagedArtworkUnreadable) {
                 Text(
                     stringResource(R.string.album_artwork_managed_unreadable),

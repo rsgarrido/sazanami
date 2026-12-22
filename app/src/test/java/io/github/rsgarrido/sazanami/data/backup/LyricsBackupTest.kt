@@ -66,6 +66,40 @@ class LyricsBackupTest {
         reject { AppBackupJson.decodeBackup(json) }
     }
 
+    @Test fun onlySyntheticLyricsAreLeftOutAndOnlyByBuildsThatDoNotRestoreThem() {
+        val base = row("Words".toByteArray())
+        val rows = listOf(
+            base.copy(id = "synthetic", originId = "synthetic:7"),
+            base.copy(id = "manual", originId = "", originRevision = ""),
+            base.copy(id = "lrclib", originId = "lrclib:3141"),
+            base.copy(id = "embedded", originId = "embedded:device-uri")
+        )
+        // The origin kind is what a backup keeps, so the archive format is unchanged.
+        val archived = AppBackupJson.decodeBackup(
+            AppBackupJson.encodeBackup(
+                AppBackup(createdAt = 1, canonicalListeningHistory = BackupListeningHistoryV2(), lyricsOverrides = LyricsBackup.export(rows))
+            )
+        )
+        val validated = LyricsBackup.validate(archived.lyricsOverrides)
+        assertEquals(4, validated.size)
+
+        val release = LyricsBackup.restorable(validated, restoresSynthetic = false)
+        assertEquals(listOf("manual", "lrclib", "embedded"), release.map { it.id })
+        assertEquals(listOf("", "lrclib", "embedded"), release.map { it.originId })
+        assertEquals(validated, LyricsBackup.restorable(validated, restoresSynthetic = true))
+
+        val summary = archived.toBackupRestoreSummary(restoresSyntheticArtwork = false)
+        assertEquals(4 to 1, summary.lyricsOverrideCount to summary.lyricsSyntheticCount)
+        val debug = archived.toBackupRestoreSummary(restoresSyntheticArtwork = true)
+        assertEquals(4 to 0, debug.lyricsOverrideCount to debug.lyricsSyntheticCount)
+    }
+
+    @Test fun invalidSyntheticLyricsStillRejectTheWholeBackup() {
+        val valid = LyricsBackup.export(listOf(row("Words".toByteArray()))).single()
+        // Never skipped before being validated.
+        reject { LyricsBackup.validate(listOf(valid, valid.copy(id = "made", originKind = "synthetic", checksum = "wrong"))) }
+    }
+
     private fun row(bytes: ByteArray): LyricsOverrideEntity {
         val source = LrcParser().parseSource(bytes)
         val reference = SongReference(mediaStoreId = 7, volumeName = "primary", contentUri = "content://device-uri/7",

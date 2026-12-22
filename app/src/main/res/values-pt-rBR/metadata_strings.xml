@@ -207,7 +207,7 @@
     <string name="metadata_tags_unverified">As tags foram gravadas, mas não foi possível verificar os valores salvos.</string>
     <string name="metadata_artwork_unverified">Não foi possível verificar a capa salva.</string>
     <string name="metadata_artwork_ambiguous">Não é possível distinguir a capa deste arquivo das outras imagens incorporadas, então nada foi salvo. As imagens existentes foram mantidas.</string>
-    <string name="metadata_artwork_existing_unreadable">Não é possível ler uma das imagens incorporadas deste arquivo e ela poderia ser perdida, então nada foi salvo. O arquivo de música não foi alterado.</string>
+    <string name="metadata_artwork_existing_unreadable">Não é possível ler uma parte dos metadados deste arquivo, que pode incluir uma imagem, e ela poderia ser perdida, então nada foi salvo. O arquivo de música não foi alterado.</string>
     <string name="metadata_artwork_format_unsupported">Ainda não é possível alterar a capa com segurança neste formato de arquivo, então nada foi salvo. Você ainda pode editar as tags de texto.</string>
     <string name="metadata_artwork_in_use">Esta música está tocando, pausada ou carregada para reprodução, então nada foi salvo. Pare a reprodução ou toque outra música e tente novamente.</string>
     <string name="metadata_artwork_not_verified">Não foi possível verificar a alteração em uma cópia privada do arquivo, então nada foi salvo. O arquivo de música não foi alterado.</string>

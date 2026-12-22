@@ -4,6 +4,7 @@ import io.github.rsgarrido.sazanami.data.local.LyricsOverrideEntity
 import io.github.rsgarrido.sazanami.lyrics.LyricsCommitResult
 import io.github.rsgarrido.sazanami.lyrics.LyricsDraftState
 import io.github.rsgarrido.sazanami.lyrics.LyricsEditError
+import io.github.rsgarrido.sazanami.lyrics.LyricsOverrideOrigin
 import io.github.rsgarrido.sazanami.lyrics.LyricsOverrideStore
 import io.github.rsgarrido.sazanami.lyrics.LyricsSourceDocument
 import io.github.rsgarrido.sazanami.lyrics.LyricsTiming
@@ -97,7 +98,7 @@ data class OnlineLyricsSavedOrigin(
  * they are never attributed to a real provider (also after a backup is restored elsewhere).
  */
 object OnlineLyricsOrigin {
-    const val SYNTHETIC_PROVIDER_ID = "synthetic"
+    const val SYNTHETIC_PROVIDER_ID = LyricsOverrideOrigin.SYNTHETIC
 
     private val providers = setOf(LrclibProvider.ID, SYNTHETIC_PROVIDER_ID)
 

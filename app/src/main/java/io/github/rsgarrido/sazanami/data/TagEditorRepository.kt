@@ -139,6 +139,11 @@ class TagEditorRepository internal constructor(
         return try {
             val writeTarget = MetadataTagIO.openForWrite(file)
             val tag = writeTarget.tag
+
+            if (couldLosePictures(tag, file)) {
+                return TagEditorResult(TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE)
+            }
+
             val originalTags = metadataForTag(tag).toEditableSongTags(song)
             val edits = editedTags.changedFieldsFrom(originalTags)
 
@@ -209,7 +214,14 @@ class TagEditorRepository internal constructor(
             }
             val writer = artworkWriter ?: return TagEditorResult(TagEditorOutcome.ARTWORK_NOT_SAVED)
             // Opened only to read the current values; this target is never written.
-            val originalTags = metadataForTag(MetadataTagIO.openForWrite(audioFileOnDisk).tag).toEditableSongTags(song)
+            val tag = MetadataTagIO.openForWrite(audioFileOnDisk).tag
+            // As the writer asks again of its private copy; asked first for the reason in [couldLosePictures].
+            val kind = AudioContainerKind.forExtension(audioFileOnDisk.extension)
+            if (kind != null && EmbeddedPictureSafeguard.hasUnreadPictures(tag, audioFileOnDisk, kind)) {
+                return TagEditorResult(TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE)
+            }
+
+            val originalTags = metadataForTag(tag).toEditableSongTags(song)
             val edits = editedTags.changedFieldsFrom(originalTags)
 
             if (metadataEditValidationMessage(edits) != null) {
@@ -274,6 +286,11 @@ class TagEditorRepository internal constructor(
         return try {
             val writeTarget = MetadataTagIO.openForWrite(audioFileOnDisk)
             val tag = writeTarget.tag
+
+            if (couldLosePictures(tag, audioFileOnDisk)) {
+                return TagEditorResult(TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE)
+            }
+
             val originalTags = metadataForTag(tag).toEditableSongTags(song)
             val edits = editedTags.changedFieldsFrom(originalTags)
 
@@ -457,11 +474,7 @@ class TagEditorRepository internal constructor(
                         "This file's front cover cannot be told apart from its other embedded pictures.",
                         ExplicitPatchFailureKind.ARTWORK_UNSAFE
                     )
-                    ArtworkWriteRefusal.UNREADABLE_PICTURE -> ExplicitMetadataPatchResult(
-                        false,
-                        "One of this file's embedded pictures can't be read and could be lost, so nothing was written.",
-                        ExplicitPatchFailureKind.ARTWORK_UNSAFE
-                    )
+                    ArtworkWriteRefusal.UNREADABLE_PICTURE -> unreadableTagContent()
                     ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> artworkUnsupportedFormat()
                     ArtworkWriteRefusal.VERIFICATION_FAILED -> ExplicitMetadataPatchResult(
                         false,
@@ -645,7 +658,24 @@ class TagEditorRepository internal constructor(
         ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED
     )
 
-    /** The text-only batch patch, written directly as before. */
+    /** The same refusal whether the patch changes artwork or only text; a retry would be refused again. */
+    private fun unreadableTagContent() = ExplicitMetadataPatchResult(
+        false,
+        "Some of this file's tag data, which may include a picture, can't be read and could be lost, so nothing was written.",
+        ExplicitPatchFailureKind.ARTWORK_UNSAFE
+    )
+
+    /**
+     * Whether writing [tag], just opened from [file] under its metadata write lock and not edited
+     * yet, could drop a picture the tag reader did not read. Text-only saves write the file
+     * directly, so this is asked before every one of them, and before [metadataForTag]: that also
+     * decodes the pictures, and fails on some that cannot be read instead of leaving them out.
+     */
+    private fun couldLosePictures(tag: Tag, file: File): Boolean =
+        AudioContainerKind.forExtension(file.extension)
+            ?.let { EmbeddedPictureSafeguard.directWriteCouldLosePictures(tag, file, it) } == true
+
+    /** The text-only batch patch, written directly unless that could lose an unread picture. */
     private fun writeExplicitMetadataPatchLocked(
         file: File,
         edits: Map<FieldKey, MetadataTextEdit>
@@ -660,6 +690,7 @@ class TagEditorRepository internal constructor(
             }
             val writeTarget = MetadataTagIO.openForWrite(file)
             val tag = writeTarget.tag
+            if (couldLosePictures(tag, file)) return unreadableTagContent()
             applyMetadataTextEdits(tag, edits)
             writeTarget.write()
             if (!writtenTextEditsMatch(file, edits)) {

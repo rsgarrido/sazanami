@@ -207,7 +207,7 @@
     <string name="metadata_tags_unverified">Se escribieron las etiquetas, pero no se pudieron verificar los valores guardados.</string>
     <string name="metadata_artwork_unverified">No se pudo verificar la portada guardada.</string>
     <string name="metadata_artwork_ambiguous">No se puede distinguir la portada de este archivo de sus otras imágenes incrustadas, así que no se guardó nada. Se conservaron sus imágenes.</string>
-    <string name="metadata_artwork_existing_unreadable">No se puede leer una de las imágenes incrustadas de este archivo y podría perderse, así que no se guardó nada. El archivo de música no se modificó.</string>
+    <string name="metadata_artwork_existing_unreadable">No se puede leer una parte de los metadatos de este archivo, que podría incluir una imagen, y podría perderse, así que no se guardó nada. El archivo de música no se modificó.</string>
     <string name="metadata_artwork_format_unsupported">Todavía no se puede cambiar la portada de forma segura en este formato de archivo, así que no se guardó nada. Puedes seguir editando sus etiquetas de texto.</string>
     <string name="metadata_artwork_in_use">Esta canción se está reproduciendo, está en pausa o cargada para reproducirse, así que no se guardó nada. Detén la reproducción o reproduce otra canción y vuelve a intentarlo.</string>
     <string name="metadata_artwork_not_verified">No se pudo verificar el cambio en una copia privada del archivo, así que no se guardó nada. El archivo de música no se modificó.</string>
