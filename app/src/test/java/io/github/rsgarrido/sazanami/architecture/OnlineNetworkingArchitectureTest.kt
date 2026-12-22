@@ -203,10 +203,13 @@ class OnlineNetworkingArchitectureTest {
 
     @Test
     fun albumArtworkHasNoEntryPointYet() {
-        // The clients, the source and the session exist, but nothing composes a session and no
+        // The clients, the source, the session and the assigner exist, but nothing composes them and no
         // setting lists the category, so no build can offer the feature or ask consent for it.
         assertEquals(
-            setOf(MUSICBRAINZ_PROVIDER, COVER_ART_PROVIDER, ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_SEARCH_CONTROLLER),
+            setOf(
+                MUSICBRAINZ_PROVIDER, COVER_ART_PROVIDER, ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_SEARCH_CONTROLLER,
+                ALBUM_ARTWORK_ASSIGNER
+            ),
             sources.filter { (_, s) -> Regex("""\bOnlineFeature\s*\.\s*ALBUM_ARTWORK\b""").containsMatchIn(s.code) }.keys
         )
         val releaseCalls = Regex("""\b(searchReleases|lookupRelease)\s*\(""")
@@ -221,7 +224,7 @@ class OnlineNetworkingArchitectureTest {
             assertFalse(releaseCalls.containsMatchIn(buildTypeSource(buildType, ARTIST_PICTURES_DEVELOPMENT_HOOK).code))
         }
         val coverArt = Regex("""\bCoverArt\w*|\bonline\.coverart\b""")
-        val featurePackages = listOf(ALBUM_ARTWORK_PACKAGE, ALBUM_ARTWORK_SEARCH_PACKAGE)
+        val featurePackages = listOf(ALBUM_ARTWORK_PACKAGE, ALBUM_ARTWORK_SEARCH_PACKAGE, ALBUM_ARTWORK_ASSIGNMENT_PACKAGE)
         assertEquals(
             "Only album artwork discovery uses the Cover Art Archive",
             emptySet<String>(),
@@ -229,14 +232,14 @@ class OnlineNetworkingArchitectureTest {
                 (featurePackages + COVER_ART_PACKAGE).none(path::startsWith) && coverArt.containsMatchIn(s.code)
             }.keys
         )
-        val feature = Regex("""\bOnlineAlbumArtwork\w*|\bMusicBrainzCoverArtSource\b|\bonline\.albumartwork(search)?\b""")
+        val feature = Regex("""\bOnlineAlbumArtwork\w*|\bMusicBrainzCoverArtSource\b|\bonline\.albumartwork(search|assignment)?\b""")
         assertEquals(
             "Nothing outside its packages refers to online album artwork",
             emptySet<String>(),
             sources.filter { (path, s) -> featurePackages.none(path::startsWith) && feature.containsMatchIn(s.code) }.keys
         )
-        val sessions = Regex("""(?<!class )\bOnlineAlbumArtworkSearchController\s*\(""")
-        assertEquals("No session is composed yet", emptySet<String>(), sources.filter { (_, s) -> sessions.containsMatchIn(s.code) }.keys)
+        val sessions = Regex("""(?<!class )\b(OnlineAlbumArtworkSearchController|OnlineAlbumArtworkAssigner)\s*\(""")
+        assertEquals("No session or assigner is composed yet", emptySet<String>(), sources.filter { (_, s) -> sessions.containsMatchIn(s.code) }.keys)
         mapOf("debug" to setOf(ALBUM_ARTWORK_DEVELOPMENT_HOOK), "release" to emptySet<String>(), "benchmark" to emptySet<String>())
             .forEach { (buildType, expected) ->
                 val users = buildTypeSources(buildType)
@@ -273,11 +276,11 @@ class OnlineNetworkingArchitectureTest {
     }
 
     @Test
-    fun savedAlbumArtworkProvenanceIsOnlyReadBackAndSyntheticArtworkStaysInDebugBuilds() {
-        // Nothing assigns online album artwork yet: provenance comes only from its stored format,
-        // read from this app's rows and from backups.
+    fun savedAlbumArtworkProvenanceHasTwoOriginsAndSyntheticArtworkStaysInDebugBuilds() {
+        // Provenance is made only from a verified preview being saved, or read from its stored
+        // format in this app's rows and in backups.
         assertEquals(
-            setOf(ALBUM_ARTWORK_PROVENANCE),
+            setOf(ALBUM_ARTWORK_PROVENANCE, ALBUM_ARTWORK_ASSIGNER),
             sources.filter { (_, s) -> Regex("""(?<!class )\bSavedAlbumArtworkProvenance\s*\(""").containsMatchIn(s.code) }.keys
         )
         assertEquals(
@@ -351,6 +354,35 @@ class OnlineNetworkingArchitectureTest {
             Regex("""\bCoverArtDownloader\s*\.\s*download\s*\([^)]*source::stageImage""")
                 .containsMatchIn(source(ALBUM_ARTWORK_PREVIEW).code)
         )
+    }
+
+    @Test
+    fun onlineAlbumArtworkIsAssignedOnlyFromClaimedPreviewsThroughTheGuardedChange() {
+        val assignmentSources = sources.filterKeys { it.startsWith(ALBUM_ARTWORK_ASSIGNMENT_PACKAGE) }
+        assertTrue("Expected the album artwork assigner", ALBUM_ARTWORK_ASSIGNER in assignmentSources)
+        // No database, backup, library controller, embedding, music file or user-chosen content; no
+        // provider, request, download or staging of its own.
+        val outOfScope = Regex(
+            """\b(AlbumArtworkAssignmentDao|AppDatabase|Backup(Repository|\w*Restore)|LibraryController|JournaledFileCommit|""" +
+                """TagEditorRepository|contentResolver|ContentResolver|Uri|URL|VisualAssetStore|BitmapFactory|getInstance|""" +
+                """OnlineHttpTransport|OnlineHttpConnector|OnlineAccessPolicy|OnlineDownloadStaging|MusicBrainzClient|""" +
+                """CoverArtArchiveClient|CoverArtDownloader|OnlineAlbumArtworkPreviews|OnlineAlbumArtworkDiscoverer|""" +
+                """MusicBrainzCoverArtSource|OnlineAlbumArtworkDevelopment|GlobalScope|Log|println)\b|""" +
+                """\.\s*(request|stage|stageLocal|stageImage|fetchBytes|selectArtwork|selectRelease|search)\s*\("""
+        )
+        assertEquals(emptySet<String>(), assignmentSources.filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys)
+        val assigner = source(ALBUM_ARTWORK_ASSIGNER).code
+        assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*ALBUM_ARTWORK\b""").findAll(assigner).count())
+        assertEquals(1, Regex("""\bsession\s*\.\s*claimPreview\s*\(""").findAll(assigner).count())
+        // Written only by the change that manual artwork uses, held to what was reviewed.
+        assertEquals(1, Regex("""\bAlbumArtworkChange\s*\.\s*replace\s*\(""").findAll(assigner).count())
+        assertTrue(Regex("""\breviewedBaseline\s*=\s*review\s*\.\s*baseline\b""").containsMatchIn(assigner))
+        assertFalse(
+            "The assigner never writes unguarded",
+            Regex("""\brepository\s*\.\s*(upsert|replace\w*|remove\w*|delete\w*)\s*\(""").containsMatchIn(assigner)
+        )
+        // Only the source this build offers: the fail-closed availability decides, not the preview.
+        assertTrue(Regex("""\bavailability\s*\.\s*sourceOrNull\b""").containsMatchIn(assigner))
     }
 
     @Test
@@ -863,6 +895,8 @@ class OnlineNetworkingArchitectureTest {
         const val ALBUM_ARTWORK_DEVELOPMENT_HOOK = "online/albumartwork/OnlineAlbumArtworkDevelopment.kt"
         const val ALBUM_ARTWORK_SEARCH_PACKAGE = "online/albumartworksearch/"
         const val ALBUM_ARTWORK_SEARCH_CONTROLLER = "online/albumartworksearch/OnlineAlbumArtworkSearchController.kt"
+        const val ALBUM_ARTWORK_ASSIGNMENT_PACKAGE = "online/albumartworkassignment/"
+        const val ALBUM_ARTWORK_ASSIGNER = "online/albumartworkassignment/OnlineAlbumArtworkAssigner.kt"
         const val ALBUM_ARTWORK_PROVENANCE = "data/SavedAlbumArtworkProvenance.kt"
         const val SYNTHETIC_ARTWORK_POLICY = "data/backup/SyntheticArtworkPolicy.kt"
         const val IMAGES_PACKAGE = "online/images/"

@@ -66,6 +66,7 @@ class AlbumArtworkChangeTest {
         side: AlbumArtworkSide,
         generation: Long = replacements.begin(AlbumArtworkReplacements.key(album.ownerKey, side)),
         guard: () -> Boolean = { true },
+        reviewedBaseline: AlbumArtworkBaseline? = null,
         duringImport: suspend (reference: String) -> Unit = {}
     ): AlbumArtworkChangeOutcome = AlbumArtworkChange.replace(
         repository = repository,
@@ -79,6 +80,7 @@ class AlbumArtworkChangeTest {
             duringImport(reference)
         },
         guard = guard,
+        reviewedBaseline = reviewedBaseline,
         now = { 50L },
         ioDispatcher = Dispatchers.Unconfined
     )
@@ -295,6 +297,31 @@ class AlbumArtworkChangeTest {
         assertEquals("front-1.image", repository.get(album.ownerKey, FRONT)!!.assetReference)
         // The committed asset is kept; only the replaced one is released.
         assertEquals(listOf("FRONT:old-front.image"), assets.deleted)
+    }
+
+    @Test
+    fun aReviewedBaselineIsUsedInPlaceOfAFreshOne() = runBlocking {
+        given(existing(FRONT, "old-front.image"))
+        val reviewed = repository.readForReview(album.ownerKey, FRONT).baseline
+        assertTrue(change(FRONT, reviewedBaseline = reviewed) is AlbumArtworkChangeOutcome.Assigned)
+
+        // The same review again: the side now shows something else, so nothing is even imported.
+        val current = existing(FRONT, "front-1.image", 50L)
+        var imports = 0
+        assertEquals(AlbumArtworkChangeOutcome.ChangedConcurrently(current), change(FRONT, reviewedBaseline = reviewed) { imports++ })
+        val before = repository.readForReview(album.ownerKey, FRONT).baseline
+        storage.epoch = "restored"
+        assertEquals(AlbumArtworkChangeOutcome.BackupRestored, change(FRONT, reviewedBaseline = before) { imports++ })
+        assertEquals(0, imports)
+        assertEquals(current, repository.get(album.ownerKey, FRONT))
+        assertEquals(listOf("FRONT:old-front.image"), assets.deleted)
+    }
+
+    @Test
+    fun aReviewedBaselineOfTheOtherSideIsRefused() {
+        val back = runBlocking { repository.readForReview(album.ownerKey, BACK).baseline }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { change(FRONT, reviewedBaseline = back) } }
+        assertTrue(assets.files.isEmpty())
     }
 
     @Test

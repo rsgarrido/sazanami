@@ -36,19 +36,28 @@ interface AlbumArtworkAssetStore {
     fun delete(albumKey: String, side: AlbumArtworkSide, reference: String)
 }
 
+/** An [AlbumArtworkAssetStore] that can also store an image file the app already holds. */
+interface AlbumArtworkFileAssetStore : AlbumArtworkAssetStore {
+    /**
+     * Decodes [source], which is only read, and publishes its bounded variants as [reference].
+     * Fails, leaving nothing behind, if it cannot be decoded or stored. Blocking.
+     */
+    fun importFile(albumKey: String, side: AlbumArtworkSide, source: File, reference: String): ImportedVisualAsset
+}
+
 /**
  * Album artwork in the [VisualAssetStore]: the same bounded thumbnail and display variants as
  * every other app-managed image, and no retained original. The chosen image is only read; the
  * music files, their embedded artwork and any folder image are never modified.
  */
-class VisualAlbumArtworkAssetStore(private val store: VisualAssetStore) : AlbumArtworkAssetStore {
+class VisualAlbumArtworkAssetStore(private val store: VisualAssetStore) : AlbumArtworkFileAssetStore {
     override fun newReference(albumKey: String, side: AlbumArtworkSide): String =
         VisualAssetStore.newReference(side.visualAssetOwnerType, albumKey)
 
     fun import(albumKey: String, side: AlbumArtworkSide, source: Uri, reference: String): ImportedVisualAsset =
         store.import(side.visualAssetOwnerType, albumKey, source, reference)
 
-    fun importFile(albumKey: String, side: AlbumArtworkSide, source: File, reference: String): ImportedVisualAsset =
+    override fun importFile(albumKey: String, side: AlbumArtworkSide, source: File, reference: String): ImportedVisualAsset =
         store.importFile(side.visualAssetOwnerType, albumKey, source, reference)
 
     override fun delete(albumKey: String, side: AlbumArtworkSide, reference: String) {
@@ -126,6 +135,12 @@ internal object AlbumArtworkChange {
      * [AlbumArtworkChangeOutcome.ConfirmationRequired] (or [AlbumArtworkChangeOutcome.BackupRestored]
      * when a backup was restored since the confirmation), before anything is imported. The
      * baseline read here then refuses the commit if that row changes or a backup is restored.
+     *
+     * [reviewedBaseline] is what the user saw when deciding, for a change that is reviewed before
+     * it is confirmed. It takes the place of the baseline read here: a side that changed, or a
+     * backup restored, since the review ends the change before anything is imported
+     * ([AlbumArtworkChangeOutcome.ChangedConcurrently], [AlbumArtworkChangeOutcome.BackupRestored]),
+     * and the commit is held to the review as well.
      */
     suspend fun replace(
         repository: AlbumArtworkRepository,
@@ -140,14 +155,20 @@ internal object AlbumArtworkChange {
         supersede: Collection<AlbumArtworkAssignment> = emptyList(),
         occupies: (AlbumArtworkAssignment) -> Boolean = { false },
         confirmedOccupant: AlbumArtworkOccupant? = null,
+        reviewedBaseline: AlbumArtworkBaseline? = null,
         now: () -> Long = System::currentTimeMillis,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     ): AlbumArtworkChangeOutcome {
         val albumKey = target.ownerKey
+        require(reviewedBaseline == null || (reviewedBaseline.albumKey == albumKey && reviewedBaseline.side == side)) {
+            "The reviewed baseline belongs to another album side"
+        }
         val replacementKey = AlbumArtworkReplacements.key(albumKey, side)
         val job = currentCoroutineContext()[Job]
         val state = repository.readForReplacement(albumKey, side)
-        val baseline = state.baseline
+        val baseline = reviewedBaseline ?: state.baseline
+        if (state.baseline.restoreEpoch != baseline.restoreEpoch) return AlbumArtworkChangeOutcome.BackupRestored
+        if (state.baseline != baseline) return AlbumArtworkChangeOutcome.ChangedConcurrently(state.current)
         state.current?.takeIf(occupies)?.let { occupying ->
             val observed = AlbumArtworkOccupant.of(occupying, baseline.restoreEpoch)
             when {

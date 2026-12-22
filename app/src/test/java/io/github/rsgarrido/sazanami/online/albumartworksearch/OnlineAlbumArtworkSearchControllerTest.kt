@@ -462,6 +462,26 @@ class OnlineAlbumArtworkSearchControllerTest {
         assertTrue(stagedFiles().isEmpty())
     }
 
+    @Test fun onlyThePreviewItHoldsBelongsToTheSessionsAlbum() = sessionTest {
+        showArtwork()
+        val first = readyPreview(1)
+        assertSame(album, controller.albumOf(first))
+        assertEquals("Asking changes nothing", OnlineAlbumArtworkPreviewStatus.Ready::class, preview!!::class)
+        val second = readyPreview(2)
+        assertNull(controller.albumOf(first))
+        assertSame(album, controller.albumOf(second))
+        assertTrue(controller.claimPreview(second))
+        assertNull("Claimed", controller.albumOf(second))
+        second.release()
+
+        val third = readyPreview(1)
+        env.clock.advance(OnlineAlbumArtworkSearchController.PREVIEW_LIFETIME_MILLIS)
+        assertNull("Expired", controller.albumOf(third))
+        val fourth = readyPreview(1)
+        env.policy.setFeatureEnabled(albumFeature, false)
+        assertNull("Revoked", controller.albumOf(fourth))
+    }
+
     @Test fun aClaimedPreviewStillEndsWithItsAuthorization() = sessionTest {
         showArtwork()
         val claimed = readyPreview()

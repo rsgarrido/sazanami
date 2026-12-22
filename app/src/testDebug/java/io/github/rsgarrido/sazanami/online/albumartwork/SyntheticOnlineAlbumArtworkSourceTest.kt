@@ -9,6 +9,7 @@ import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment.Companion
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment.Companion.consented
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineOperationResult
+import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkProvenance
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResult
 import io.github.rsgarrido.sazanami.online.coverart.CoverArtDownloadResult
 import io.github.rsgarrido.sazanami.online.coverart.CoverArtSize
@@ -139,6 +140,20 @@ class SyntheticOnlineAlbumArtworkSourceTest {
             made.copy(sourceId = SavedAlbumArtworkProvenance.SOURCE_MUSICBRAINZ_COVER_ART)
         }
         assertTrue("Debug builds restore it from backups", SyntheticArtworkPolicy.RESTORES_SYNTHETIC)
+    }
+
+    @Test fun everyVerifiedSyntheticImageCanBeRecordedWhenSaved() = syntheticTest {
+        listOf(1, 2).forEach { release ->
+            (discover(release) as OnlineAlbumArtworkDiscovery.Found).candidates.forEach { candidate ->
+                val download = (acquire(candidate) as CoverArtDownloadResult.Downloaded).download
+                val preview = OnlineAlbumArtworkPreview(download, candidate, acquiredAtEpochMillis = 1L)
+                val provenance = OnlineAlbumArtworkProvenance.of(preview)
+                assertEquals(source.releaseId(release).value to candidate.id.value, provenance?.run { musicBrainzReleaseId to imageId })
+                assertEquals(true to candidate.types, provenance?.run { isSynthetic to reportedTypes })
+                preview.release()
+            }
+        }
+        assertEquals(0, manager.staging().stagedCount)
     }
 
     @Test fun otherFeaturesOperationsAreRefused() =

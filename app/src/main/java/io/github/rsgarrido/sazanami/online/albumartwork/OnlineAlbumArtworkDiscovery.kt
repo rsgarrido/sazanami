@@ -26,8 +26,8 @@ enum class OnlineAlbumArtworkKind {
     UNKNOWN;
 
     companion object {
-        private const val FRONT_TYPE = "Front"
-        private const val BACK_TYPE = "Back"
+        internal const val FRONT_TYPE = "Front"
+        internal const val BACK_TYPE = "Back"
 
         /** From the stated types and the archive's own front and back flags; nothing is guessed. */
         internal fun of(image: CoverArtImage): OnlineAlbumArtworkKind {

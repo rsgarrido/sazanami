@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.online.albumartwork
 
+import io.github.rsgarrido.sazanami.online.OnlineAuthorizationTicket
 import io.github.rsgarrido.sazanami.online.OnlineOperationScope
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogFailures
 import io.github.rsgarrido.sazanami.online.coverart.CoverArtDownload
@@ -24,7 +25,9 @@ import kotlinx.coroutines.Dispatchers
 class OnlineAlbumArtworkPreview internal constructor(
     private val download: CoverArtDownload,
     /** What was chosen, with its release, types, comment and origin. */
-    val candidate: OnlineAlbumArtworkCandidate
+    val candidate: OnlineAlbumArtworkCandidate,
+    /** When its bytes were downloaded and verified, by the device's clock. */
+    val acquiredAtEpochMillis: Long
 ) {
     val origin: OnlineAlbumArtworkOrigin get() = candidate.origin
     val requestedSize: CoverArtSize get() = download.requestedSize
@@ -35,6 +38,9 @@ class OnlineAlbumArtworkPreview internal constructor(
 
     /** Local and temporary. Displaying it reads this file, never an online address. */
     internal val file: File get() = download.staged.file
+
+    /** The authorization it was downloaded under. Whatever is done with it ends with this one. */
+    internal val ticket: OnlineAuthorizationTicket get() = download.staged.ticket
 
     internal fun release() = download.release()
 

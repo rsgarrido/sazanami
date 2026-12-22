@@ -9,12 +9,14 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentities
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.VisualAlbumArtworkAssetStore
 import java.io.File
+import java.io.IOException
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -77,6 +79,17 @@ class AlbumArtworkVisualAssetStoreTest {
             .also { BitmapFactory.decodeFile(front.displayFile.absolutePath, it) }
         assertEquals(VisualAssetVariant.DISPLAY.maximumDimensionPx, maxOf(display.outWidth, display.outHeight))
         assertNotEquals(front.identity.cacheKey(VisualAssetVariant.DISPLAY), back.identity.cacheKey(VisualAssetVariant.DISPLAY))
+    }
+
+    @Test
+    fun anImageFileThatCannotBeDecodedLeavesNothingBehind() {
+        // A complete header alone passes no decoder, whatever the file claims to be.
+        val source = image("whole.png", 64, 64, Color.RED).let { whole ->
+            File(sourceDirectory, "header.png").apply { writeBytes(whole.readBytes().copyOf(33)) }
+        }
+        assertThrows(IOException::class.java) { import(AlbumArtworkSide.FRONT, source) }
+        assertTrue("Neither an asset nor its staging remains", ownerDirectory("album-front", albumKey).list().isNullOrEmpty())
+        assertTrue("The source is its owner's to delete", source.isFile)
     }
 
     @Test

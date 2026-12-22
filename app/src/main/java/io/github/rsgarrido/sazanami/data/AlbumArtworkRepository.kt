@@ -54,6 +54,12 @@ data class AlbumArtworkReplacementState(
     val baseline: AlbumArtworkBaseline
 )
 
+/** Every stored assignment and one side's baseline, as they were at the same moment. */
+data class AlbumArtworkReviewState(
+    val assignments: List<AlbumArtworkAssignment>,
+    val baseline: AlbumArtworkBaseline
+)
+
 sealed class AlbumArtworkWriteResult {
     /**
      * Written. [previous] is the assignment it replaced on the same side, and [superseded] the
@@ -155,6 +161,20 @@ class AlbumArtworkRepository(
             val current = dao.get(albumKey, side.name)
             AlbumArtworkReplacementState(
                 current = current?.toDomain(),
+                baseline = AlbumArtworkBaseline(albumKey, side, current?.assetReference, current?.updatedAt, transactions.restoreEpoch())
+            )
+        }
+
+    /**
+     * What a replacement of [side] of [albumKey] is planned from and shown to the user with. Read
+     * in one transaction, so the plan and the baseline that later guards it always agree.
+     */
+    suspend fun readForReview(albumKey: String, side: AlbumArtworkSide): AlbumArtworkReviewState =
+        transactions.inTransaction {
+            val rows = dao.getAll()
+            val current = rows.firstOrNull { it.albumKey == albumKey && it.side == side.name }
+            AlbumArtworkReviewState(
+                assignments = rows.mapNotNull { it.toDomain() },
                 baseline = AlbumArtworkBaseline(albumKey, side, current?.assetReference, current?.updatedAt, transactions.restoreEpoch())
             )
         }

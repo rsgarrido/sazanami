@@ -65,7 +65,9 @@ internal class OnlineAlbumArtworkSearchController(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: OnlineClock = MonotonicOnlineClock,
     private val searchLimit: Int = MusicBrainzRequests.DEFAULT_SEARCH_LIMIT,
-    private val previewLifetimeMillis: Long = PREVIEW_LIFETIME_MILLIS
+    private val previewLifetimeMillis: Long = PREVIEW_LIFETIME_MILLIS,
+    /** The date a preview is recorded as acquired; [clock] only measures time. */
+    private val wallClock: () -> Long = System::currentTimeMillis
 ) {
     private val lock = Any()
     private val owner: Job? = scope.coroutineContext[Job]
@@ -313,22 +315,36 @@ internal class OnlineAlbumArtworkSearchController(
     fun clearArtwork(): Unit = synchronized(lock) { discardPreviewLocked() }
 
     /**
+     * The album [shown] was found for, while the session holds that preview and could hand it
+     * over; null otherwise. Nothing changes hands.
+     */
+    fun albumOf(shown: OnlineAlbumArtworkPreview): AlbumArtworkIdentity? = synchronized(lock) {
+        if (usablePreviewLocked(shown) == null) null else _state.value.target?.album
+    }
+
+    /**
      * Hands over [shown], the preview the session currently holds, for a use of exactly these
      * bytes without another download. On true the caller owns it and must release it: ending or
      * continuing the session no longer affects it. On false (it was replaced, has expired, or is
      * no longer authorized) nothing changes hands, and [shown] must not be used.
      */
     fun claimPreview(shown: OnlineAlbumArtworkPreview): Boolean = synchronized(lock) {
-        val held = preview?.takeIf { it.preview === shown } ?: return false
-        authorizedReleasesLocked() ?: return false
-        if (clock.nowMillis() >= held.expiresAt || !held.preview.isAvailable) {
-            expireLocked(held)
-            return false
-        }
+        val held = usablePreviewLocked(shown) ?: return false
         held.expiry?.cancel()
         preview = null
         publishPreviewLocked(OnlineAlbumArtworkPreviewStatus.Claimed)
         true
+    }
+
+    /** The held preview if it is [shown], still authorized, not expired and still on disk. */
+    private fun usablePreviewLocked(shown: OnlineAlbumArtworkPreview): HeldPreview? {
+        val held = preview?.takeIf { it.preview === shown } ?: return null
+        authorizedReleasesLocked() ?: return null
+        if (clock.nowMillis() >= held.expiresAt || !held.preview.isAvailable) {
+            expireLocked(held)
+            return null
+        }
+        return held
     }
 
     private fun finishPreview(step: PreviewStep, result: OnlineOperationResult<CoverArtDownloadResult>): Unit =
@@ -361,7 +377,10 @@ internal class OnlineAlbumArtworkSearchController(
             download?.release()
             return OnlineAlbumArtworkPreviewStatus.Expired
         }
-        val held = HeldPreview(OnlineAlbumArtworkPreview(download, step.candidate), clock.nowMillis() + previewLifetimeMillis)
+        val held = HeldPreview(
+            OnlineAlbumArtworkPreview(download, step.candidate, wallClock()),
+            clock.nowMillis() + previewLifetimeMillis
+        )
         preview = held
         held.expiry = scope.launch {
             clock.delayUntil(held.expiresAt)

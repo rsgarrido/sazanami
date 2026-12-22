@@ -107,6 +107,20 @@ class AlbumArtworkRepositoryTest {
     }
 
     @Test
+    fun aReviewReadsEveryAssignmentAndTheBaselineInOneTransaction() = runBlocking {
+        val rows = listOf(assignment(BACK, "back-1.image"), assignment(FRONT, "front-1.image", provenance = online))
+        rows.forEach { repository.upsert(it) }
+        val before = storage.transactions
+        val front = repository.readForReview(ALBUM_KEY, FRONT)
+        assertEquals(before + 1, storage.transactions)
+        assertEquals(rows, front.assignments)
+        assertEquals(repository.readForReplacement(ALBUM_KEY, FRONT).baseline, front.baseline)
+        val none = repository.readForReview("album_other", BACK).baseline
+        assertNull(none.assetReference)
+        assertNull(none.updatedAt)
+    }
+
+    @Test
     fun aBaselineCannotBeUsedForAnotherSideOrAlbum() {
         val front = runBlocking { repository.readForReplacement(ALBUM_KEY, FRONT).baseline }
         assertThrows(IllegalArgumentException::class.java) {
