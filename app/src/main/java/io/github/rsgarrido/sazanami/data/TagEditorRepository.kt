@@ -237,6 +237,7 @@ class TagEditorRepository internal constructor(
                     when (result.refusal) {
                         ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER,
                         ArtworkWriteRefusal.NO_FRONT_COVER -> TagEditorOutcome.ARTWORK_AMBIGUOUS
+                        ArtworkWriteRefusal.UNREADABLE_PICTURE -> TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE
                         ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> TagEditorOutcome.ARTWORK_FORMAT_UNSUPPORTED
                         ArtworkWriteRefusal.VERIFICATION_FAILED -> TagEditorOutcome.ARTWORK_NOT_VERIFIED
                         ArtworkWriteRefusal.PLAYBACK_CONFLICT -> TagEditorOutcome.ARTWORK_IN_USE
@@ -456,6 +457,11 @@ class TagEditorRepository internal constructor(
                         "This file's front cover cannot be told apart from its other embedded pictures.",
                         ExplicitPatchFailureKind.ARTWORK_UNSAFE
                     )
+                    ArtworkWriteRefusal.UNREADABLE_PICTURE -> ExplicitMetadataPatchResult(
+                        false,
+                        "One of this file's embedded pictures can't be read and could be lost, so nothing was written.",
+                        ExplicitPatchFailureKind.ARTWORK_UNSAFE
+                    )
                     ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> artworkUnsupportedFormat()
                     ArtworkWriteRefusal.VERIFICATION_FAILED -> ExplicitMetadataPatchResult(
                         false,
@@ -528,10 +534,7 @@ class TagEditorRepository internal constructor(
         if (recoveryPending(file)) return FrontArtworkInspection.RecoveryPending
         return try {
             when (side) {
-                AlbumArtworkSide.FRONT -> {
-                    val front = MetadataTagIO.readTag(file)?.let(EmbeddedFrontArtworkEditor::currentFront).orEmpty()
-                    FrontArtworkInspection.Writable(revision, hasFrontCover = front.isNotEmpty())
-                }
+                AlbumArtworkSide.FRONT -> inspectForFrontCover(file, revision)
                 AlbumArtworkSide.BACK -> inspectForBackCover(file, revision)
             }
         } catch (_: Exception) {
@@ -539,6 +542,14 @@ class TagEditorRepository internal constructor(
         } catch (_: LinkageError) {
             FrontArtworkInspection.Unreadable
         }
+    }
+
+    private fun inspectForFrontCover(file: File, revision: AudioFileRevision): FrontArtworkInspection {
+        val kind = AudioContainerKind.forExtension(file.extension) ?: return FrontArtworkInspection.UnsupportedFormat
+        val tag = MetadataTagIO.readTag(file)
+        if (EmbeddedPictureSafeguard.hasUnreadPictures(tag, file, kind)) return FrontArtworkInspection.AmbiguousFrontCover
+        val front = tag?.let(EmbeddedFrontArtworkEditor::currentFront).orEmpty()
+        return FrontArtworkInspection.Writable(revision, hasFrontCover = front.isNotEmpty())
     }
 
     private fun inspectForBackCover(file: File, revision: AudioFileRevision): FrontArtworkInspection =
@@ -616,6 +627,7 @@ class TagEditorRepository internal constructor(
         ArtworkWriteResult.RecoveryRequired -> FrontArtworkEmbedResult.RECOVERY_REQUIRED
         is ArtworkWriteResult.NotWritten -> when (refusal) {
             ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER -> FrontArtworkEmbedResult.AMBIGUOUS_FRONT_COVER
+            ArtworkWriteRefusal.UNREADABLE_PICTURE -> FrontArtworkEmbedResult.UNREADABLE_PICTURE
             ArtworkWriteRefusal.NO_FRONT_COVER -> FrontArtworkEmbedResult.NO_FRONT_COVER
             ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> FrontArtworkEmbedResult.UNSUPPORTED_FORMAT
             ArtworkWriteRefusal.VERIFICATION_FAILED -> FrontArtworkEmbedResult.NOT_VERIFIED

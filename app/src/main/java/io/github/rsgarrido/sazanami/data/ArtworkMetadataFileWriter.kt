@@ -22,6 +22,12 @@ internal enum class ArtworkWriteRefusal(
     /** The front cover cannot be told apart from the file's other embedded pictures. */
     AMBIGUOUS_FRONT_COVER(false),
 
+    /**
+     * An embedded picture, or a part of the tag that could hold one, cannot be read
+     * ([EmbeddedPictureSafeguard]), so writing the tag could lose it.
+     */
+    UNREADABLE_PICTURE(false),
+
     /** A back cover was to be added, and the file has no usable front cover. Never for other edits. */
     NO_FRONT_COVER(false),
 
@@ -84,7 +90,8 @@ internal sealed class ArtworkWriteResult {
  * [AudioContainerLayout] can prove unchanged ([AudioContainerKind]: MP3, FLAC, MP4/M4A, WAV,
  * AIFF and Ogg Vorbis); any other artwork change is refused. WAV, AIFF and Ogg files are
  * inspected before any copy is made, so a layout the check cannot follow (or a WAV list the
- * tag writer would drop) is refused as unsupported.
+ * tag writer would drop) is refused as unsupported. A file with pictures the tag reader skipped is
+ * refused before its private copy is edited ([EmbeddedPictureSafeguard]).
  *
  * Blocking; call off the main thread.
  */
@@ -145,8 +152,8 @@ internal class ArtworkMetadataFileWriter(
         var refusal: FrontArtworkRefusal? = null
             protected set
 
-        /** Changes [tag], read from [staged], in memory; false leaves it untouched. */
-        abstract fun apply(tag: Tag, staged: File): Boolean
+        /** Changes [tag] in memory; false leaves it untouched. */
+        abstract fun apply(tag: Tag): Boolean
 
         /** Whether the written [tag] holds exactly the pictures [apply] intended. */
         abstract fun verify(tag: Tag?): Boolean
@@ -155,7 +162,7 @@ internal class ArtworkMetadataFileWriter(
     private class FrontPictureEdit(private val change: FrontArtworkChange) : PictureEdit() {
         private var expectation: FrontArtworkExpectation? = null
 
-        override fun apply(tag: Tag, staged: File): Boolean =
+        override fun apply(tag: Tag): Boolean =
             when (val applied = EmbeddedFrontArtworkEditor.apply(tag, change)) {
                 is FrontArtworkEditResult.Applied -> {
                     expectation = applied.expectation
@@ -174,8 +181,8 @@ internal class ArtworkMetadataFileWriter(
     private class BackPictureEdit(private val artwork: FrontArtworkImageData) : PictureEdit() {
         private var expectation: BackArtworkExpectation? = null
 
-        override fun apply(tag: Tag, staged: File): Boolean =
-            when (val applied = EmbeddedBackArtworkEditor.apply(tag, staged, artwork)) {
+        override fun apply(tag: Tag): Boolean =
+            when (val applied = EmbeddedBackArtworkEditor.apply(tag, artwork)) {
                 is BackArtworkEditResult.Applied -> {
                     expectation = applied.expectation
                     true
@@ -205,11 +212,19 @@ internal class ArtworkMetadataFileWriter(
         val playbackKeys = PlaybackFileUsage.keys(identity.contentUri.ifBlank { null }, file)
         if (playback.isHeld(playbackKeys)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.PLAYBACK_CONFLICT)
 
+        var refusal: FrontArtworkRefusal? = null
         val edit = object : JournaledCommitEdit {
             override fun editStagedCopy(staged: File): Boolean {
                 val target = MetadataTagIO.openForWrite(staged)
+                if (EmbeddedPictureSafeguard.hasUnreadPictures(target.tag, staged, format)) {
+                    refusal = FrontArtworkRefusal.UNREADABLE_PICTURE
+                    return false
+                }
                 applyMetadataTextEdits(target.tag, textEdits)
-                if (!pictures.apply(target.tag, staged)) return false
+                if (!pictures.apply(target.tag)) {
+                    refusal = pictures.refusal
+                    return false
+                }
                 try {
                     target.write()
                 } catch (exhausted: OutOfMemoryError) {
@@ -238,9 +253,14 @@ internal class ArtworkMetadataFileWriter(
             is JournaledCommitResult.NotWritten -> ArtworkWriteResult.NotWritten(
                 when (result.problem) {
                     JournaledCommitProblem.STAGING_REFUSED -> {
-                        logger.log(Level.INFO, "Artwork change refused: ${pictures.refusal}")
-                        if (pictures.refusal == FrontArtworkRefusal.NO_FRONT_COVER) ArtworkWriteRefusal.NO_FRONT_COVER
-                        else ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER
+                        logger.log(Level.INFO, "Artwork change refused: $refusal")
+                        when (refusal) {
+                            FrontArtworkRefusal.NO_FRONT_COVER -> ArtworkWriteRefusal.NO_FRONT_COVER
+                            FrontArtworkRefusal.UNREADABLE_PICTURE -> ArtworkWriteRefusal.UNREADABLE_PICTURE
+                            FrontArtworkRefusal.AMBIGUOUS_FRONT_COVER,
+                            FrontArtworkRefusal.SELECTIVE_EDIT_UNSUPPORTED,
+                            null -> ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER
+                        }
                     }
                     JournaledCommitProblem.VERIFICATION_FAILED -> ArtworkWriteRefusal.VERIFICATION_FAILED
                     JournaledCommitProblem.PLAYBACK_CONFLICT -> ArtworkWriteRefusal.PLAYBACK_CONFLICT

@@ -281,22 +281,10 @@ internal object EmbeddedFrontArtworkEditor {
      * listed before a new front cover.
      */
     private fun applyVorbis(tag: VorbisCommentTag, change: FrontArtworkChange): FrontArtworkEditResult {
+        if (!vorbisPicturesReadable(tag)) return FrontArtworkEditResult.Refused(FrontArtworkRefusal.UNREADABLE_PICTURE)
         val blocks = tag.getFields(VORBIS_PICTURE).toList()
-        val decoded = blocks.map { field ->
-            decodeVorbisPicture(field) ?: return FrontArtworkEditResult.Refused(FrontArtworkRefusal.UNREADABLE_PICTURE)
-        }
         val legacy = tag.getFields(VORBIS_LEGACY_PICTURE).size
-        if (legacy > 1 || tag.getFields(VORBIS_LEGACY_MIME).size > legacy) {
-            return FrontArtworkEditResult.Refused(FrontArtworkRefusal.UNREADABLE_PICTURE)
-        }
         val entries = EmbeddedPictureInventory.list(tag)
-        // The list a verification reads back must be exactly these fields, legacy picture first.
-        if (entries.size != legacy + blocks.size ||
-            entries.drop(legacy).map(EmbeddedPictureEntry::signature) !=
-            decoded.map { EmbeddedPictureInventory.fromFlacPicture(it).signature }
-        ) {
-            return FrontArtworkEditResult.Refused(FrontArtworkRefusal.UNREADABLE_PICTURE)
-        }
         val removed = when (val plan = planFrontArtworkRemoval(EmbeddedPictureContainer.VORBIS, entries, change)) {
             is FrontArtworkRemovalPlan.Refuse -> return FrontArtworkEditResult.Refused(plan.reason)
             is FrontArtworkRemovalPlan.Remove -> plan.indices
@@ -327,6 +315,18 @@ internal object EmbeddedFrontArtworkEditor {
         newBlock?.let { tag.addField(it) }
         kept.forEach { tag.addField(it) }
         return applied(change, entries, removed)
+    }
+
+    /** Whether every picture field of [tag] can be decoded, and its picture list describes them one to one. */
+    fun vorbisPicturesReadable(tag: VorbisCommentTag): Boolean {
+        val decoded = tag.getFields(VORBIS_PICTURE).map { decodeVorbisPicture(it) ?: return false }
+        val legacy = tag.getFields(VORBIS_LEGACY_PICTURE).size
+        if (legacy > 1 || tag.getFields(VORBIS_LEGACY_MIME).size > legacy) return false
+        val entries = EmbeddedPictureInventory.list(tag)
+        // The list a verification reads back must be exactly these fields, legacy picture first.
+        return entries.size == legacy + decoded.size &&
+            entries.drop(legacy).map(EmbeddedPictureEntry::signature) ==
+            decoded.map { EmbeddedPictureInventory.fromFlacPicture(it).signature }
     }
 
     private fun decodeVorbisPicture(field: TagField): MetadataBlockDataPicture? = try {

@@ -323,7 +323,7 @@ class ArtworkContainerCompatibilityTest {
     @Test fun anUndecodableOggPictureIsNeverDropped() {
         val comments = listOf("TITLE=Synthetic title", "METADATA_BLOCK_PICTURE=bm90IGEgcGljdHVyZQ==")
         val file = ArtworkContainerFixtures.oggVorbis(music, comments = comments)
-        assertRefused(file, ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER)
+        assertRefused(file, ArtworkWriteRefusal.UNREADABLE_PICTURE)
     }
 
     @Test fun opusInAnOggFileIsRefusedBeforeAnyCopy() {

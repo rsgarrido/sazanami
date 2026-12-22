@@ -839,6 +839,7 @@ class OnlineNetworkingArchitectureTest {
             "data/ArtworkMetadataFileWriter.kt",
             "data/FrontArtworkFiles.kt",
             "data/EmbeddedBackArtworkEditor.kt",
+            "data/EmbeddedPictureSafeguard.kt",
             "data/EmbeddedLyricsRecovery.kt",
             "data/TagEditorRepository.kt",
             "recovery/FileWriteRecovery.kt",

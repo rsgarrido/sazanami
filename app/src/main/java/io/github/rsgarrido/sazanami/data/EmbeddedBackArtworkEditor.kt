@@ -103,49 +103,39 @@ internal object EmbeddedBackArtworkEditor {
         val kind = AudioContainerKind.forExtension(file.extension)
             ?.takeIf { ArtworkMetadataFileWriter.supportsBackCover(file.extension) }
             ?: return BackArtworkPlan.Refuse(FrontArtworkRefusal.SELECTIVE_EDIT_UNSUPPORTED)
-        val layout = AudioContainerLayout.read(file, kind)
-        val tag = MetadataTagIO.readTag(file) ?: return BackArtworkPlan.Refuse(FrontArtworkRefusal.NO_FRONT_COVER)
-        return plan(tag, layout)
-    }
-
-    private fun plan(tag: Tag, layout: AudioContainerLayout): BackArtworkPlan {
-        // The tag reader skips a picture block or a frame it cannot read, and may stop at the
-        // latter: writing the tag would drop what was skipped, which could be a picture.
-        val skipped = when (tag) {
-            is FlacTag -> tag.images.size != layout.pictureBlocks
-            is AbstractID3v2Tag -> tag.getInvalidFrames() > 0
-            else -> false
+        AudioContainerLayout.read(file, kind)
+        val tag = MetadataTagIO.readTag(file)
+        if (EmbeddedPictureSafeguard.hasUnreadPictures(tag, file, kind)) {
+            return BackArtworkPlan.Refuse(FrontArtworkRefusal.UNREADABLE_PICTURE)
         }
-        if (skipped) return BackArtworkPlan.Refuse(FrontArtworkRefusal.UNREADABLE_PICTURE)
+        if (tag == null) return BackArtworkPlan.Refuse(FrontArtworkRefusal.NO_FRONT_COVER)
         return planBackArtwork(EmbeddedPictureInventory.formatOf(tag), EmbeddedPictureInventory.list(tag))
     }
 
-    /** Changes [tag], just read from [file], in memory. */
-    fun apply(tag: Tag, file: File, artwork: FrontArtworkImageData): BackArtworkEditResult {
-        val kind = when (tag) {
-            is FlacTag -> AudioContainerKind.FLAC
-            is AbstractID3v2Tag -> AudioContainerKind.MP3
+    /** Changes [tag] in memory. The caller has made sure it lacks no picture of its file ([EmbeddedPictureSafeguard]). */
+    fun apply(tag: Tag, artwork: FrontArtworkImageData): BackArtworkEditResult {
+        if (tag !is FlacTag && tag !is AbstractID3v2Tag) {
             // Such as a file with only an ID3v1 tag, which holds no pictures.
-            else -> return BackArtworkEditResult.Refused(
+            return BackArtworkEditResult.Refused(
                 if (EmbeddedPictureInventory.list(tag).isEmpty()) FrontArtworkRefusal.NO_FRONT_COVER
                 else FrontArtworkRefusal.SELECTIVE_EDIT_UNSUPPORTED
             )
         }
-        val place = when (val plan = plan(tag, AudioContainerLayout.read(file, kind))) {
+        val pictures = EmbeddedPictureInventory.list(tag)
+        val place = when (val plan = planBackArtwork(EmbeddedPictureInventory.formatOf(tag), pictures)) {
             is BackArtworkPlan.Refuse -> return BackArtworkEditResult.Refused(plan.reason)
             is BackArtworkPlan.Place -> plan
         }
-        val entries = EmbeddedPictureInventory.list(tag)
         when (tag) {
             is FlacTag -> placeInFlac(tag, place, artwork)
             is AbstractID3v2Tag -> placeInId3(tag, place, artwork)
         }
-        fun kept(indices: IntRange) = indices.filter { it !in place.replaced }.map { entries[it].signature }
+        fun kept(indices: IntRange) = indices.filter { it !in place.replaced }.map { pictures[it].signature }
         return BackArtworkEditResult.Applied(
             BackArtworkExpectation(
                 throughFront = kept(0..place.front),
                 newBackSha256 = artwork.sha256,
-                afterBack = kept(place.front + 1..entries.lastIndex)
+                afterBack = kept(place.front + 1..pictures.lastIndex)
             )
         )
     }

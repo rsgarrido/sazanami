@@ -198,6 +198,7 @@
     <string name="online_album_artwork_embed_result_changed">Changed since the review, not modified: %1$d</string>
     <string name="online_album_artwork_embed_result_unsupported">Format or layout not supported, not modified: %1$d</string>
     <string name="online_album_artwork_embed_result_ambiguous">Front cover can\'t be told apart from other pictures, not modified: %1$d</string>
+    <string name="online_album_artwork_embed_result_picture_unreadable">An embedded picture can\'t be read and could be lost, not modified: %1$d</string>
     <string name="online_album_artwork_embed_result_needs_front">No embedded front cover, not modified: %1$d</string>
     <string name="online_album_artwork_embed_result_not_verified">Change couldn\'t be verified, not modified: %1$d</string>
     <string name="online_album_artwork_embed_result_in_use">In use by playback, not modified: %1$d</string>

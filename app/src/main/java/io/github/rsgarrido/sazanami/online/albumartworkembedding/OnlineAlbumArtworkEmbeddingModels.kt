@@ -35,7 +35,7 @@ internal enum class OnlineAlbumArtworkTrackObstacle {
     /** For a back cover: without a usable embedded front cover, it could be shown as the front. */
     NO_FRONT_COVER,
 
-    /** For a back cover: the front cover is not told apart from other pictures, or one cannot be read. */
+    /** An embedded picture cannot be read; or, for a back cover, the front cover is not told apart from others. */
     AMBIGUOUS_FRONT_COVER
 }
 

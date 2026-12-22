@@ -198,6 +198,7 @@
     <string name="online_album_artwork_embed_result_changed">Mudaram desde a revisão, sem alteração: %1$d</string>
     <string name="online_album_artwork_embed_result_unsupported">Formato ou estrutura incompatível, sem alteração: %1$d</string>
     <string name="online_album_artwork_embed_result_ambiguous">Não é possível distinguir a capa de outras imagens, sem alteração: %1$d</string>
+    <string name="online_album_artwork_embed_result_picture_unreadable">Não é possível ler uma imagem incorporada e ela poderia ser perdida, sem alteração: %1$d</string>
     <string name="online_album_artwork_embed_result_needs_front">Sem capa incorporada, sem alteração: %1$d</string>
     <string name="online_album_artwork_embed_result_not_verified">Não foi possível verificar a alteração, sem alteração: %1$d</string>
     <string name="online_album_artwork_embed_result_in_use">Em uso pela reprodução, sem alteração: %1$d</string>

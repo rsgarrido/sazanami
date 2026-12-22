@@ -196,6 +196,7 @@
     <string name="metadata_tags_unverified">Tags were written, but the saved values could not be verified.</string>
     <string name="metadata_artwork_unverified">The saved artwork could not be verified.</string>
     <string name="metadata_artwork_ambiguous">This file\'s front cover can\'t be told apart from its other embedded pictures, so nothing was saved. Its existing pictures were kept.</string>
+    <string name="metadata_artwork_existing_unreadable">One of this file\'s embedded pictures can\'t be read and could be lost, so nothing was saved. The music file wasn\'t changed.</string>
     <string name="metadata_artwork_format_unsupported">Artwork can\'t be changed safely in this file format yet, so nothing was saved. You can still edit its text tags.</string>
     <string name="metadata_artwork_in_use">This song is playing, paused or loaded for playback, so nothing was saved. Stop playback or play a different song, then try again.</string>
     <string name="metadata_artwork_not_verified">The change couldn\'t be verified on a private copy of the file, so nothing was saved. The music file wasn\'t changed.</string>

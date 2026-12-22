@@ -262,6 +262,7 @@ internal object LyricsAudioFixtures {
      * cover art and optional lyrics), then `mdat`. [freeInMeta] reserves space after the item
      * list; [chunkOffsetBias] moves the second chunk's recorded offset (to describe samples
      * outside the media data). [covers] are the `covr` images, in order (none: no `covr` item).
+     * [secondListCovers] adds a second `udta/meta/ilst` holding only those images.
      */
     fun m4a(
         directory: File,
@@ -270,21 +271,23 @@ internal object LyricsAudioFixtures {
         freeInMeta: Int = 0,
         audio: ByteArray = Random(3).nextBytes(6000),
         chunkOffsetBias: Int = 0,
-        covers: List<ByteArray> = listOf(ARTWORK)
+        covers: List<ByteArray> = listOf(ARTWORK),
+        secondListCovers: List<ByteArray> = emptyList()
     ): File {
         val ftyp = box("ftyp", "M4A ".ascii() + int(0) + "M4A ".ascii() + "mp42".ascii() + "isom".ascii())
         val items = mutableListOf(textItem("\u00a9nam", "Synthetic wave 波"), textItem("\u00a9ART", "Synthetic Artist"))
         lyrics.forEach { items += textItem("\u00a9lyr", it) }
-        if (covers.isNotEmpty()) {
-            // 14: PNG, 13: JPEG.
-            items += box("covr", covers.map { cover ->
-                val type = if (cover.size > 1 && cover[0] == 0xff.toByte() && cover[1] == 0xd8.toByte()) 13 else 14
-                box("data", int(type) + int(0) + cover)
-            }.reduce(ByteArray::plus))
-        }
+        // 14: PNG, 13: JPEG.
+        fun coverItem(images: List<ByteArray>) = box("covr", images.map { cover ->
+            val type = if (cover.size > 1 && cover[0] == 0xff.toByte() && cover[1] == 0xd8.toByte()) 13 else 14
+            box("data", int(type) + int(0) + cover)
+        }.reduce(ByteArray::plus))
+        if (covers.isNotEmpty()) items += coverItem(covers)
         val hdlr = box("hdlr", int(0) + int(0) + "mdir".ascii() + "appl".ascii() + int(0) + int(0) + byteArrayOf(0))
         val metaChildren = hdlr + box("ilst", items.reduce(ByteArray::plus)) + if (freeInMeta > 0) box("free", ByteArray(freeInMeta)) else byteArrayOf()
-        val udta = box("udta", box("meta", int(0) + metaChildren))
+        val udta = box("udta", box("meta", int(0) + metaChildren)) +
+            if (secondListCovers.isEmpty()) byteArrayOf()
+            else box("udta", box("meta", int(0) + hdlr + box("ilst", coverItem(secondListCovers))))
         val mvhd = box("mvhd", int(0) + int(0) + int(0) + int(1000) + int(1000) + int(0x00010000) +
             byteArrayOf(0x01, 0x00) + ByteArray(10) + matrix() + ByteArray(24) + int(2))
         fun moov(chunkOffset: Int): ByteArray {

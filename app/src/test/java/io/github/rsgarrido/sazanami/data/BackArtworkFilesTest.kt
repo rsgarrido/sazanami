@@ -259,7 +259,7 @@ class BackArtworkFilesTest {
         assertEquals(1, pictures(mp3).size)
         listOf(flac, mp3).forEach { file ->
             assertEquals(file.name, FrontArtworkInspection.AmbiguousFrontCover, inspect(file))
-            assertUntouched(FrontArtworkEmbedResult.AMBIGUOUS_FRONT_COVER, file) { embed(file) }
+            assertUntouched(FrontArtworkEmbedResult.UNREADABLE_PICTURE, file) { embed(file) }
         }
     }
 

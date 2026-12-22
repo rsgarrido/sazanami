@@ -79,8 +79,13 @@ internal class AudioContainerLayout(
     val preserved: List<Pair<String, FileRegion>> = emptyList(),
     /** Position-independent fingerprints of structures that must survive unchanged and in order. */
     val structure: List<String> = emptyList(),
-    /** FLAC only: how many picture blocks the file has, whether or not a tag reader understands them. */
-    val pictureBlocks: Int = 0
+    /**
+     * How many picture blocks a FLAC file has, or cover images an MP4 file's item lists hold,
+     * whether or not a tag reader understands or finds them. Zero for the other containers.
+     */
+    val pictureBlocks: Int = 0,
+    /** MP3, WAV and AIFF: the size of the ID3v2 tag's content, whether or not a tag reader understands it. */
+    val id3Bytes: Long = 0
 ) {
     /** The audio occupies the same byte ranges in both files. */
     fun payloadInPlace(other: AudioContainerLayout): Boolean = payload == other.payload
@@ -130,6 +135,7 @@ internal class AudioContainerLayout(
         private fun mp3(input: RandomAccessFile): AudioContainerLayout {
             val length = input.length()
             var start = 0L
+            var id3Bytes = 0L
             if (length >= 10 && input.ascii(0, 3) == "ID3") {
                 input.seek(3)
                 val major = input.readUnsignedByte()
@@ -144,6 +150,7 @@ internal class AudioContainerLayout(
                 }
                 val footer = if (major == 4 && flags and 0x10 != 0) 10L else 0L
                 start = 10L + size + footer
+                id3Bytes = size
             }
             var end = length
             if (end - start >= 128 && input.ascii(end - 128, 3) == "TAG") end -= 128
@@ -153,7 +160,7 @@ internal class AudioContainerLayout(
             val second = input.readUnsignedByte()
             // MPEG frame sync where the tag says audio starts; anything else is not handled safely.
             if (first != 0xff || second and 0xe0 != 0xe0) throw AudioContainerMismatchException("No MPEG frame at audio start")
-            return AudioContainerLayout(listOf(FileRegion(start, end - start)))
+            return AudioContainerLayout(listOf(FileRegion(start, end - start)), id3Bytes = id3Bytes)
         }
 
         private fun flac(input: RandomAccessFile): AudioContainerLayout {
@@ -234,7 +241,33 @@ internal class AudioContainerLayout(
             if (structure.none { it.startsWith("moov/trak/mdia/minf/stbl/chunks:") }) {
                 throw AudioContainerMismatchException("MP4 without a chunk offset table")
             }
-            return AudioContainerLayout(payload, preserved, structure)
+            return AudioContainerLayout(payload, preserved, structure, pictureBlocks = mp4Covers(input, movie, MP4_COVER_PATH))
+        }
+
+        private val MP4_COVER_PATH = listOf("udta", "meta", "ilst", "covr", "data")
+
+        /**
+         * The boxes found along [path] below [region], in every box on the way: the tag reader and
+         * the tag writer each settle on one, and not always the same. A structure that cannot be
+         * followed is not counted; the tag reader fails on it or the verification does.
+         */
+        private fun mp4Covers(input: RandomAccessFile, region: FileRegion, path: List<String>): Int {
+            var found = 0
+            var position = region.start
+            val end = region.start + region.length
+            while (position + 8 <= end) {
+                input.seek(position)
+                var size = input.readInt().toLong() and 0xffffffffL
+                if (size == 0L) size = end - position
+                if (size < 8 || position + size > end) return found
+                if (input.ascii(position + 4, 4) == path.first()) {
+                    // The metadata box has a version and flags before its children.
+                    val header = if (path.first() == "meta") 12L else 8L
+                    found += if (path.size == 1) 1 else mp4Covers(input, FileRegion(position + header, size - header), path.drop(1))
+                }
+                position += size
+            }
+            return found
         }
 
         private val MP4_CONTAINERS = setOf("trak", "mdia", "minf", "stbl", "edts", "dinf")
@@ -326,6 +359,7 @@ internal class AudioContainerLayout(
             var formats = 0
             var infos = 0
             var tags = 0
+            var id3Bytes = 0L
             val structure = mutableListOf<String>()
             iffChunks(input, 12, length, littleEndian = true) { id, body ->
                 when (id) {
@@ -342,7 +376,10 @@ internal class AudioContainerLayout(
                             structure += WAV_OTHER_LIST + digest(input, body)
                         }
                     }
-                    "id3 ", "ID3 " -> if (++tags > 1) throw AudioContainerMismatchException("Several WAV ID3 chunks")
+                    "id3 ", "ID3 " -> {
+                        if (++tags > 1) throw AudioContainerMismatchException("Several WAV ID3 chunks")
+                        id3Bytes = id3ContentBytes(input, body)
+                    }
                     else -> {
                         if (id == "fmt ") formats++
                         structure += "wav:$id:" + digest(input, body)
@@ -351,7 +388,7 @@ internal class AudioContainerLayout(
             }
             val audio = payload
             if (formats != 1 || audio == null) throw AudioContainerMismatchException("WAV without one format and data chunk")
-            return AudioContainerLayout(listOf(audio), structure = structure)
+            return AudioContainerLayout(listOf(audio), structure = structure, id3Bytes = id3Bytes)
         }
 
         private fun aiff(input: RandomAccessFile): AudioContainerLayout {
@@ -366,6 +403,7 @@ internal class AudioContainerLayout(
             var payload: FileRegion? = null
             var commons = 0
             var tags = 0
+            var id3Bytes = 0L
             val structure = mutableListOf<String>()
             iffChunks(input, 12, length, littleEndian = false) { id, body ->
                 when (id) {
@@ -374,7 +412,10 @@ internal class AudioContainerLayout(
                         payload = body
                         structure += "aiff:SSND"
                     }
-                    "ID3 " -> if (++tags > 1) throw AudioContainerMismatchException("Several AIFF ID3 chunks")
+                    "ID3 " -> {
+                        if (++tags > 1) throw AudioContainerMismatchException("Several AIFF ID3 chunks")
+                        id3Bytes = id3ContentBytes(input, body)
+                    }
                     // Not read by the tag writer, which would add a second tag beside it.
                     "id3 " -> throw AudioContainerMismatchException("Unsupported AIFF id3 chunk")
                     else -> {
@@ -385,7 +426,16 @@ internal class AudioContainerLayout(
             }
             val audio = payload
             if (commons != 1 || audio == null) throw AudioContainerMismatchException("AIFF without one common and sound chunk")
-            return AudioContainerLayout(listOf(audio), structure = structure)
+            return AudioContainerLayout(listOf(audio), structure = structure, id3Bytes = id3Bytes)
+        }
+
+        /** The size the ID3v2 header in the chunk [body] declares for its content; all of [body] without such a header. */
+        private fun id3ContentBytes(input: RandomAccessFile, body: FileRegion): Long {
+            if (body.length < 10 || input.ascii(body.start, 3) != "ID3") return body.length
+            input.seek(body.start + 6)
+            var size = 0L
+            repeat(4) { size = (size shl 7) or (input.readUnsignedByte() and 0x7f).toLong() }
+            return size
         }
 
         /**

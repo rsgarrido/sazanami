@@ -41,7 +41,7 @@ internal sealed interface FrontArtworkInspection {
     /** For a back cover: it has no usable front cover, so a back cover could be taken for one. */
     data object NoFrontCover : FrontArtworkInspection
 
-    /** For a back cover: which picture is the front cover is unclear, or not every picture can be read. */
+    /** Not every embedded picture can be read; or, for a back cover, which one is the front cover is unclear. */
     data object AmbiguousFrontCover : FrontArtworkInspection
 }
 
@@ -58,6 +58,9 @@ internal enum class FrontArtworkEmbedResult {
     FILE_CHANGED,
     UNSUPPORTED_FORMAT,
     AMBIGUOUS_FRONT_COVER,
+
+    /** An embedded picture cannot be read, so writing the file could lose it. */
+    UNREADABLE_PICTURE,
 
     /** A back cover is only embedded beside a usable front cover, and there is none. */
     NO_FRONT_COVER,
