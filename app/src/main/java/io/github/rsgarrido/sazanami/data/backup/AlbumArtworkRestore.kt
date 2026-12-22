@@ -52,6 +52,13 @@ data class AlbumArtworkRestoreCounts(
     /** Sides not restored because several entries of the backup claim the same album side. */
     val unmatched: Int = 0,
     /**
+     * Sides not restored because they claim an online source but their provenance is incomplete,
+     * invalid or not supported by this version; never restored as manual artwork instead.
+     */
+    val unreadableProvenance: Int = 0,
+    /** Synthetic sides of a debug build, which this build does not restore. */
+    val synthetic: Int = 0,
+    /**
      * Sides already in the app that were kept because the backup is from an earlier version that
      * cannot contain album artwork.
      */
@@ -111,12 +118,13 @@ internal object AlbumArtworkRestore {
         library: Collection<AlbumArtworkIdentity>,
         assets: AlbumArtworkRestoreAssets,
         now: () -> Long = System::currentTimeMillis,
-        leases: AlbumArtworkAssetLeases = AlbumArtworkAssetLeases
+        leases: AlbumArtworkAssetLeases = AlbumArtworkAssetLeases,
+        restoresSynthetic: Boolean = AlbumArtworkBackup.RESTORES_SYNTHETIC
     ): StagedAlbumArtwork {
         val payloads = backup.visualAssetPayloads
             .filter { AlbumArtworkBackup.isAlbumArtworkEntry(it.metadata) }
             .associateBy(BackupVisualAssetPayload::metadata)
-        val plan = AlbumArtworkBackup.plan(backup.visualAssets, hasImages = { it in payloads }, library = library)
+        val plan = AlbumArtworkBackup.plan(backup.visualAssets, { it in payloads }, library, restoresSynthetic)
         val imported = mutableListOf<StagedAlbumArtwork.ImportedAsset>()
         val rows = mutableListOf<AlbumArtworkAssignmentEntity>()
         var unreadable = plan.rejected(AlbumArtworkBackup.Rejection.INVALID) + plan.rejected(AlbumArtworkBackup.Rejection.MISSING_IMAGE)
@@ -156,7 +164,8 @@ internal object AlbumArtworkRestore {
                     side = entry.side,
                     assetReference = reference,
                     updatedAt = now(),
-                    descriptor = descriptor
+                    descriptor = descriptor,
+                    provenance = entry.provenance
                 ).toEntity()
                 if (decision is AlbumArtworkBackup.Decision.Apply) restored++ else dormant++
             }
@@ -176,7 +185,9 @@ internal object AlbumArtworkRestore {
                 restored = restored,
                 dormant = dormant,
                 unreadable = unreadable,
-                unmatched = plan.rejected(AlbumArtworkBackup.Rejection.CONFLICT)
+                unmatched = plan.rejected(AlbumArtworkBackup.Rejection.CONFLICT),
+                unreadableProvenance = plan.rejected(AlbumArtworkBackup.Rejection.UNREADABLE_PROVENANCE),
+                synthetic = plan.rejected(AlbumArtworkBackup.Rejection.SYNTHETIC)
             ),
             imported = imported.toList(),
             assets = assets,

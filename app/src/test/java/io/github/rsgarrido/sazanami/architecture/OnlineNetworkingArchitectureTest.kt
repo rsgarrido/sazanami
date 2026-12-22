@@ -273,6 +273,35 @@ class OnlineNetworkingArchitectureTest {
     }
 
     @Test
+    fun savedAlbumArtworkProvenanceIsOnlyReadBackAndSyntheticArtworkStaysInDebugBuilds() {
+        // Nothing assigns online album artwork yet: provenance comes only from its stored format,
+        // read from this app's rows and from backups.
+        assertEquals(
+            setOf(ALBUM_ARTWORK_PROVENANCE),
+            sources.filter { (_, s) -> Regex("""(?<!class )\bSavedAlbumArtworkProvenance\s*\(""").containsMatchIn(s.code) }.keys
+        )
+        assertEquals(
+            setOf("data/AlbumArtworkRepository.kt", "data/backup/AlbumArtworkBackup.kt"),
+            sources.filter { (_, s) ->
+                Regex("""\bSavedAlbumArtworkProvenanceFormat\s*(\.|::)\s*(decode|encode)\b""").containsMatchIn(s.code)
+            }.keys
+        )
+        // Whether a backup's synthetic artwork is restored is decided once, by the build type...
+        val policy = Regex("""\bval\s+RESTORES_SYNTHETIC\s*:\s*Boolean\s*=\s*BuildConfig\s*\.\s*DEBUG\s*\n""")
+        assertTrue(policy.containsMatchIn(source(ALBUM_ARTWORK_BACKUP).code.replace("\r\n", "\n")))
+        // ...and the restore and its summary never override it.
+        val override = Regex("""\brestoresSynthetic(AlbumArtwork)?\s*=|\btoBackupRestoreSummary\s*\(\s*[^)\s]""")
+        assertEquals(
+            emptySet<String>(),
+            sources.filter { (_, s) -> override.containsMatchIn(s.code.replace("AppBackup.toBackupRestoreSummary(", "")) }.keys
+        )
+        // No other build type is debuggable, so BuildConfig.DEBUG is false in all of them.
+        val build = listOf(File("app/build.gradle.kts"), File("build.gradle.kts")).first { it.isFile }.readText()
+        assertTrue(Regex("""\bisDebuggable\s*=\s*false\b""").containsMatchIn(build))
+        assertFalse(Regex("""\bisDebuggable\s*=\s*true\b""").containsMatchIn(build))
+    }
+
+    @Test
     fun albumArtworkSessionsReachProvidersOnlyThroughExplicitOperations() {
         val featureSources = sources.filterKeys { path ->
             path.startsWith(ALBUM_ARTWORK_PACKAGE) || path.startsWith(ALBUM_ARTWORK_SEARCH_PACKAGE)
@@ -633,6 +662,11 @@ class OnlineNetworkingArchitectureTest {
             "data/SavedArtistPictureProvenance.kt",
             "data/backup/BackupRepository.kt",
             "data/backup/ArtistPictureProvenanceBackup.kt",
+            // So are saved album artwork, its provenance and their backups.
+            "data/AlbumArtworkRepository.kt",
+            "data/SavedAlbumArtworkProvenance.kt",
+            "data/backup/AlbumArtworkBackup.kt",
+            "data/backup/AlbumArtworkRestore.kt",
             "localonly/PlaybackFileTrackingMediaSourceFactory.kt",
             "localonly/LocalOnlyDataSource.kt"
         ).forEach { path ->
@@ -812,6 +846,8 @@ class OnlineNetworkingArchitectureTest {
         const val ALBUM_ARTWORK_DEVELOPMENT_HOOK = "online/albumartwork/OnlineAlbumArtworkDevelopment.kt"
         const val ALBUM_ARTWORK_SEARCH_PACKAGE = "online/albumartworksearch/"
         const val ALBUM_ARTWORK_SEARCH_CONTROLLER = "online/albumartworksearch/OnlineAlbumArtworkSearchController.kt"
+        const val ALBUM_ARTWORK_PROVENANCE = "data/SavedAlbumArtworkProvenance.kt"
+        const val ALBUM_ARTWORK_BACKUP = "data/backup/AlbumArtworkBackup.kt"
         const val IMAGES_PACKAGE = "online/images/"
         const val IMAGE_INSPECTOR = "online/images/OnlineImageInspector.kt"
         const val MUSICBRAINZ_RELEASE_PARSER = "online/musicbrainz/MusicBrainzReleaseParser.kt"

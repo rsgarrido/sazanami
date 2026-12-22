@@ -77,12 +77,16 @@ internal object BackupAlbumArtworkMessages {
         counted(R.plurals.backup_album_artwork_dormant, counts.dormant),
         counted(R.plurals.backup_album_artwork_unreadable, counts.unreadable),
         counted(R.plurals.backup_album_artwork_unmatched, counts.unmatched),
+        counted(R.plurals.backup_album_artwork_source_unsupported, counts.unreadableProvenance),
+        counted(R.plurals.backup_album_artwork_test_only, counts.synthetic),
         counted(R.plurals.backup_album_artwork_kept, counts.keptFromBeforeRestore)
     )
 
     fun forSummary(summary: BackupRestoreSummary): List<BackupAlbumArtworkMessage> = listOfNotNull(
         counted(R.plurals.backup_album_artwork_in_backup, summary.albumArtworkCount),
         counted(R.plurals.backup_album_artwork_will_not_restore, summary.albumArtworkUnrestorableCount),
+        counted(R.plurals.backup_album_artwork_source_unsupported, summary.albumArtworkUnreadableProvenanceCount),
+        counted(R.plurals.backup_album_artwork_test_only, summary.albumArtworkSyntheticCount),
         BackupAlbumArtworkMessage(string = R.string.backup_album_artwork_keeps_current).takeIf { summary.keepsCurrentAlbumArtwork }
     )
 

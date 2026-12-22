@@ -63,6 +63,14 @@ class ArtistPictureProvenanceBackupTest {
         assertArrayEquals(display, payload.displayBytes)
     }
 
+    @Test fun laterSchemasCarryTheSameProvenance() {
+        for (schema in listOf(21, 22)) {
+            val decoded = AppBackupJson.decodeBackup(AppBackupJson.encodeBackup(backup(schema, asset())))
+            assertEquals("Schema $schema", asset(), decoded.visualAssets.single())
+            assertEquals(provenance(), ArtistPictureProvenanceBackup.toSaved(assertNotNullAndGet(decoded.visualAssets.single().artistPictureProvenance)))
+        }
+    }
+
     @Test fun manualPicturesHaveNoProvenance() {
         val decoded = AppBackupJson.decodeBackup(AppBackupJson.encodeBackup(backup(20, asset(provenance = null))))
         assertNull(decoded.visualAssets.single().artistPictureProvenance)

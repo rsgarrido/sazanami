@@ -135,7 +135,7 @@ internal object AlbumArtworkChange {
         side: AlbumArtworkSide,
         generation: Long,
         importAsset: suspend (reference: String) -> Unit,
-        provenance: AlbumArtworkProvenanceRecord? = null,
+        provenance: SavedAlbumArtworkProvenance? = null,
         guard: () -> Boolean = { true },
         supersede: Collection<AlbumArtworkAssignment> = emptyList(),
         occupies: (AlbumArtworkAssignment) -> Boolean = { false },

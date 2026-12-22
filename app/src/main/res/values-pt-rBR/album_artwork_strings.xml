@@ -80,9 +80,9 @@
         <item quantity="other">%1$d capas de álbum salvas no Sazanami foram incluídas.</item>
     </plurals>
     <plurals name="backup_album_artwork_not_exported">
-        <item quantity="one">%1$d capa de álbum salva no Sazanami ficou de fora porque a imagem ou os dados do álbum não puderam ser lidos. Este backup está incompleto.</item>
-        <item quantity="many">%1$d capas de álbum salvas no Sazanami ficaram de fora porque as imagens ou os dados dos álbuns não puderam ser lidos. Este backup está incompleto.</item>
-        <item quantity="other">%1$d capas de álbum salvas no Sazanami ficaram de fora porque as imagens ou os dados dos álbuns não puderam ser lidos. Este backup está incompleto.</item>
+        <item quantity="one">%1$d capa de álbum salva no Sazanami ficou de fora porque a imagem, os dados do álbum ou os dados da origem on-line não puderam ser lidos. Este backup está incompleto.</item>
+        <item quantity="many">%1$d capas de álbum salvas no Sazanami ficaram de fora porque as imagens, os dados dos álbuns ou os dados da origem on-line não puderam ser lidos. Este backup está incompleto.</item>
+        <item quantity="other">%1$d capas de álbum salvas no Sazanami ficaram de fora porque as imagens, os dados dos álbuns ou os dados da origem on-line não puderam ser lidos. Este backup está incompleto.</item>
     </plurals>
     <plurals name="backup_album_artwork_in_backup">
         <item quantity="one">%1$d capa de álbum salva no Sazanami.</item>
@@ -113,6 +113,16 @@
         <item quantity="one">%1$d capa de álbum não foi restaurada porque outra capa do backup corresponde ao mesmo álbum, então não pôde ser associada com segurança.</item>
         <item quantity="many">%1$d capas de álbum não foram restauradas porque outras capas do backup correspondem aos mesmos álbuns, então não puderam ser associadas com segurança.</item>
         <item quantity="other">%1$d capas de álbum não foram restauradas porque outras capas do backup correspondem aos mesmos álbuns, então não puderam ser associadas com segurança.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_source_unsupported">
+        <item quantity="one">%1$d capa de álbum on-line deste backup não pode ser restaurada porque os dados de origem dela estão faltando, estão danificados ou não são compatíveis com esta versão do Sazanami.</item>
+        <item quantity="many">%1$d capas de álbum on-line deste backup não podem ser restauradas porque os dados de origem delas estão faltando, estão danificados ou não são compatíveis com esta versão do Sazanami.</item>
+        <item quantity="other">%1$d capas de álbum on-line deste backup não podem ser restauradas porque os dados de origem delas estão faltando, estão danificados ou não são compatíveis com esta versão do Sazanami.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_test_only">
+        <item quantity="one">%1$d capa de álbum de teste deste backup não pode ser restaurada porque foi criada com uma versão de desenvolvimento do Sazanami.</item>
+        <item quantity="many">%1$d capas de álbum de teste deste backup não podem ser restauradas porque foram criadas com uma versão de desenvolvimento do Sazanami.</item>
+        <item quantity="other">%1$d capas de álbum de teste deste backup não podem ser restauradas porque foram criadas com uma versão de desenvolvimento do Sazanami.</item>
     </plurals>
     <plurals name="backup_album_artwork_kept">
         <item quantity="one">%1$d capa de álbum salva no Sazanami foi mantida porque este backup é de uma versão anterior sem artes de álbum.</item>

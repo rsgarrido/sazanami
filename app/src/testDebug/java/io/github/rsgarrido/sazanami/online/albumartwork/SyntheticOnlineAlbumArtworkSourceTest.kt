@@ -1,6 +1,9 @@
 package io.github.rsgarrido.sazanami.online.albumartwork
 
 import io.github.rsgarrido.sazanami.R
+import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenance
+import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenanceFixtures
+import io.github.rsgarrido.sazanami.data.backup.AlbumArtworkBackup
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment.Companion.completed
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment.Companion.consented
@@ -18,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -121,6 +125,20 @@ class SyntheticOnlineAlbumArtworkSourceTest {
         )
         assertSame(CoverArtDownloadResult.NotFound, results.last())
         assertEquals(0, manager.staging().stagedCount)
+    }
+
+    @Test fun savedSyntheticArtworkCanNeverPassForARealRelease() {
+        val made = SavedAlbumArtworkProvenanceFixtures.synthetic().copy(
+            sourceId = source.origin.sourceId,
+            musicBrainzReleaseId = source.releaseId(2).value,
+            imageId = source.imageId(2, 1).value
+        )
+        assertTrue(made.isSynthetic)
+        assertNull(made.catalogReference)
+        assertThrows(IllegalArgumentException::class.java) {
+            made.copy(sourceId = SavedAlbumArtworkProvenance.SOURCE_MUSICBRAINZ_COVER_ART)
+        }
+        assertTrue("Debug builds restore it from backups", AlbumArtworkBackup.RESTORES_SYNTHETIC)
     }
 
     @Test fun otherFeaturesOperationsAreRefused() =

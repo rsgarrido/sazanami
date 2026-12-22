@@ -202,9 +202,10 @@ class BackupRepository(
     private class CollectedAlbumArtwork(val payloads: List<BackupVisualAssetPayload>, val notExported: Int)
 
     /**
-     * Every side of app-managed album artwork, active or dormant, with its album identity. A side
-     * that cannot be represented (its image is missing or unreadable, its descriptor cannot be
-     * read, or it records online provenance) is counted as not exported, never dropped silently.
+     * Every side of app-managed album artwork, active or dormant, with its album identity and any
+     * online provenance. A side that cannot be represented (its image is missing or unreadable, or
+     * its descriptor or provenance cannot be read) is counted as not exported, never dropped
+     * silently or exported as manual artwork.
      * Fails with [BackupSizeLimitException] as soon as the images would exceed the archive limit,
      * before reading them all into memory: the export is then refused, never truncated.
      */
@@ -219,7 +220,7 @@ class BackupRepository(
             assignments.forEach { assignment ->
                 val metadata = AlbumArtworkBackup.metadataFor(assignment)
                 if (metadata == null) {
-                    Log.w(BACKUP_RESTORE_LOG_TAG, "Album artwork without a readable identity left out of backup")
+                    Log.w(BACKUP_RESTORE_LOG_TAG, "Album artwork without a readable identity or provenance left out of backup")
                     notExported++
                     return@forEach
                 }
@@ -280,7 +281,8 @@ class BackupRepository(
      * database transaction, the assignments are replaced inside it, and the replaced assets are
      * deleted only after it commits; a failed or cancelled restore deletes only the assets it
      * wrote. A backup from an earlier schema cannot contain album artwork, so the album artwork
-     * already in the app is kept as it is.
+     * already in the app is kept as it is. Artwork saved from an online source is restored with
+     * its provenance (schema 22) or left out and reported.
      */
     suspend fun restoreBackup(
         backup: AppBackup,
@@ -933,8 +935,9 @@ data class BackupExportResult(
     /** Sides of app-managed album artwork in the backup. */
     val albumArtworkCount: Int = 0,
     /**
-     * Sides of app-managed album artwork left out because their image or album identity could
-     * not be read: the export is then reported as incomplete, never as fully successful.
+     * Sides of app-managed album artwork left out because their image, album identity or online
+     * provenance could not be read: the export is then reported as incomplete, never as fully
+     * successful.
      */
     val albumArtworkNotExportedCount: Int = 0
 )
@@ -953,6 +956,10 @@ data class BackupRestoreSummary(
     val albumArtworkCount: Int = 0,
     /** Of those, sides that can't be restored whatever the library is (missing or invalid image or identity). */
     val albumArtworkUnrestorableCount: Int = 0,
+    /** Of those in the backup, online sides whose provenance is incomplete, invalid or unsupported. */
+    val albumArtworkUnreadableProvenanceCount: Int = 0,
+    /** Of those in the backup, synthetic sides of a debug build that this build does not restore. */
+    val albumArtworkSyntheticCount: Int = 0,
     /** The backup predates album artwork in backups: the album artwork in the app will be kept. */
     val keepsCurrentAlbumArtwork: Boolean = false
 )
@@ -999,7 +1006,10 @@ internal fun AppBackup.toBackupExportResult(): BackupExportResult {
     )
 }
 
-internal fun AppBackup.toBackupRestoreSummary(): BackupRestoreSummary {
+internal fun AppBackup.toBackupRestoreSummary(
+    restoresSyntheticAlbumArtwork: Boolean = AlbumArtworkBackup.RESTORES_SYNTHETIC
+): BackupRestoreSummary {
+    val unrestorableAlbumArtwork = AlbumArtworkBackup.unrestorableCounts(this, restoresSyntheticAlbumArtwork)
     return BackupRestoreSummary(
         favoriteCount = favorites.size,
         playlistCount = playlists.size,
@@ -1014,7 +1024,10 @@ internal fun AppBackup.toBackupRestoreSummary(): BackupRestoreSummary {
             payload.metadata.artistPictureProvenance?.let { ArtistPictureProvenanceBackup.toSaved(it) == null } == true
         },
         albumArtworkCount = if (includesAlbumArtwork) AlbumArtworkBackup.entryCount(this) else 0,
-        albumArtworkUnrestorableCount = AlbumArtworkBackup.unrestorableCount(this),
+        albumArtworkUnrestorableCount = (unrestorableAlbumArtwork[AlbumArtworkBackup.Rejection.INVALID] ?: 0) +
+            (unrestorableAlbumArtwork[AlbumArtworkBackup.Rejection.MISSING_IMAGE] ?: 0),
+        albumArtworkUnreadableProvenanceCount = unrestorableAlbumArtwork[AlbumArtworkBackup.Rejection.UNREADABLE_PROVENANCE] ?: 0,
+        albumArtworkSyntheticCount = unrestorableAlbumArtwork[AlbumArtworkBackup.Rejection.SYNTHETIC] ?: 0,
         keepsCurrentAlbumArtwork = !includesAlbumArtwork
     )
 }

@@ -55,7 +55,7 @@ internal class FakeAlbumArtworkStorage : AlbumArtworkAssignmentDao, AlbumArtwork
 class AlbumArtworkRepositoryTest {
     private val storage = FakeAlbumArtworkStorage()
     private val repository = AlbumArtworkRepository(storage, storage)
-    private val online = AlbumArtworkProvenanceRecord("future-source", 1, "{}")
+    private val online = SavedAlbumArtworkProvenanceFixtures.provenance()
 
     @Test
     fun frontAndBackAreStoredAsIndependentRows() = runBlocking {
@@ -178,6 +178,53 @@ class AlbumArtworkRepositoryTest {
         assertThrows(IllegalArgumentException::class.java) { runBlocking { repository.upsert(read) } }
         // It can still be replaced or removed, and reports its asset when it is.
         assertEquals(read, repository.remove(ALBUM_KEY, FRONT))
+    }
+
+    @Test
+    fun malformedUnsupportedAndUnknownProvenanceIsNeverReadOrRewrittenAsManual() = runBlocking {
+        val row = assignment(FRONT, "front-1.image", provenance = online).toEntity()
+        mapOf(
+            "malformed" to row.copy(provenancePayload = "{}"),
+            "newer version" to row.copy(provenanceFormatVersion = SavedAlbumArtworkProvenanceFormat.VERSION + 1),
+            "unknown source" to row.copy(provenanceSourceId = "future_source"),
+            "source only" to row.copy(provenanceFormatVersion = null, provenancePayload = null),
+            "payload only" to row.copy(provenanceSourceId = null, provenanceFormatVersion = null)
+        ).forEach { (problem, stored) ->
+            storage.upsert(stored)
+            val read = repository.get(ALBUM_KEY, FRONT)!!
+            assertNull(problem, read.provenance)
+            assertTrue(problem, read.hasUnreadableProvenance && read.isFromOnlineSource)
+            assertThrows(problem, IllegalArgumentException::class.java) { runBlocking { repository.replace(read) } }
+            assertEquals("$problem: the row is left as it was", stored, storage.rows.value.getValue(ALBUM_KEY to "FRONT"))
+        }
+    }
+
+    @Test
+    fun eachSideKeepsItsOwnProvenanceWhateverTypesItReports() = runBlocking {
+        // The user chose an image reported as a front cover for the back, and the reverse.
+        val reportedFront = SavedAlbumArtworkProvenanceFixtures.provenance(types = listOf("Front"), imageId = "1")
+        val reportedBack = SavedAlbumArtworkProvenanceFixtures.provenance(types = listOf("Back"), imageId = "2")
+        repository.replace(assignment(BACK, "back-1.image", provenance = reportedFront))
+        repository.replace(assignment(FRONT, "front-1.image", provenance = reportedBack))
+        assertEquals(reportedFront, repository.get(ALBUM_KEY, BACK)!!.provenance)
+        assertEquals(reportedBack, repository.get(ALBUM_KEY, FRONT)!!.provenance)
+
+        repository.replace(assignment(FRONT, "front-2.image", 2L))
+        assertFalse(repository.get(ALBUM_KEY, FRONT)!!.isFromOnlineSource)
+        assertEquals(reportedFront, repository.get(ALBUM_KEY, BACK)!!.provenance)
+    }
+
+    @Test
+    fun onlineArtworkIsHeldToTheSameBaselineAndRestoreEpoch() = runBlocking {
+        val baseline = repository.readForReplacement(ALBUM_KEY, FRONT).baseline
+        storage.epoch = "restored"
+        val late = assignment(FRONT, "front-1.image", provenance = online)
+        assertEquals(AlbumArtworkWriteResult.Restored, repository.replaceIfUnchanged(late, baseline) { true })
+        assertNull(repository.get(ALBUM_KEY, FRONT))
+
+        val fresh = repository.readForReplacement(ALBUM_KEY, FRONT).baseline
+        assertEquals(AlbumArtworkWriteResult.Written(null), repository.replaceIfUnchanged(late, fresh) { true })
+        assertEquals(late, repository.get(ALBUM_KEY, FRONT))
     }
 
     @Test

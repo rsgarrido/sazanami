@@ -72,7 +72,7 @@ internal object AlbumArtworkFixtures {
         reference: String,
         updatedAt: Long = 1L,
         albumKey: String = ALBUM_KEY,
-        provenance: AlbumArtworkProvenanceRecord? = null
+        provenance: SavedAlbumArtworkProvenance? = null
     ) = AlbumArtworkAssignment(albumKey, side, reference, updatedAt, descriptor(), provenance)
 
     val ALBUM_KEY: String = AlbumArtworkIdentities.ownerKeyFor(listOf("rel:external_primary|Music/Album"))

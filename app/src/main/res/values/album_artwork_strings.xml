@@ -79,8 +79,8 @@
         <item quantity="other">%1$d album covers saved in Sazanami were included.</item>
     </plurals>
     <plurals name="backup_album_artwork_not_exported">
-        <item quantity="one">%1$d album cover saved in Sazanami was left out because its image or album details couldn\'t be read. This backup is incomplete.</item>
-        <item quantity="other">%1$d album covers saved in Sazanami were left out because their images or album details couldn\'t be read. This backup is incomplete.</item>
+        <item quantity="one">%1$d album cover saved in Sazanami was left out because its image, album details or online source details couldn\'t be read. This backup is incomplete.</item>
+        <item quantity="other">%1$d album covers saved in Sazanami were left out because their images, album details or online source details couldn\'t be read. This backup is incomplete.</item>
     </plurals>
     <plurals name="backup_album_artwork_in_backup">
         <item quantity="one">%1$d album cover saved in Sazanami.</item>
@@ -105,6 +105,14 @@
     <plurals name="backup_album_artwork_unmatched">
         <item quantity="one">%1$d album cover wasn\'t restored because another cover in the backup claims the same album, so it couldn\'t be matched safely.</item>
         <item quantity="other">%1$d album covers weren\'t restored because other covers in the backup claim the same albums, so they couldn\'t be matched safely.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_source_unsupported">
+        <item quantity="one">%1$d online album cover in this backup can\'t be restored because its source details are missing, damaged or not supported by this version of Sazanami.</item>
+        <item quantity="other">%1$d online album covers in this backup can\'t be restored because their source details are missing, damaged or not supported by this version of Sazanami.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_test_only">
+        <item quantity="one">%1$d test album cover in this backup can\'t be restored because it was made by a development version of Sazanami.</item>
+        <item quantity="other">%1$d test album covers in this backup can\'t be restored because they were made by a development version of Sazanami.</item>
     </plurals>
     <plurals name="backup_album_artwork_kept">
         <item quantity="one">%1$d album cover saved in Sazanami was kept because this backup is from an earlier version without album artwork.</item>
