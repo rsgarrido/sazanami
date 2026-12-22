@@ -3,7 +3,7 @@ package io.github.rsgarrido.sazanami.online.albumartwork
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenance
 import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenanceFixtures
-import io.github.rsgarrido.sazanami.data.backup.AlbumArtworkBackup
+import io.github.rsgarrido.sazanami.data.backup.SyntheticArtworkPolicy
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment.Companion.completed
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment.Companion.consented
@@ -138,7 +138,7 @@ class SyntheticOnlineAlbumArtworkSourceTest {
         assertThrows(IllegalArgumentException::class.java) {
             made.copy(sourceId = SavedAlbumArtworkProvenance.SOURCE_MUSICBRAINZ_COVER_ART)
         }
-        assertTrue("Debug builds restore it from backups", AlbumArtworkBackup.RESTORES_SYNTHETIC)
+        assertTrue("Debug builds restore it from backups", SyntheticArtworkPolicy.RESTORES_SYNTHETIC)
     }
 
     @Test fun otherFeaturesOperationsAreRefused() =

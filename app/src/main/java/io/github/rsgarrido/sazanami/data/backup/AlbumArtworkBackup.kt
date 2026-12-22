@@ -1,6 +1,5 @@
 package io.github.rsgarrido.sazanami.data.backup
 
-import io.github.rsgarrido.sazanami.BuildConfig
 import io.github.rsgarrido.sazanami.data.AlbumArtworkAssignment
 import io.github.rsgarrido.sazanami.data.AlbumArtworkCompatibility
 import io.github.rsgarrido.sazanami.data.AlbumArtworkDescriptor
@@ -27,12 +26,6 @@ import io.github.rsgarrido.sazanami.data.visualAssetOwnerType
  */
 internal object AlbumArtworkBackup {
     private val SAFE_REFERENCE = Regex("[A-Za-z0-9_.-]+")
-
-    /**
-     * Whether this build restores synthetic online artwork, which only debug builds can create.
-     * Release and benchmark builds are not debuggable and leave it out of every restore.
-     */
-    val RESTORES_SYNTHETIC: Boolean = BuildConfig.DEBUG
 
     fun isAlbumArtworkEntry(asset: BackupVisualAsset): Boolean =
         sideOf(asset.ownerType) != null || asset.albumArtwork != null || asset.albumArtworkProvenance != null
@@ -237,7 +230,7 @@ internal object AlbumArtworkBackup {
         entries: List<BackupVisualAsset>,
         hasImages: (BackupVisualAsset) -> Boolean,
         library: Collection<AlbumArtworkIdentity>,
-        restoresSynthetic: Boolean = RESTORES_SYNTHETIC
+        restoresSynthetic: Boolean = SyntheticArtworkPolicy.RESTORES_SYNTHETIC
     ): Plan {
         val albumEntries = entries.filter(::isAlbumArtworkEntry)
         val decisions = arrayOfNulls<Decision>(albumEntries.size)
@@ -290,7 +283,7 @@ internal object AlbumArtworkBackup {
     /** The album artwork entries of a backup that cannot be restored whatever the library is, by reason. */
     fun unrestorableCounts(
         backup: AppBackup,
-        restoresSynthetic: Boolean = RESTORES_SYNTHETIC
+        restoresSynthetic: Boolean = SyntheticArtworkPolicy.RESTORES_SYNTHETIC
     ): Map<Rejection, Int> {
         if (!backup.includesAlbumArtwork) return emptyMap()
         val withImages = backup.visualAssetPayloads.mapTo(hashSetOf()) { it.metadata }

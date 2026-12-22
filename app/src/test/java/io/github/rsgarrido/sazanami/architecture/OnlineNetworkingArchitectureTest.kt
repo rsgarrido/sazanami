@@ -286,14 +286,31 @@ class OnlineNetworkingArchitectureTest {
                 Regex("""\bSavedAlbumArtworkProvenanceFormat\s*(\.|::)\s*(decode|encode)\b""").containsMatchIn(s.code)
             }.keys
         )
-        // Whether a backup's synthetic artwork is restored is decided once, by the build type...
+        // Whether a backup's synthetic artwork is restored, artist pictures and album artwork
+        // alike, is decided once, by the build type...
         val policy = Regex("""\bval\s+RESTORES_SYNTHETIC\s*:\s*Boolean\s*=\s*BuildConfig\s*\.\s*DEBUG\s*\n""")
-        assertTrue(policy.containsMatchIn(source(ALBUM_ARTWORK_BACKUP).code.replace("\r\n", "\n")))
-        // ...and the restore and its summary never override it.
-        val override = Regex("""\brestoresSynthetic(AlbumArtwork)?\s*=|\btoBackupRestoreSummary\s*\(\s*[^)\s]""")
+        assertTrue(policy.containsMatchIn(source(SYNTHETIC_ARTWORK_POLICY).code.replace("\r\n", "\n")))
+        assertEquals(
+            setOf(SYNTHETIC_ARTWORK_POLICY),
+            sources.filter { (_, s) -> Regex("""\bval\s+RESTORES_SYNTHETIC\b""").containsMatchIn(s.code) }.keys
+        )
+        // ...and nothing overrides it: the backup repository only passes on what it was given...
+        val override = Regex(
+            """\brestoresSynthetic\w*\s*=(?!\s*restoresSyntheticArtwork\b)|""" +
+                """\btoBackupRestoreSummary\s*\((?!\s*restoresSyntheticArtwork\s*\))"""
+        )
         assertEquals(
             emptySet<String>(),
             sources.filter { (_, s) -> override.containsMatchIn(s.code.replace("AppBackup.toBackupRestoreSummary(", "")) }.keys
+        )
+        // ...which is the default: the one place that creates it names its arguments, not this one.
+        val created = sources.filter { (_, s) -> Regex("""(?<!class )\bBackupRepository\s*\(""").containsMatchIn(s.code) }
+        assertEquals(setOf("controller/LibraryController.kt"), created.keys)
+        assertFalse(created.values.single().code.contains("restoresSynthetic"))
+        // Image files of a backup are written only by the two restores that screen them first.
+        assertEquals(
+            setOf("data/backup/AlbumArtworkRestore.kt", "data/backup/BackupRepository.kt"),
+            sources.filter { (_, s) -> Regex("""\.\s*restoreVariants\s*\(""").containsMatchIn(s.code) }.keys
         )
         // No other build type is debuggable, so BuildConfig.DEBUG is false in all of them.
         val build = listOf(File("app/build.gradle.kts"), File("build.gradle.kts")).first { it.isFile }.readText()
@@ -847,7 +864,7 @@ class OnlineNetworkingArchitectureTest {
         const val ALBUM_ARTWORK_SEARCH_PACKAGE = "online/albumartworksearch/"
         const val ALBUM_ARTWORK_SEARCH_CONTROLLER = "online/albumartworksearch/OnlineAlbumArtworkSearchController.kt"
         const val ALBUM_ARTWORK_PROVENANCE = "data/SavedAlbumArtworkProvenance.kt"
-        const val ALBUM_ARTWORK_BACKUP = "data/backup/AlbumArtworkBackup.kt"
+        const val SYNTHETIC_ARTWORK_POLICY = "data/backup/SyntheticArtworkPolicy.kt"
         const val IMAGES_PACKAGE = "online/images/"
         const val IMAGE_INSPECTOR = "online/images/OnlineImageInspector.kt"
         const val MUSICBRAINZ_RELEASE_PARSER = "online/musicbrainz/MusicBrainzReleaseParser.kt"

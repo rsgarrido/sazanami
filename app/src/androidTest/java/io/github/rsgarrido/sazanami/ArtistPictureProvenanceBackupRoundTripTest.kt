@@ -10,6 +10,7 @@ import io.github.rsgarrido.sazanami.data.ArtistPictureRepository
 import io.github.rsgarrido.sazanami.data.FavoritesRepository
 import io.github.rsgarrido.sazanami.data.ListeningHistoryRepository
 import io.github.rsgarrido.sazanami.data.PlaylistsRepository
+import io.github.rsgarrido.sazanami.data.SavedArtistPictureProvenance
 import io.github.rsgarrido.sazanami.data.artistIdentity
 import io.github.rsgarrido.sazanami.data.backup.AppBackup
 import io.github.rsgarrido.sazanami.data.backup.AppBackupJson
@@ -32,6 +33,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -43,6 +45,9 @@ import org.junit.runner.RunWith
 class ArtistPictureProvenanceBackupRoundTripTest {
     private lateinit var database: AppDatabase
     private lateinit var backups: BackupRepository
+
+    /** Restores as release and benchmark builds do. */
+    private lateinit var productionBackups: BackupRepository
     private lateinit var pictures: ArtistPictureRepository
     private lateinit var store: VisualAssetStore
     private lateinit var preferencesJob: Job
@@ -71,14 +76,17 @@ class ArtistPictureProvenanceBackupRoundTripTest {
         database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         pictures = ArtistPictureRepository(database)
         store = VisualAssetStore(context)
-        backups = BackupRepository(
+        fun repository(restoresSyntheticArtwork: Boolean) = BackupRepository(
             context = context,
             favoritesRepository = FavoritesRepository(database.favoriteSongDao()),
             playlistsRepository = PlaylistsRepository(database.playlistDao()),
             listeningHistoryRepository = ListeningHistoryRepository(database.songPlayStatsDao()),
             appDatabase = database,
-            appPreferencesRepository = preferences
+            appPreferencesRepository = preferences,
+            restoresSyntheticArtwork = restoresSyntheticArtwork
         )
+        backups = repository(restoresSyntheticArtwork = true)
+        productionBackups = repository(restoresSyntheticArtwork = false)
     }
 
     @After
@@ -153,6 +161,56 @@ class ArtistPictureProvenanceBackupRoundTripTest {
         assertEquals(1, result.artistPicturesWithoutProvenanceCount)
         assertNull("Never restored without its attribution", pictures.get(online.key))
         assertNull(pictures.get(manual.key)!!.provenance)
+    }
+
+    private val made = artistIdentity("Synthetic Made Up Artist ${System.nanoTime()}")
+    private val madeProvenance = syntheticArtistPictureProvenance().copy(sourceId = SavedArtistPictureProvenance.SOURCE_SYNTHETIC)
+
+    private suspend fun seedMadeUpPicture() {
+        val asset = store.restoreVariants(VisualAssetOwnerType.ARTIST_IMAGE, made.key, png, png)
+        pictures.upsert(ArtistPictureAssignment(made.key, made.normalizedName, asset.reference, 1L, madeProvenance))
+    }
+
+    @Test
+    fun aDebugBuildRestoresASyntheticPictureAsSynthetic() = runBlocking {
+        seedMadeUpPicture()
+        val result = backups.restoreBackup(roundTrip(backups.createBackup()))
+        assertEquals(1 to 0, result.visualAssetCount to result.artistPicturesSyntheticCount)
+        assertEquals(madeProvenance, pictures.get(made.key)!!.provenance)
+    }
+
+    @Test
+    fun aProductionBuildRestoresEverythingButTheSyntheticPicture() = runBlocking {
+        seed()
+        seedMadeUpPicture()
+        val exported = roundTrip(backups.createBackup())
+        assertEquals(1, productionBackups.summarizeRestore(exported).artistPicturesSyntheticCount)
+        // A second synthetic entry, for the artist whose manual picture is restored before it.
+        val manualPayload = exported.visualAssetPayloads.single { it.metadata.ownerKey == manual.key }
+        val madePayload = exported.visualAssetPayloads.single { it.metadata.ownerKey == made.key }
+        val competing = manualPayload.copy(
+            metadata = manualPayload.metadata.copy(artistPictureProvenance = madePayload.metadata.artistPictureProvenance)
+        )
+
+        val result = productionBackups.restoreBackup(
+            exported.copy(visualAssetPayloads = exported.visualAssetPayloads + competing)
+        )
+
+        assertEquals(2, result.visualAssetCount)
+        assertEquals(2, result.artistPicturesSyntheticCount)
+        assertEquals(0, result.artistPicturesWithoutProvenanceCount)
+        assertNull("Neither synthetic nor manual", pictures.get(made.key))
+        assertEquals(syntheticArtistPictureProvenance(), pictures.get(online.key)!!.provenance)
+        val kept = pictures.get(manual.key)!!
+        assertFalse(kept.isFromOnlineSource)
+        // No image file was imported for either rejected entry.
+        assertEquals(emptyList<String>(), storedReferences(made.key))
+        assertEquals(listOf(kept.assetReference), storedReferences(manual.key))
+    }
+
+    private fun storedReferences(artistKey: String): List<String> {
+        val files = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext.filesDir
+        return File(files, "visual_assets/${VisualAssetOwnerType.ARTIST_IMAGE.cacheNamespace}/$artistKey").list().orEmpty().toList()
     }
 
     @Test

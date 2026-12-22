@@ -93,7 +93,9 @@ import kotlinx.coroutines.withContext
 private data class RestoredVisualAssets(
     val count: Int,
     /** Online artist pictures left out because their provenance was incomplete or invalid. */
-    val artistPicturesWithoutProvenance: Int
+    val artistPicturesWithoutProvenance: Int,
+    /** Synthetic artist pictures of a debug build left out by this build. */
+    val syntheticArtistPictures: Int
 )
 internal const val BACKUP_RESTORE_LOG_TAG = "SazanamiBackupRestore"
 
@@ -104,7 +106,9 @@ class BackupRepository(
     private val listeningHistoryRepository: ListeningHistoryRepository,
     private val appDatabase: AppDatabase,
     private val appPreferencesRepository: AppPreferencesRepository =
-        AppPreferencesRepository.getInstance(context)
+        AppPreferencesRepository.getInstance(context),
+    /** Decided by the build type; only tests pass another value. */
+    private val restoresSyntheticArtwork: Boolean = SyntheticArtworkPolicy.RESTORES_SYNTHETIC
 ) {
     private val context = context.applicationContext ?: context
     private val canonicalHistoryRepository = ListeningHistoryBackupRepository(appDatabase)
@@ -269,7 +273,7 @@ class BackupRepository(
     }
 
     fun summarizeRestore(backup: AppBackup): BackupRestoreSummary {
-        return backup.toBackupRestoreSummary()
+        return backup.toBackupRestoreSummary(restoresSyntheticArtwork)
     }
 
     /**
@@ -283,6 +287,9 @@ class BackupRepository(
      * wrote. A backup from an earlier schema cannot contain album artwork, so the album artwork
      * already in the app is kept as it is. Artwork saved from an online source is restored with
      * its provenance (schema 22) or left out and reported.
+     *
+     * Synthetic artist pictures and album artwork are left out and reported, before any of their
+     * image files is written, unless this build restores them ([SyntheticArtworkPolicy]).
      */
     suspend fun restoreBackup(
         backup: AppBackup,
@@ -307,7 +314,12 @@ class BackupRepository(
                 // Written before the transaction, so it only swaps rows; each asset is leased
                 // (never collected by maintenance) until the transaction's outcome is known.
                 val stagedAlbumArtwork = if (backup.includesAlbumArtwork) {
-                    AlbumArtworkRestore.prepare(backup, knownAlbumArtworkLibrary(albumArtworkLibrary), albumArtworkAssets)
+                    AlbumArtworkRestore.prepare(
+                        backup,
+                        knownAlbumArtworkLibrary(albumArtworkLibrary),
+                        albumArtworkAssets,
+                        restoresSynthetic = restoresSyntheticArtwork
+                    )
                 } else {
                     null
                 }
@@ -394,6 +406,7 @@ class BackupRepository(
                     visualAssetCount = restoredVisualAssets.count,
                     lyricsOverrideCount = validatedLyrics.size,
                     artistPicturesWithoutProvenanceCount = restoredVisualAssets.artistPicturesWithoutProvenance,
+                    artistPicturesSyntheticCount = restoredVisualAssets.syntheticArtistPictures,
                     albumArtwork = stagedAlbumArtwork?.counts
                         ?: AlbumArtworkRestoreCounts(keptFromBeforeRestore = keptAlbumArtwork)
                 )
@@ -485,6 +498,7 @@ class BackupRepository(
     ): RestoredVisualAssets {
         var restoredCount = 0
         var withoutProvenanceCount = 0
+        var syntheticCount = 0
         val restoredPlaylistBackupIds = mutableSetOf<Long>()
         backup.visualAssetPayloads.forEach { payload ->
             // Album artwork is staged and committed with the restore's transaction instead.
@@ -499,11 +513,24 @@ class BackupRepository(
                             identity.key != payload.metadata.ownerKey
                         ) return@runCatching false
                         // An online picture is restored only with its complete attribution,
-                        // never as a manual one. Restoring it is local: no request, no consent.
-                        val provenance = payload.metadata.artistPictureProvenance?.let { recorded ->
-                            ArtistPictureProvenanceBackup.toSaved(recorded) ?: run {
+                        // never as a manual one, and a synthetic one only where it is allowed.
+                        // Restoring it is local: no request, no consent.
+                        val provenance = when (
+                            val screening = ArtistPictureProvenanceBackup.screen(
+                                payload.metadata.artistPictureProvenance,
+                                restoresSyntheticArtwork
+                            )
+                        ) {
+                            ArtistPictureProvenanceBackup.Screening.Manual -> null
+                            is ArtistPictureProvenanceBackup.Screening.Online -> screening.provenance
+                            ArtistPictureProvenanceBackup.Screening.Unreadable -> {
                                 withoutProvenanceCount += 1
                                 Log.w(BACKUP_RESTORE_LOG_TAG, "Artist picture with invalid provenance not restored")
+                                return@runCatching false
+                            }
+                            ArtistPictureProvenanceBackup.Screening.Synthetic -> {
+                                syntheticCount += 1
+                                Log.w(BACKUP_RESTORE_LOG_TAG, "Synthetic artist picture not restored by this build")
                                 return@runCatching false
                             }
                         }
@@ -589,7 +616,7 @@ class BackupRepository(
             .mapNotNull(restoredPlaylistIds::get)
             .distinct()
             .forEach { playlistId -> playlistsRepository.resetArtwork(playlistId) }
-        return RestoredVisualAssets(restoredCount, withoutProvenanceCount)
+        return RestoredVisualAssets(restoredCount, withoutProvenanceCount, syntheticCount)
     }
 
     private fun createThemeTokenBackup(
@@ -952,6 +979,8 @@ data class BackupRestoreSummary(
     val lyricsOverrideCount: Int = 0,
     /** Online artist pictures in the backup whose provenance is incomplete or invalid; they won't be restored. */
     val artistPicturesWithoutProvenanceCount: Int = 0,
+    /** Synthetic artist pictures of a debug build in the backup that this build does not restore. */
+    val artistPicturesSyntheticCount: Int = 0,
     /** Sides of app-managed album artwork in the backup. */
     val albumArtworkCount: Int = 0,
     /** Of those, sides that can't be restored whatever the library is (missing or invalid image or identity). */
@@ -977,6 +1006,8 @@ data class BackupRestoreResult(
      * other provenance was incomplete or invalid; never restored as manual pictures instead.
      */
     val artistPicturesWithoutProvenanceCount: Int = 0,
+    /** Synthetic artist pictures of a debug build in the backup, which this build did not restore. */
+    val artistPicturesSyntheticCount: Int = 0,
     /** How the backup's album artwork was restored, or kept from before for an earlier schema. */
     val albumArtwork: AlbumArtworkRestoreCounts = AlbumArtworkRestoreCounts()
 )
@@ -1007,9 +1038,13 @@ internal fun AppBackup.toBackupExportResult(): BackupExportResult {
 }
 
 internal fun AppBackup.toBackupRestoreSummary(
-    restoresSyntheticAlbumArtwork: Boolean = AlbumArtworkBackup.RESTORES_SYNTHETIC
+    restoresSyntheticArtwork: Boolean = SyntheticArtworkPolicy.RESTORES_SYNTHETIC
 ): BackupRestoreSummary {
-    val unrestorableAlbumArtwork = AlbumArtworkBackup.unrestorableCounts(this, restoresSyntheticAlbumArtwork)
+    val unrestorableAlbumArtwork = AlbumArtworkBackup.unrestorableCounts(this, restoresSyntheticArtwork)
+    // Checked as the restore checks them; nothing is restored or requested here.
+    val artistPictures = visualAssetPayloads.map { payload ->
+        ArtistPictureProvenanceBackup.screen(payload.metadata.artistPictureProvenance, restoresSyntheticArtwork)
+    }
     return BackupRestoreSummary(
         favoriteCount = favorites.size,
         playlistCount = playlists.size,
@@ -1019,10 +1054,8 @@ internal fun AppBackup.toBackupRestoreSummary(
         selectedFolderCount = preferences.selectedLibraryFolders.size,
         visualAssetCount = visualAssetPayloads.count { !AlbumArtworkBackup.isAlbumArtworkEntry(it.metadata) },
         lyricsOverrideCount = lyricsOverrides.size,
-        // Checked as the restore checks them; nothing is restored or requested here.
-        artistPicturesWithoutProvenanceCount = visualAssetPayloads.count { payload ->
-            payload.metadata.artistPictureProvenance?.let { ArtistPictureProvenanceBackup.toSaved(it) == null } == true
-        },
+        artistPicturesWithoutProvenanceCount = artistPictures.count { it is ArtistPictureProvenanceBackup.Screening.Unreadable },
+        artistPicturesSyntheticCount = artistPictures.count { it is ArtistPictureProvenanceBackup.Screening.Synthetic },
         albumArtworkCount = if (includesAlbumArtwork) AlbumArtworkBackup.entryCount(this) else 0,
         albumArtworkUnrestorableCount = (unrestorableAlbumArtwork[AlbumArtworkBackup.Rejection.INVALID] ?: 0) +
             (unrestorableAlbumArtwork[AlbumArtworkBackup.Rejection.MISSING_IMAGE] ?: 0),

@@ -119,7 +119,7 @@ internal object AlbumArtworkRestore {
         assets: AlbumArtworkRestoreAssets,
         now: () -> Long = System::currentTimeMillis,
         leases: AlbumArtworkAssetLeases = AlbumArtworkAssetLeases,
-        restoresSynthetic: Boolean = AlbumArtworkBackup.RESTORES_SYNTHETIC
+        restoresSynthetic: Boolean = SyntheticArtworkPolicy.RESTORES_SYNTHETIC
     ): StagedAlbumArtwork {
         val payloads = backup.visualAssetPayloads
             .filter { AlbumArtworkBackup.isAlbumArtworkEntry(it.metadata) }

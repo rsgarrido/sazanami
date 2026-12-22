@@ -60,6 +60,9 @@ class AlbumArtworkBackupRestoreTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
     private lateinit var database: AppDatabase
     private lateinit var backups: BackupRepository
+
+    /** Restores as release and benchmark builds do. */
+    private lateinit var productionBackups: BackupRepository
     private lateinit var albums: AlbumArtworkRepository
     private lateinit var store: VisualAssetStore
     private lateinit var preferencesJob: Job
@@ -121,14 +124,17 @@ class AlbumArtworkBackupRestoreTest {
         database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         albums = AlbumArtworkRepository(database)
         store = VisualAssetStore(context)
-        backups = BackupRepository(
+        fun repository(restoresSyntheticArtwork: Boolean) = BackupRepository(
             context = context,
             favoritesRepository = FavoritesRepository(database.favoriteSongDao()),
             playlistsRepository = PlaylistsRepository(database.playlistDao()),
             listeningHistoryRepository = ListeningHistoryRepository(database.songPlayStatsDao()),
             appDatabase = database,
-            appPreferencesRepository = preferences
+            appPreferencesRepository = preferences,
+            restoresSyntheticArtwork = restoresSyntheticArtwork
         )
+        backups = repository(restoresSyntheticArtwork = true)
+        productionBackups = repository(restoresSyntheticArtwork = false)
     }
 
     @After
@@ -230,6 +236,34 @@ class AlbumArtworkBackupRestoreTest {
         assertEquals("Whatever its types, on the side it was assigned to", online, albums.get(original.ownerKey, AlbumArtworkSide.BACK)?.provenance)
         assertFalse(assertNotNull(albums.get(original.ownerKey, AlbumArtworkSide.FRONT)).isFromOnlineSource)
         assertEquals(dormant, albums.get(absent.ownerKey, AlbumArtworkSide.FRONT)?.provenance)
+    }
+
+    @Test
+    fun aProductionBuildRestoresEverythingButSyntheticArtwork() = runBlocking {
+        val real = syntheticProvenance(1).copy(
+            sourceId = SavedAlbumArtworkProvenance.SOURCE_MUSICBRAINZ_COVER_ART,
+            musicBrainzReleaseId = "11111111-2222-4333-8444-555555555555"
+        )
+        seed(original, AlbumArtworkSide.FRONT, syntheticProvenance(1, "Front"))
+        seed(original, AlbumArtworkSide.BACK)
+        seed(absent, AlbumArtworkSide.FRONT, syntheticProvenance(2))
+        seed(absent, AlbumArtworkSide.BACK, real)
+        val exported = roundTrip(backups.createBackup())
+        assertEquals(2, productionBackups.summarizeRestore(exported).albumArtworkSyntheticCount)
+
+        val result = productionBackups.restoreBackup(exported, albumArtworkLibrary = { listOf(original) })
+
+        assertEquals(AlbumArtworkRestoreCounts(restored = 1, dormant = 1, synthetic = 2), result.albumArtwork)
+        assertFalse(assertNotNull(albums.get(original.ownerKey, AlbumArtworkSide.BACK)).isFromOnlineSource)
+        assertEquals(real, albums.get(absent.ownerKey, AlbumArtworkSide.BACK)?.provenance)
+        listOf(original, absent).forEach { album ->
+            assertNull("Neither synthetic nor manual", albums.get(album.ownerKey, AlbumArtworkSide.FRONT))
+            val directory = File(
+                context.filesDir,
+                "visual_assets/${AlbumArtworkSide.FRONT.ownerType().cacheNamespace}/${album.ownerKey}"
+            )
+            assertEquals("No image file was imported", emptyList<String>(), directory.list().orEmpty().toList())
+        }
     }
 
     @Test

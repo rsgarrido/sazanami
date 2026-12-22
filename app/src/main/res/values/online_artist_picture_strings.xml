@@ -164,4 +164,8 @@
         <item quantity="one">%1$d online artist picture in this backup won\'t be restored because its credits are incomplete or invalid.</item>
         <item quantity="other">%1$d online artist pictures in this backup won\'t be restored because their credits are incomplete or invalid.</item>
     </plurals>
+    <plurals name="backup_artist_pictures_test_only">
+        <item quantity="one">%1$d test artist picture in this backup can\'t be restored because it was made by a development version of Sazanami.</item>
+        <item quantity="other">%1$d test artist pictures in this backup can\'t be restored because they were made by a development version of Sazanami.</item>
+    </plurals>
 </resources>

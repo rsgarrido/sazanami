@@ -236,12 +236,12 @@ class AlbumArtworkBackupTest {
         val backup = backupWith(made, damaged, entry(original, BACK, "no-image.image")).copy(
             visualAssetPayloads = listOf(made, damaged).map { BackupVisualAssetPayload(it, ByteArray(1), ByteArray(1)) }
         )
-        val release = backup.toBackupRestoreSummary(restoresSyntheticAlbumArtwork = false)
+        val release = backup.toBackupRestoreSummary(restoresSyntheticArtwork = false)
         assertEquals(3, release.albumArtworkCount)
         assertEquals(1, release.albumArtworkUnrestorableCount)
         assertEquals(1, release.albumArtworkUnreadableProvenanceCount)
         assertEquals(1, release.albumArtworkSyntheticCount)
-        assertEquals(0, backup.toBackupRestoreSummary(restoresSyntheticAlbumArtwork = true).albumArtworkSyntheticCount)
+        assertEquals(0, backup.toBackupRestoreSummary(restoresSyntheticArtwork = true).albumArtworkSyntheticCount)
     }
 
     @Test

@@ -171,4 +171,9 @@
         <item quantity="many">%1$d imágenes de artistas en línea de esta copia no se restaurarán porque sus créditos están incompletos o no son válidos.</item>
         <item quantity="other">%1$d imágenes de artistas en línea de esta copia no se restaurarán porque sus créditos están incompletos o no son válidos.</item>
     </plurals>
+    <plurals name="backup_artist_pictures_test_only">
+        <item quantity="one">%1$d imagen de artista de prueba de esta copia no se puede restaurar porque se creó con una versión de desarrollo de Sazanami.</item>
+        <item quantity="many">%1$d imágenes de artistas de prueba de esta copia no se pueden restaurar porque se crearon con una versión de desarrollo de Sazanami.</item>
+        <item quantity="other">%1$d imágenes de artistas de prueba de esta copia no se pueden restaurar porque se crearon con una versión de desarrollo de Sazanami.</item>
+    </plurals>
 </resources>
