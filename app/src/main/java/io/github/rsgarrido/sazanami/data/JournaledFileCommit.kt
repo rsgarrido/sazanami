@@ -15,10 +15,13 @@ import java.util.logging.Logger
  */
 enum class JournaledWriteOperation(val key: String) {
     LYRICS("lyrics"),
-    ARTWORK("artwork");
+    ARTWORK("artwork"),
+
+    /** A metadata edit that changes text and no artwork. Versions before it read its journals as [LYRICS]. */
+    METADATA("metadata");
 
     companion object {
-        /** Missing (an earlier journal) or unknown values read as [LYRICS], the only earlier kind. */
+        /** Missing (an earlier journal) or unknown (a later version's) values read as [LYRICS], the first kind. */
         fun fromKey(key: String?): JournaledWriteOperation = entries.firstOrNull { it.key == key } ?: LYRICS
     }
 }
@@ -75,8 +78,8 @@ internal interface JournaledCommitEdit {
 }
 
 /**
- * The guarded, journaled in-place commit shared by embedded lyrics writes and artwork-changing
- * metadata edits. The caller holds the file's metadata write lock and has made its own checks;
+ * The guarded, journaled in-place commit shared by embedded lyrics writes and metadata
+ * edits. The caller holds the file's metadata write lock and has made its own checks;
  * from there:
  *
  * 1. One read of the original produces two private copies and its digest: the recovery copy

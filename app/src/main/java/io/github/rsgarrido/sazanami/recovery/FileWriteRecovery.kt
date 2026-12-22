@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Where journaled writes (embedded lyrics, and metadata edits that change artwork) keep their
+ * Where journaled writes (embedded lyrics and metadata edits) keep their
  * private work, journals and recovery copies. One directory, so every journal blocks every write.
  */
 internal fun fileWriteWorkRoot(context: Context): File = EmbeddedLyricsRecovery.workRoot(context.noBackupFilesDir)
@@ -90,7 +90,7 @@ internal interface FileWriteRecovering {
 
 /**
  * Lets the user resolve journaled writes that could not finish: embedded lyrics writes
- * ([io.github.rsgarrido.sazanami.data.EmbeddedLyricsFileWriter]) and artwork-changing metadata
+ * ([io.github.rsgarrido.sazanami.data.EmbeddedLyricsFileWriter]) and metadata
  * edits ([io.github.rsgarrido.sazanami.data.ArtworkMetadataFileWriter]). Local only, and composed
  * independently of every online feature. Checks run at app start and after a write ends
  * unresolved; each action is explicit, and none silently overwrites a file that changed after
@@ -185,11 +185,11 @@ internal class AndroidFileWriteRecovering(
     /** Asks MediaStore to rescan a file a lyrics write changed; fire and forget. */
     private val rescan: (String) -> Unit = { path -> MediaScannerConnection.scanFile(context.applicationContext, arrayOf(path), null, null) },
     /**
-     * Publishes a file whose artwork-changing write is settled (restored, found completed, or
-     * kept as it is by the user's choice): rescans it, then refreshes the library and its
-     * artwork. Never asked while the write is unresolved.
+     * Publishes a file whose metadata edit is settled (restored, found completed, or kept as it
+     * is by the user's choice): rescans it, then refreshes the library, its artwork and what
+     * refers to the song. Never asked while the write is unresolved.
      */
-    private val artworkFileSettled: (String) -> Unit = rescan
+    private val metadataFileSettled: (String) -> Unit = rescan
 ) : FileWriteRecovering {
     override suspend fun pending(): List<EmbeddedLyricsRecoveryItem> = withContext(io) {
         val completed = mutableListOf<Triple<String, EmbeddedLyricsTargetIdentity, JournaledWriteOperation>>()
@@ -210,7 +210,8 @@ internal class AndroidFileWriteRecovering(
                 }
             // Published only once settled: a failed restoration stays unresolved and is not
             // presented to the library as an updated track.
-            JournaledWriteOperation.ARTWORK ->
+            JournaledWriteOperation.ARTWORK,
+            JournaledWriteOperation.METADATA ->
                 if (result == EmbeddedLyricsRecoveryResult.Restored ||
                     (result as? EmbeddedLyricsRecoveryResult.Resolved)?.writeCompleted == true
                 ) {
@@ -222,13 +223,13 @@ internal class AndroidFileWriteRecovering(
 
     /**
      * Publishes [path] after [operation] changed it, best effort: a lyrics write rescans it and
-     * refreshes lyrics readers for [trackKey] (when recorded); an artwork write is published
-     * through [artworkFileSettled].
+     * refreshes lyrics readers for [trackKey] (when recorded); a metadata edit is published
+     * through [metadataFileSettled].
      */
     private suspend fun published(path: String, trackKey: String, operation: JournaledWriteOperation) {
-        if (operation == JournaledWriteOperation.ARTWORK) {
+        if (operation != JournaledWriteOperation.LYRICS) {
             try {
-                artworkFileSettled(path)
+                metadataFileSettled(path)
             } catch (_: Exception) {
             }
             return
@@ -264,9 +265,9 @@ internal class AndroidFileWriteRecovering(
 
     override suspend fun discard(item: EmbeddedLyricsRecoveryItem): Boolean = withContext(io) {
         recovery.discard(item.id).also { discarded ->
-            // The user chose to keep the file as it is now: an artwork write is settled, so the
+            // The user chose to keep the file as it is now: a metadata edit is settled, so the
             // library reads the file again (it was never published as updated).
-            if (discarded && item.operation == JournaledWriteOperation.ARTWORK && item.targetPath.isNotBlank()) {
+            if (discarded && item.operation != JournaledWriteOperation.LYRICS && item.targetPath.isNotBlank()) {
                 published(item.targetPath, item.identity.trackKey, item.operation)
             }
         }
@@ -301,7 +302,7 @@ internal fun EmbeddedLyricsRecoveryItem.exportMimeType(): String =
         "flac" -> "audio/flac"
         "m4a" -> "audio/mp4"
         "mp4" -> "audio/mp4"
-        // Artwork writes are journaled for these containers too.
+        // Metadata edits are journaled for these containers too.
         "wav" -> "audio/x-wav"
         "aif", "aiff" -> "audio/x-aiff"
         "ogg" -> "audio/ogg"

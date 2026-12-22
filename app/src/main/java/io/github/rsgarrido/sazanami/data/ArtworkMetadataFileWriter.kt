@@ -4,6 +4,8 @@ import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag
 import org.jaudiotagger.tag.TagField
 import org.jaudiotagger.tag.id3.AggregatedFrame
+import org.jaudiotagger.tag.mp4.Mp4FieldKey
+import org.jaudiotagger.tag.mp4.Mp4Tag
 import org.jaudiotagger.tag.wav.WavTag
 import org.jaudiotagger.audio.wav.chunk.WavInfoIdentifier
 import java.io.File
@@ -11,7 +13,7 @@ import java.io.FileNotFoundException
 import java.util.logging.Level
 import java.util.logging.Logger
 
-/** Why an artwork-changing metadata edit left the music file untouched. */
+/** Why a metadata edit left the music file untouched. */
 internal enum class ArtworkWriteRefusal(
     /**
      * Whether trying the same edit again later may succeed. Permanent refusals describe the file
@@ -33,13 +35,14 @@ internal enum class ArtworkWriteRefusal(
 
     /**
      * The container, or this file's layout of it, is not one whose audio can be proven unchanged
-     * by an artwork write ([AudioContainerLayout]); text-only editing is unaffected.
+     * by a write ([AudioContainerLayout]).
      */
     UNSUPPORTED_FORMAT(false),
 
     /**
      * The edited private copy did not hold exactly the intended change (text, cover, every
-     * other picture in order, all other metadata, and the audio). The same edit would fail again.
+     * other picture in order, all other metadata, and the audio), as the tag writer cannot keep
+     * something the file holds. The same edit would fail again.
      */
     VERIFICATION_FAILED(false),
 
@@ -80,18 +83,19 @@ internal sealed class ArtworkWriteResult {
 }
 
 /**
- * Writes metadata edits that change embedded artwork through the shared journaled commit
- * ([JournaledFileCommit]), so the music file is modified only by copying bytes already verified
- * in a private copy, under the existing playback fence, durable journal and restoration. Text-only
- * edits keep the editor's direct write.
+ * Writes the metadata editors' changes, to embedded artwork, text or both, through the shared
+ * journaled commit ([JournaledFileCommit]), so the music file is modified only by copying bytes
+ * already verified in a private copy, under the existing playback fence, durable journal and
+ * restoration. There is no other way for a metadata edit to reach a music file.
  *
  * The caller holds the file's metadata write lock and has refused a file with an unresolved
  * journal. Supported for the containers whose audio and preserved structures
  * [AudioContainerLayout] can prove unchanged ([AudioContainerKind]: MP3, FLAC, MP4/M4A, WAV,
- * AIFF and Ogg Vorbis); any other artwork change is refused. WAV, AIFF and Ogg files are
- * inspected before any copy is made, so a layout the check cannot follow (or a WAV list the
- * tag writer would drop) is refused as unsupported. A file with pictures the tag reader skipped is
- * refused before its private copy is edited ([EmbeddedPictureSafeguard]).
+ * AIFF and Ogg Vorbis); any other change is refused. WAV, AIFF and Ogg files, and every file whose
+ * text alone is edited, are inspected before any copy is made, so a layout the check cannot follow
+ * (or a WAV list the tag writer would drop) is refused as unsupported. A file with pictures the tag
+ * reader skipped is refused before its private copy is edited ([EmbeddedPictureSafeguard]), and an
+ * edit of text is also held to what the tag reader cannot show ([UneditedMetadataCheck]).
  *
  * Blocking; call off the main thread.
  */
@@ -119,6 +123,22 @@ internal class ArtworkMetadataFileWriter(
     )
 
     /**
+     * Applies [textEdits] alone to [file], keeping every embedded picture as it is; journaled as
+     * [JournaledWriteOperation.METADATA]. [textEditsMatch] is asked as in [write], and [guard] may
+     * end the write until its commit boundary, as in [writeReviewed].
+     */
+    fun writeText(
+        file: File,
+        identity: EmbeddedLyricsTargetIdentity,
+        textEdits: Map<FieldKey, MetadataTextEdit>,
+        guard: EmbeddedLyricsWriteGuard = NotCancellable,
+        textEditsMatch: (File) -> Boolean
+    ): ArtworkWriteResult = commitChange(
+        file, identity, textEdits, UnchangedPictures(), AudioFileRevision(file.length(), file.lastModified()),
+        guard, textEditsMatch, JournaledWriteOperation.METADATA
+    )
+
+    /**
      * Applies [change] alone to [file], if it is still the [reviewed] one. [guard] may end the
      * write until its commit boundary; from there it is always settled (written, or restored, or
      * kept for recovery).
@@ -129,7 +149,7 @@ internal class ArtworkMetadataFileWriter(
         change: FrontArtworkChange,
         reviewed: AudioFileRevision,
         guard: EmbeddedLyricsWriteGuard
-    ): ArtworkWriteResult = commitChange(file, identity, emptyMap(), FrontPictureEdit(change), reviewed, guard) { true }
+    ): ArtworkWriteResult = commitChange(file, identity, emptyMap(), FrontPictureEdit(change), reviewed, guard, textEditsMatch = { true })
 
     /**
      * [writeReviewed] for making [artwork] the typed back cover of [file] beside its front cover
@@ -143,7 +163,7 @@ internal class ArtworkMetadataFileWriter(
         guard: EmbeddedLyricsWriteGuard
     ): ArtworkWriteResult {
         if (!supportsBackCover(file.extension)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
-        return commitChange(file, identity, emptyMap(), BackPictureEdit(artwork), reviewed, guard) { true }
+        return commitChange(file, identity, emptyMap(), BackPictureEdit(artwork), reviewed, guard, textEditsMatch = { true })
     }
 
     /** The picture part of an edit: applied to the private copy's tag, then checked in what was written. */
@@ -152,11 +172,29 @@ internal class ArtworkMetadataFileWriter(
         var refusal: FrontArtworkRefusal? = null
             protected set
 
+        /** Sees the private copy's [tag] as it was read, before anything in it is edited. */
+        open fun inspect(tag: Tag) = Unit
+
         /** Changes [tag] in memory; false leaves it untouched. */
         abstract fun apply(tag: Tag): Boolean
 
         /** Whether the written [tag] holds exactly the pictures [apply] intended. */
         abstract fun verify(tag: Tag?): Boolean
+    }
+
+    /** A text-only edit: the same pictures, in the same order, with the same types and descriptions. */
+    private class UnchangedPictures : PictureEdit() {
+        private var expected: List<String>? = null
+
+        override fun inspect(tag: Tag) {
+            expected = signatures(tag)
+        }
+
+        override fun apply(tag: Tag): Boolean = true
+
+        override fun verify(tag: Tag?): Boolean = expected != null && tag != null && signatures(tag) == expected
+
+        private fun signatures(tag: Tag) = EmbeddedPictureInventory.list(tag).map { "${it.signature}|${it.mimeType}" }
     }
 
     private class FrontPictureEdit(private val change: FrontArtworkChange) : PictureEdit() {
@@ -204,47 +242,55 @@ internal class ArtworkMetadataFileWriter(
         pictures: PictureEdit,
         expectedState: AudioFileRevision,
         guard: EmbeddedLyricsWriteGuard,
-        textEditsMatch: (File) -> Boolean
+        textEditsMatch: (File) -> Boolean,
+        operation: JournaledWriteOperation = JournaledWriteOperation.ARTWORK
     ): ArtworkWriteResult {
         val format = AudioContainerKind.forExtension(file.extension)
             ?: return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
-        if (!layoutSupported(file, format)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
+        if (!layoutSupported(file, format, operation)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
         val playbackKeys = PlaybackFileUsage.keys(identity.contentUri.ifBlank { null }, file)
         if (playback.isHeld(playbackKeys)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.PLAYBACK_CONFLICT)
 
         var refusal: FrontArtworkRefusal? = null
         val edit = object : JournaledCommitEdit {
-            override fun editStagedCopy(staged: File): Boolean {
+            override fun editStagedCopy(staged: File): Boolean = try {
+                edited(staged)
+            } catch (exhausted: OutOfMemoryError) {
+                // The tag reader holds whole tags in memory, and the Ogg writer the rest of the file.
+                throw java.io.IOException("Not enough memory to edit the private copy", exhausted)
+            }
+
+            private fun edited(staged: File): Boolean {
                 val target = MetadataTagIO.openForWrite(staged)
                 if (EmbeddedPictureSafeguard.hasUnreadPictures(target.tag, staged, format)) {
                     refusal = FrontArtworkRefusal.UNREADABLE_PICTURE
                     return false
                 }
+                pictures.inspect(target.tag)
                 applyMetadataTextEdits(target.tag, textEdits)
                 if (!pictures.apply(target.tag)) {
                     refusal = pictures.refusal
                     return false
                 }
-                try {
-                    target.write()
-                } catch (exhausted: OutOfMemoryError) {
-                    // The Ogg writer holds the rest of the file in memory; nothing was written yet.
-                    throw java.io.IOException("Not enough memory to write the private copy", exhausted)
-                }
+                target.write()
                 return true
             }
 
-            override fun verifyStaged(original: File, staged: File): Boolean =
+            override fun verifyStaged(original: File, staged: File): Boolean = withinMemory {
                 textEditsMatch(staged) &&
                     pictures.verify(MetadataTagIO.readTag(staged)) &&
                     AudioContainerLayout.contentPreserved(original, staged, format) &&
-                    unrelatedMetadataPreserved(original, staged, format, textEdits.keys)
+                    unrelatedMetadataPreserved(original, staged, format, textEdits.keys) &&
+                    (textEdits.isEmpty() ||
+                        UneditedMetadataCheck.preserved(original, staged, format, textEdits.keys, editedFieldIds(original, staged, textEdits.keys)))
+            }
 
-            override fun verifyCommitted(target: File): Boolean =
+            override fun verifyCommitted(target: File): Boolean = withinMemory {
                 textEditsMatch(target) && pictures.verify(readTagOrNull(target))
+            }
         }
         val stillExpected = { expectedState.matches(file) }
-        return when (val result = commit.commit(file, identity, JournaledWriteOperation.ARTWORK, guard, stillExpected, edit)) {
+        return when (val result = commit.commit(file, identity, operation, guard, stillExpected, edit)) {
             JournaledCommitResult.Written,
             // The verified edit left every byte as it was: the file already holds it.
             JournaledCommitResult.Unchanged -> ArtworkWriteResult.Written
@@ -253,7 +299,7 @@ internal class ArtworkMetadataFileWriter(
             is JournaledCommitResult.NotWritten -> ArtworkWriteResult.NotWritten(
                 when (result.problem) {
                     JournaledCommitProblem.STAGING_REFUSED -> {
-                        logger.log(Level.INFO, "Artwork change refused: $refusal")
+                        logger.log(Level.INFO, "Metadata change refused: $refusal")
                         when (refusal) {
                             FrontArtworkRefusal.NO_FRONT_COVER -> ArtworkWriteRefusal.NO_FRONT_COVER
                             FrontArtworkRefusal.UNREADABLE_PICTURE -> ArtworkWriteRefusal.UNREADABLE_PICTURE
@@ -283,16 +329,24 @@ internal class ArtworkMetadataFileWriter(
         }
     }
 
+    /** What cannot be checked for lack of memory is not verified. */
+    private inline fun withinMemory(check: () -> Boolean): Boolean = try {
+        check()
+    } catch (exhausted: OutOfMemoryError) {
+        logger.log(Level.WARNING, "Not enough memory to verify a metadata change", exhausted)
+        false
+    }
+
     /**
-     * For the containers added after the first three, the original's layout is checked before
-     * anything is copied: one the check cannot follow (another codec in `.ogg`, RF64, several
-     * tags) is refused as unsupported rather than as a failed verification. A WAV list other
-     * than INFO is refused too: the tag writer drops every list it does not rewrite. An Ogg file
-     * whose rest the tag writer could not hold in memory twice is refused. A read failure is left
-     * to the commit, which reports it.
+     * For the containers added after the first three, and for every text-only edit, the original's
+     * layout is checked before anything is copied: one the check cannot follow (another codec in
+     * `.ogg`, RF64, several tags) is refused as unsupported rather than as a failed verification.
+     * A WAV list other than INFO is refused too: the tag writer drops every list it does not
+     * rewrite. An Ogg file whose rest the tag writer could not hold in memory twice is refused. A
+     * read failure is left to the commit, which reports it.
      */
-    private fun layoutSupported(file: File, format: AudioContainerKind): Boolean {
-        if (format in CHECKED_IN_VERIFICATION) return true
+    private fun layoutSupported(file: File, format: AudioContainerKind, operation: JournaledWriteOperation): Boolean {
+        if (operation == JournaledWriteOperation.ARTWORK && format in CHECKED_IN_VERIFICATION) return true
         if (format == AudioContainerKind.OGG_VORBIS && !oggFitsInMemory(file.length())) return false
         return try {
             val layout = AudioContainerLayout.read(file, format)
@@ -329,13 +383,13 @@ internal class ArtworkMetadataFileWriter(
     }
 
     internal companion object {
-        /** MP3, FLAC and MP4 keep their earlier behaviour: an unfollowable layout fails verification. */
+        /** Artwork writes to MP3, FLAC and MP4 keep their earlier behaviour: an unfollowable layout fails verification. */
         private val CHECKED_IN_VERIFICATION = setOf(AudioContainerKind.MP3, AudioContainerKind.FLAC, AudioContainerKind.MP4)
 
         /** Above this, an Ogg file is refused whatever the free memory (the writer copies it twice). */
         private const val MAX_OGG_BYTES = 64L * 1024 * 1024
 
-        /** Whether artwork in [file] can be changed by this writer at all, judged by its extension. */
+        /** Whether a file can be changed by this writer at all, judged by its extension. */
         fun supportsExtension(extension: String): Boolean = AudioContainerKind.forExtension(extension) != null
 
         /** Whether a file can be given a back cover: only MP3 and FLAC, where one is typed and read as such. */
@@ -348,7 +402,8 @@ internal class ArtworkMetadataFileWriter(
          * Every metadata item but the edited fields and the pictures is unchanged: the same
          * comparison the lyrics writer makes, with the fields the edited keys are stored in (in
          * either file) and the picture fields left out. Fields are excluded by their identifier,
-         * as the text editor replaces every field a key is stored in.
+         * as the text editor replaces every field a key is stored in, except for ID3v2 comments:
+         * only the frames that are the song's comment are ([Id3Comments]).
          */
         fun unrelatedMetadataPreserved(
             original: File,
@@ -356,9 +411,18 @@ internal class ArtworkMetadataFileWriter(
             format: AudioContainerKind,
             editedKeys: Set<FieldKey>
         ): Boolean {
-            val touched = editedFieldIds(MetadataTagIO.readTag(original), editedKeys) +
-                editedFieldIds(MetadataTagIO.readTag(staged), editedKeys)
-            val exclusion: (Tag) -> (TagField) -> Boolean = { _ -> { field -> field.id in touched || isPictureField(field, format) } }
+            val touched = editedFieldIds(original, staged, editedKeys)
+            val exclusion: (Tag) -> (TagField) -> Boolean = { tag ->
+                val comments = if (FieldKey.COMMENT in editedKeys) tag.id3v2TagOrNull()?.let(Id3Comments::of).orEmpty() else emptyList()
+                val excluded = { field: TagField ->
+                    if (Id3Comments.isCommentFrame(field)) {
+                        comments.any { it === field }
+                    } else {
+                        field.id in touched || isPictureField(field, format)
+                    }
+                }
+                excluded
+            }
             return EmbeddedLyricsFields.metadataFingerprint(original, format, pictures = false, exclusion) ==
                 EmbeddedLyricsFields.metadataFingerprint(staged, format, pictures = false, exclusion) &&
                 (format != AudioContainerKind.WAV || wavInfoPreserved(original, staged, editedKeys))
@@ -380,11 +444,20 @@ internal class ArtworkMetadataFileWriter(
             return items(original) == items(staged)
         }
 
+        /** The identifiers of the fields [keys] are stored in, in either file. */
+        private fun editedFieldIds(original: File, staged: File, keys: Set<FieldKey>): Set<String> =
+            editedFieldIds(MetadataTagIO.readTag(original), keys) + editedFieldIds(MetadataTagIO.readTag(staged), keys)
+
         private fun editedFieldIds(read: Tag?, keys: Set<FieldKey>): Set<String> {
             // A WAV file's ID3 chunk receives the edits, whichever tag the reader makes active.
             val tag = if (read is WavTag) read.getID3Tag() else read
             if (tag == null) return emptySet()
             val ids = HashSet<String>()
+            // An edited MP4 genre replaces both the numbered and the written one.
+            if (tag is Mp4Tag && FieldKey.GENRE in keys) {
+                ids += Mp4FieldKey.GENRE.fieldName
+                ids += Mp4FieldKey.GENRE_CUSTOM.fieldName
+            }
             keys.forEach { key ->
                 val fields = try {
                     tag.getFields(key)
@@ -406,7 +479,7 @@ internal class ArtworkMetadataFileWriter(
             field.id == "APIC" || field.id == "PIC" || field.id == "covr" ||
                 (format == AudioContainerKind.OGG_VORBIS && field.id.uppercase(java.util.Locale.ROOT) in VORBIS_PICTURE_FIELDS)
 
-        private val VORBIS_PICTURE_FIELDS = setOf(
+        internal val VORBIS_PICTURE_FIELDS = setOf(
             EmbeddedFrontArtworkEditor.VORBIS_PICTURE,
             EmbeddedFrontArtworkEditor.VORBIS_LEGACY_PICTURE,
             EmbeddedFrontArtworkEditor.VORBIS_LEGACY_MIME

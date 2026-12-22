@@ -17,11 +17,10 @@ enum class TagEditorOutcome(val successful: Boolean = false) {
     INVALID_BPM,
     ARTWORK_UNREADABLE,
     ARTWORK_PREPARATION_FAILED,
-    TAG_VERIFICATION_FAILED,
     ARTWORK_VERIFICATION_FAILED,
     PERMISSION_DENIED,
     WRITE_FAILED,
-    /** An interrupted embedded lyrics write to the file is unresolved; nothing was written. */
+    /** An interrupted write to the file is unresolved; nothing was written. */
     RECOVERY_PENDING,
     /**
      * The file's front cover cannot be told apart from its other embedded pictures (e.g. back
@@ -38,9 +37,14 @@ enum class TagEditorOutcome(val successful: Boolean = false) {
     /**
      * Artwork can only be changed with the journaled write in containers whose audio it can prove
      * unchanged ([AudioContainerKind]), and only in a layout that check can follow; nothing was
-     * written. Text-only edits do not need this.
+     * written.
      */
     ARTWORK_FORMAT_UNSUPPORTED,
+
+    /** [ARTWORK_FORMAT_UNSUPPORTED] for an edit of text alone, which is written the same way. */
+    TEXT_LAYOUT_UNSUPPORTED,
+
+    // The following apply to every edit, with or without artwork.
 
     /** A playback source holds the file (playing, paused or preloaded); nothing was written. */
     ARTWORK_IN_USE,

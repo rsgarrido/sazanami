@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
+import org.jaudiotagger.audio.ogg.OggVorbisTagReader
 
 /** The file is not the container its extension names, or its structure cannot be followed. */
 internal class AudioContainerMismatchException(message: String) : IOException(message)
@@ -48,6 +49,21 @@ internal val EmbeddedLyricsFileFormat.container: AudioContainerKind
  * @property id3Bytes the size of those tags' content.
  */
 internal data class AudioTagContents(val pictures: Int = 0, val id3Tags: Int = 0, val id3Bytes: Long = 0)
+
+/**
+ * A file's Vorbis comments as stored: the raw vendor string (null without a comment header), and
+ * per name (in capitals) a digest of each value's bytes, in order.
+ */
+internal class StoredVorbisComments(val vendor: String?, val comments: Map<String, List<String>>)
+
+/**
+ * An MP4 file's metadata as stored.
+ *
+ * @property items per item, named as the tag reader names it (freeform items by `mean` and `name`),
+ * the type, locale and digest of each value, in order.
+ * @property other every other box holding metadata (such as chapters), by path and digest.
+ */
+internal class StoredMp4Metadata(val items: Map<String, List<String>>, val other: List<String>)
 
 /**
  * The parts of an audio file a metadata-only edit must leave byte-for-byte intact, located from
@@ -627,6 +643,158 @@ internal class AudioContainerLayout(
             }
             items
         }
+
+        /**
+         * The Vorbis comments of a FLAC or Ogg Vorbis file. A comment that cannot be followed is an
+         * error, as the tag reader stops there and the tag writer drops what comes after it.
+         */
+        fun vorbisComments(file: File, kind: AudioContainerKind): StoredVorbisComments = RandomAccessFile(file, "r").use { input ->
+            val comments = LinkedHashMap<String, MutableList<String>>()
+            var vendor: String? = null
+            commentHeaders(input, kind).forEach { bytes ->
+                val header = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                fun next(): ByteArray {
+                    val size = if (header.remaining() >= 4) header.getInt() else -1
+                    if (size < 0 || size > header.remaining()) throw AudioContainerMismatchException("Truncated Vorbis comment")
+                    return ByteArray(size).also { header.get(it) }
+                }
+                vendor = vendor.orEmpty() + hex(next())
+                if (header.remaining() < 4) throw AudioContainerMismatchException("Truncated Vorbis comments")
+                repeat(header.getInt()) {
+                    val comment = next()
+                    val separator = comment.indexOf('='.code.toByte())
+                    // A comment without a name cannot be written back as it is; it never compares equal.
+                    val name = if (separator < 0) "" else String(comment, 0, separator, Charsets.UTF_8).uppercase(java.util.Locale.ROOT)
+                    val value = MessageDigest.getInstance("SHA-256").digest(comment.copyOfRange(separator + 1, comment.size))
+                    comments.getOrPut(name) { mutableListOf() } += hex(value)
+                }
+            }
+            StoredVorbisComments(vendor, comments)
+        }
+
+        /** Every Vorbis comment header of [input], from its vendor string on. */
+        private fun commentHeaders(input: RandomAccessFile, kind: AudioContainerKind): List<ByteArray> {
+            if (kind == AudioContainerKind.OGG_VORBIS) return listOf(OggVorbisTagReader().readRawPacketData(input))
+            val length = input.length()
+            if (length < 8 || input.ascii(0, 4) != "fLaC") throw AudioContainerMismatchException("Not native FLAC")
+            val headers = mutableListOf<ByteArray>()
+            var position = 4L
+            var blocks = 0
+            while (true) {
+                if (++blocks > MAX_STRUCTURES || position + 4 > length) throw AudioContainerMismatchException("Unterminated FLAC metadata")
+                input.seek(position)
+                val header = input.readInt()
+                val size = header and 0xffffff
+                if (position + 4 + size > length) throw AudioContainerMismatchException("Truncated FLAC metadata")
+                if (header ushr 24 and 0x7f == 4) headers += ByteArray(size).also { input.readFully(it) }
+                if (header < 0) return headers
+                position += 4 + size
+            }
+        }
+
+        /**
+         * The metadata an MP4 file stores, read from its boxes rather than through the tag reader,
+         * which skips some items, keeps only the first value of others and takes any freeform
+         * value for text.
+         */
+        fun mp4Metadata(file: File): StoredMp4Metadata = RandomAccessFile(file, "r").use { input ->
+            val items = LinkedHashMap<String, MutableList<String>>()
+            val other = mutableListOf<String>()
+            collectMp4Metadata(input, FileRegion(0, input.length()), "", items, other, depth = 0)
+            StoredMp4Metadata(items, other)
+        }
+
+        private fun collectMp4Metadata(
+            input: RandomAccessFile,
+            region: FileRegion,
+            path: String,
+            items: MutableMap<String, MutableList<String>>,
+            other: MutableList<String>,
+            depth: Int
+        ) {
+            if (depth > 8) throw AudioContainerMismatchException("MP4 nested too deeply")
+            mp4Boxes(input, region) { type, body ->
+                val name = "$path/$type"
+                fun descend(into: FileRegion) = collectMp4Metadata(input, into, name, items, other, depth + 1)
+                when {
+                    name == "/moov" || name == "/moov/udta" -> descend(body)
+                    path.startsWith("/moov") && type in MP4_CONTAINERS -> descend(body)
+                    // The movie's metadata box: a version and flags, then its children.
+                    name == "/moov/meta" || name == "/moov/udta/meta" -> {
+                        if (body.length < 4) throw AudioContainerMismatchException("Truncated MP4 metadata")
+                        descend(FileRegion(body.start + 4, body.length - 4))
+                    }
+                    path.endsWith("/meta") && type == "ilst" -> mp4Boxes(input, body) { id, item ->
+                        if (item.length > 0) {
+                            val (key, value) = mp4Item(input, id, item)
+                            items.getOrPut(key) { mutableListOf() } += value
+                        }
+                    }
+                    type == "free" || type == "skip" -> Unit
+                    path.startsWith("/moov/udta") || path == "/moov/meta" || type == "udta" || type == "meta" ->
+                        other += "$name:" + digest(input, body)
+                }
+            }
+        }
+
+        /** An item's identifier as the tag reader names it, and its stored content. */
+        private fun mp4Item(input: RandomAccessFile, id: String, item: FileRegion): Pair<String, String> {
+            var key = id
+            // Not every item consists of boxes (MediaMonkey's `AAPR`).
+            if (id != "----" && (item.length < 8 || input.ascii(item.start + 4, 4) != "data")) return key to digest(input, item)
+            val content = StringBuilder()
+            mp4Boxes(input, item) { type, body ->
+                when {
+                    id == "----" && (type == "mean" || type == "name") && body.length >= 4 ->
+                        key += ":" + String(readBytes(input, FileRegion(body.start + 4, body.length - 4)), Charsets.UTF_8)
+                    type == "data" && body.length >= 8 -> {
+                        input.seek(body.start)
+                        val format = input.readInt()
+                        val locale = input.readInt()
+                        // Numbers are stored with either type; the tag writer picks one by the item.
+                        val number = format == MP4_IMPLICIT || format == MP4_INTEGER
+                        content.append("data:").append(if (number) "number" else format.toString()).append(':').append(locale).append(':')
+                            .append(digest(input, FileRegion(body.start + 8, body.length - 8))).append(';')
+                    }
+                    else -> content.append(type).append(':').append(digest(input, body)).append(';')
+                }
+            }
+            return key to content.toString()
+        }
+
+        private const val MP4_IMPLICIT = 0
+        private const val MP4_INTEGER = 21
+
+        /** Calls [box] for each box in [region]: its type and body. Fewer than eight bytes at the end are padding. */
+        private fun mp4Boxes(input: RandomAccessFile, region: FileRegion, box: (String, FileRegion) -> Unit) {
+            var position = region.start
+            val end = region.start + region.length
+            var count = 0
+            while (position + 8 <= end) {
+                if (++count > MAX_STRUCTURES) throw AudioContainerMismatchException("Too many MP4 boxes")
+                input.seek(position)
+                var size = input.readInt().toLong() and 0xffffffffL
+                val type = input.ascii(position + 4, 4)
+                var header = 8L
+                if (size == 1L && position + 16 <= end) {
+                    input.seek(position + 8)
+                    size = input.readLong()
+                    header = 16L
+                } else if (size == 0L) {
+                    size = end - position
+                }
+                if (size < header || size > end - position) throw AudioContainerMismatchException("Invalid MP4 box size")
+                box(type, FileRegion(position + header, size - header))
+                position += size
+            }
+        }
+
+        private fun readBytes(input: RandomAccessFile, region: FileRegion): ByteArray {
+            input.seek(region.start)
+            return ByteArray(region.length.toInt()).also { input.readFully(it) }
+        }
+
+        private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
         /**
          * Ogg pages hold one Vorbis stream ([AudioContainerLayout] describes what is compared).

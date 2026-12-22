@@ -99,10 +99,15 @@ enum class ExplicitPatchFailureKind {
      */
     ARTWORK_UNSAFE,
     /**
-     * The artwork change cannot be made safely in this file (its format, or the edit did not
-     * verify in a private copy); nothing was written, and a retry would be refused the same way.
+     * The change cannot be made safely in this file (its format, for artwork, or for any change that
+     * it did not verify in a private copy); nothing was written, and a retry would be refused the same way.
      */
     ARTWORK_UNSUPPORTED,
+    /**
+     * Text cannot be changed safely in this file: its audio cannot be proven unchanged. Nothing was
+     * written, and a retry would be refused the same way.
+     */
+    TEXT_UNSUPPORTED,
     /** A transient problem stopped the journaled write before the file was modified. */
     NOT_WRITTEN,
     /** The file could not be opened for writing; nothing was written. */
@@ -299,9 +304,10 @@ internal fun ExplicitPatchFailureKind?.toTargetStatus(): BatchTargetStatus = whe
     // An earlier unresolved write, or this attempt's: the file is not edited until it is resolved.
     ExplicitPatchFailureKind.RECOVERY_PENDING,
     ExplicitPatchFailureKind.RECOVERY_REQUIRED -> BatchTargetStatus.RECOVERY_PENDING
-    // Retrying cannot help: this file's artwork is not changed safely here.
+    // Retrying cannot help: this file is not changed safely here.
     ExplicitPatchFailureKind.ARTWORK_UNSAFE,
-    ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED -> BatchTargetStatus.UNSUPPORTED
+    ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED,
+    ExplicitPatchFailureKind.TEXT_UNSUPPORTED -> BatchTargetStatus.UNSUPPORTED
     ExplicitPatchFailureKind.PLAYBACK_CONFLICT -> BatchTargetStatus.IN_USE
     ExplicitPatchFailureKind.RESTORED -> BatchTargetStatus.RESTORED
     ExplicitPatchFailureKind.PERMISSION_DENIED -> BatchTargetStatus.PERMISSION_DENIED

@@ -48,12 +48,13 @@ internal object EmbeddedPictureSafeguard {
     }
 
     /**
-     * The same question for a write that edits [file] directly and verifies only the edited values:
-     * nothing else refuses a layout [AudioContainerLayout] cannot follow, so it is examined as far
-     * as possible instead. An unusual layout alone is no reason to refuse. A further ID3 tag, which
-     * the tag writer drops or leaves behind without the tag reader having read it, is.
+     * The same question before a text edit is offered to the writer, for a layout
+     * [AudioContainerLayout] cannot follow as well: it is examined as far as possible, so a file
+     * that holds something unreadable is refused for that and not for its layout. An unusual layout
+     * alone is not reported. A further ID3 tag, which the tag writer drops or leaves behind without
+     * the tag reader having read it, is.
      */
-    fun directWriteCouldLosePictures(tag: Tag?, file: File, kind: AudioContainerKind): Boolean =
+    fun couldLosePicturesInAnyLayout(tag: Tag?, file: File, kind: AudioContainerKind): Boolean =
         unread(tag, file, kind) {
             val contents = AudioContainerLayout.tagContents(file, kind)
             // The tag reader also finds chunks after one that lacks its pad byte.

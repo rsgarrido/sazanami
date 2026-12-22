@@ -243,7 +243,7 @@ internal interface EmbeddedLyricsRecoveryHooks {
 
 /**
  * Finds and resolves commits [JournaledFileCommit] could not finish (embedded lyrics writes and
- * artwork-changing metadata edits share its work root), for example because the process died
+ * metadata edits share its work root), for example because the process died
  * while the original was being written. A journal is resolved automatically only
  * when the target is byte-identical (by digest) to the recorded original or to the verified new
  * file, and its recorded state says that content is on storage: no byte was written yet, or the

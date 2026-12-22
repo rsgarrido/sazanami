@@ -193,7 +193,7 @@ class MusicViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, PlaylistPickerSort.RECENTLY_MODIFIED)
     private val defaultPlayerPresets = appPreferencesRepository.defaultPlayerPresets
     internal val defaultPlayerPresetAuthority = DefaultPlayerPresetAuthority(defaultPlayerPresets, viewModelScope)
-    // Journaled writes (embedded lyrics, and metadata edits that change artwork) share one work
+    // Journaled writes (embedded lyrics and every metadata edit) share one work
     // directory: a file with any unresolved interrupted write is not modified until it is resolved.
     private val journaledWriteWorkRoot = fileWriteWorkRoot(appContext)
     private val tagEditorRepository = TagEditorRepository(
@@ -675,7 +675,7 @@ class MusicViewModel(
     ).also { result ->
         when (result.outcome) {
             // The original bytes are back, but with a new modification time: read it again.
-            TagEditorOutcome.ARTWORK_RESTORED -> publishSettledArtworkFile(song.filePath)
+            TagEditorOutcome.ARTWORK_RESTORED -> publishSettledFile(song.filePath)
             // Never published as an updated track: offered for recovery at once, and rescanned
             // only once its recovery is settled.
             TagEditorOutcome.ARTWORK_RECOVERY_REQUIRED -> fileWriteRecovery.refresh()
@@ -684,11 +684,11 @@ class MusicViewModel(
     }
 
     /**
-     * After an artwork-changing write is settled (restored, or resolved through recovery):
+     * After a metadata edit is settled (restored, or resolved through recovery):
      * MediaStore rescans the file, then the library's protected refresh reads it again, so the
-     * file's size, modification time and embedded artwork are current.
+     * file's size, modification time, tags and embedded artwork are current.
      */
-    private fun publishSettledArtworkFile(path: String) {
+    private fun publishSettledFile(path: String) {
         MediaScannerConnection.scanFile(appContext, arrayOf(path), null) { _, _ ->
             viewModelScope.launch { libraryController.scanLibrary() }
         }
@@ -802,13 +802,13 @@ class MusicViewModel(
      * with this ViewModel. Creating it initializes nothing online; see [OnlineLyricsSearchHost].
      */
     /**
-     * Recovery of journaled writes (embedded lyrics and artwork-changing metadata edits) that
+     * Recovery of journaled writes (embedded lyrics and metadata edits) that
      * ended unresolved. Local only: owned here, outside every online feature, composed once at the
      * app root, and checked at every app start.
      */
     internal val fileWriteRecovery = FileWriteRecoveryController(
         viewModelScope,
-        AndroidFileWriteRecovering(appContext, lyricsRepository, artworkFileSettled = ::publishSettledArtworkFile)
+        AndroidFileWriteRecovering(appContext, lyricsRepository, metadataFileSettled = ::publishSettledFile)
     ).also { it.refresh() }
 
     internal val onlineLyricsSearch = OnlineLyricsSearchHost.forApplication(

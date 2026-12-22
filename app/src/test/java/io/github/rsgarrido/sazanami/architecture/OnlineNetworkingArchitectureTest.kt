@@ -851,6 +851,8 @@ class OnlineNetworkingArchitectureTest {
             "data/JournaledFileCommit.kt",
             "data/EmbeddedLyricsFileWriter.kt",
             "data/ArtworkMetadataFileWriter.kt",
+            "data/UneditedMetadataCheck.kt",
+            "data/Id3Comments.kt",
             "data/FrontArtworkFiles.kt",
             "data/EmbeddedBackArtworkEditor.kt",
             "data/EmbeddedPictureSafeguard.kt",

@@ -97,6 +97,25 @@ class FileWriteRecoveryDialogTest {
         compose.onNodeWithTag(FileWriteRecoveryOutcomeTag).assertTextContains(text(R.string.file_recovery_artwork_already_written))
     }
 
+    @Test fun anInterruptedTagChangeIsDescribedAsSuch() {
+        val metadata = item(EmbeddedLyricsRecoveryState.INTERRUPTED).copy(operation = JournaledWriteOperation.METADATA)
+        state.value = FileWriteRecoveryState(items = listOf(metadata))
+        show()
+        inDialog(R.string.file_recovery_metadata_title).assertExists()
+        inDialog(R.string.file_recovery_metadata_interrupted).assertExists()
+
+        compose.onNodeWithTag(FileWriteRecoveryRestoreTag).performClick()
+        inDialog(R.string.file_recovery_metadata_restore_detail).assertExists()
+        inDialog(R.string.online_lyrics_recovery_restore).performClick()
+        compose.runOnIdle { assertEquals(listOf("restore:journal-1"), actions) }
+
+        state.value = FileWriteRecoveryState(
+            outcome = FileWriteRecoveryOutcome.AlreadyResolved(writeCompleted = true),
+            outcomeOperation = JournaledWriteOperation.METADATA
+        )
+        compose.onNodeWithTag(FileWriteRecoveryOutcomeTag).assertTextContains(text(R.string.file_recovery_metadata_already_written))
+    }
+
     @Test fun cancellingTheRestoreConfirmationDoesNothing() {
         state.value = FileWriteRecoveryState(items = listOf(item(EmbeddedLyricsRecoveryState.INTERRUPTED)))
         show()

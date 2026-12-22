@@ -5,4 +5,9 @@
     <string name="file_recovery_artwork_interrupted">Se interrumpió el guardado de un cambio en la portada de este archivo de música, así que el archivo puede estar incompleto. Sazanami conservó una copia del archivo original. Al restaurar, esa copia se vuelve a escribir en el archivo de música.</string>
     <string name="file_recovery_artwork_restore_detail">El archivo de música se reemplazará por la copia del original que conservó Sazanami. Se quitarán los cambios de portada y etiquetas del guardado interrumpido.</string>
     <string name="file_recovery_artwork_already_written">El archivo de música ya contiene el cambio de portada completo y verificado. No hacía falta restaurar nada.</string>
+    <!-- Recovery of an interrupted metadata edit that changed text only (journaled write). -->
+    <string name="file_recovery_metadata_title">Cambio de etiquetas interrumpido</string>
+    <string name="file_recovery_metadata_interrupted">Se interrumpió el guardado de un cambio en las etiquetas de este archivo de música, así que el archivo puede estar incompleto. Sazanami conservó una copia del archivo original. Al restaurar, esa copia se vuelve a escribir en el archivo de música.</string>
+    <string name="file_recovery_metadata_restore_detail">El archivo de música se reemplazará por la copia del original que conservó Sazanami. Se quitarán los cambios de etiquetas del guardado interrumpido.</string>
+    <string name="file_recovery_metadata_already_written">El archivo de música ya contiene el cambio de etiquetas completo y verificado. No hacía falta restaurar nada.</string>
 </resources>
