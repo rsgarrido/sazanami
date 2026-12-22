@@ -16,6 +16,8 @@ import coil.request.ImageRequest
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.ArtistPictureAssignment
 import io.github.rsgarrido.sazanami.data.LocalArtistArtwork
+import io.github.rsgarrido.sazanami.data.backup.SyntheticArtworkPolicy
+import io.github.rsgarrido.sazanami.data.isPresentable
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetIdentity
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetOwnerType
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetStore
@@ -28,8 +30,21 @@ data class ArtistPictureUiEnvironment(
     val assignments: Map<String, ArtistPictureAssignment> = emptyMap(),
     val localArtwork: Map<String, LocalArtistArtwork> = emptyMap(),
     val onChoosePicture: (ArtistIdentity) -> Unit = {},
-    val onRemovePicture: (ArtistIdentity) -> Unit = {}
-)
+    val onRemovePicture: (ArtistIdentity) -> Unit = {},
+    /** Decided by the build type; only tests pass another value. */
+    val presentsSynthetic: Boolean = SyntheticArtworkPolicy.PRESENTS_SYNTHETIC
+) {
+    /**
+     * The assignment whose picture is displayed for [artistKey]. [assignments] stays complete for
+     * managing pictures: a synthetic one that this build does not display can still be removed.
+     */
+    internal fun displayedAssignment(artistKey: String): ArtistPictureAssignment? =
+        assignments[artistKey]?.takeIf { it.isPresentable(presentsSynthetic) }
+
+    /** Whether [artistKey] has a picture to display, other than its album artwork. */
+    internal fun hasDisplayedPicture(artistKey: String): Boolean =
+        displayedAssignment(artistKey) != null || artistKey in localArtwork
+}
 
 val LocalArtistPictureUi = staticCompositionLocalOf { ArtistPictureUiEnvironment() }
 
@@ -44,7 +59,7 @@ fun ArtistPicture(
     neutralWhileLoading: Boolean = false
 ) {
     val context = LocalContext.current
-    val assignment = LocalArtistPictureUi.current.assignments[identity.key]
+    val assignment = LocalArtistPictureUi.current.displayedAssignment(identity.key)
     val localArtwork = LocalArtistPictureUi.current.localArtwork[identity.key]
     val assetIdentity = remember(identity.key, assignment?.assetReference) {
         assignment?.let {

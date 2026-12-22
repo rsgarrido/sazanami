@@ -130,7 +130,8 @@ class LyricsOverrideStore(private val database: AppDatabase) : LyricsOverrideRea
             val source = editor.parse(row.sourceBytes)
             editor.validate(source)
             check(source.revision == row.checksum)
-            LyricsLookupResult.Found(SourcedLyrics(parser.project(source), LyricsSource.LocalOverride(row.id), source, row.revision))
+            LyricsLookupResult.Found(SourcedLyrics(parser.project(source), LyricsSource.LocalOverride(row.id), source, row.revision,
+                isSynthetic = LyricsOverrideOrigin.isSynthetic(row.originId)))
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { LyricsLookupResult.Unavailable(listOf(LyricsSourceIssue(song.trackKey, LyricsSourceIssue.Kind.READ_FAILURE))) }
     }

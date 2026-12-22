@@ -297,6 +297,12 @@
     <string name="lyrics_editor_filename">lyrics</string>
     <string name="lyrics_backup_count">Versões de letras salvas: %1$d</string>
     <string name="lyrics_backup_restore_notice">A restauração substitui as versões de letras salvas. Os rascunhos incompletos são mantidos e precisam ser revisados.</string>
+    <plurals name="backup_lyrics_test_only">
+        <item quantity="one">%1$d versão de letra de teste deste backup não pode ser restaurada porque foi criada com uma versão de desenvolvimento do Sazanami.</item>
+        <item quantity="many">%1$d versões de letras de teste deste backup não podem ser restauradas porque foram criadas com uma versão de desenvolvimento do Sazanami.</item>
+        <item quantity="other">%1$d versões de letras de teste deste backup não podem ser restauradas porque foram criadas com uma versão de desenvolvimento do Sazanami.</item>
+    </plurals>
+    <string name="lyrics_synthetic_label">Letra de teste: inventada por uma versão de desenvolvimento do Sazanami. Não é a letra real desta música.</string>
     <string name="backup_size_limit">O backup ultrapassa o limite aceito (32 MiB de metadados / 128 MiB de arquivo). Nada foi exportado, então nenhuma letra ou arte ficou de fora.</string>
     <string name="lyrics_editor_saved">Salvo no dispositivo, no Sazanami.</string>
     <string name="lyrics_editor_unsaved_remove_detail">Salve ou descarte as alterações incompletas antes de remover a versão salva. A remoção terá uma confirmação separada.</string>

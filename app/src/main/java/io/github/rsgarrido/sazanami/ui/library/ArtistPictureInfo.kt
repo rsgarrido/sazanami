@@ -47,7 +47,10 @@ internal sealed class ArtistPictureOrigin {
     data object None : ArtistPictureOrigin()
 
     companion object {
-        /** Same precedence as the picture shown: the assignment, then folder artwork. */
+        /**
+         * Same precedence as the picture shown: the assignment, then folder artwork. A synthetic
+         * picture that this build does not display is still reported, so it can be removed.
+         */
         fun of(assignment: ArtistPictureAssignment?, hasFolderArtwork: Boolean): ArtistPictureOrigin {
             if (assignment != null) {
                 val provenance = assignment.provenance
@@ -92,6 +95,9 @@ internal fun ArtistPictureInfoDialog(identity: ArtistIdentity, onDismiss: () -> 
                     is ArtistPictureOrigin.Online -> {
                         val attribution = origin.attribution
                         Text(stringResource(if (attribution.isSynthetic) R.string.artist_picture_info_synthetic else R.string.artist_picture_info_online))
+                        if (attribution.isSynthetic && !ui.presentsSynthetic) {
+                            Text(stringResource(R.string.artist_picture_info_synthetic_hidden))
+                        }
                         ArtistPictureCredits(attribution, beforeSaving = false, onOpenLink = { openSettingsUrl(context, it) })
                         attribution.retrievedAtEpochMillis?.let { millis ->
                             val locale = LocalConfiguration.current.locales[0]

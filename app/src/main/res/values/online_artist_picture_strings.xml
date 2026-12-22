@@ -133,6 +133,7 @@
     <string name="artist_picture_info_none">No artist picture is set. Album artwork is shown instead.</string>
     <string name="artist_picture_info_online">Saved from Wikimedia Commons.</string>
     <string name="artist_picture_info_synthetic">Saved from synthetic test results in a debug build. It isn\'t from Wikimedia Commons, and its credits and license are made up.</string>
+    <string name="artist_picture_info_synthetic_hidden">This version of Sazanami doesn\'t display it, so other artwork is shown instead. You can remove or replace it.</string>
     <string name="artist_picture_info_unreadable">This picture was saved from an online source, but its credits can\'t be read. It\'s still shown, but it\'s left out of backups. Remove it or replace it with another picture.</string>
     <string name="artist_picture_info_retrieved">Downloaded: %1$s</string>
 
@@ -163,5 +164,9 @@
     <plurals name="backup_artist_pictures_will_not_restore">
         <item quantity="one">%1$d online artist picture in this backup won\'t be restored because its credits are incomplete or invalid.</item>
         <item quantity="other">%1$d online artist pictures in this backup won\'t be restored because their credits are incomplete or invalid.</item>
+    </plurals>
+    <plurals name="backup_artist_pictures_test_only">
+        <item quantity="one">%1$d test artist picture in this backup can\'t be restored because it was made by a development version of Sazanami.</item>
+        <item quantity="other">%1$d test artist pictures in this backup can\'t be restored because they were made by a development version of Sazanami.</item>
     </plurals>
 </resources>

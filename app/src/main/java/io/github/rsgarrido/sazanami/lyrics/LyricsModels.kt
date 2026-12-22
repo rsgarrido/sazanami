@@ -99,7 +99,9 @@ data class SourcedLyrics(
     val sourceDocument: LyricsSourceDocument? = null,
     val revision: String = sourceDocument?.revision.orEmpty(),
     val issues: List<LyricsSourceIssue> = emptyList(),
-    val alternatives: List<LyricsSource> = emptyList()
+    val alternatives: List<LyricsSource> = emptyList(),
+    /** Made-up lyrics saved from a debug build's synthetic source: shown, but always labelled. */
+    val isSynthetic: Boolean = false
 ) {
     val timing: LyricsTiming
         get() = when (document) {

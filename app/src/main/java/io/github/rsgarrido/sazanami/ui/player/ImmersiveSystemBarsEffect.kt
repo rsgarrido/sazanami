@@ -188,7 +188,7 @@ private class PlayerSystemBarVisibilityOwner(private val controller: WindowInset
     }
 }
 
-private tailrec fun Context.findActivity(): Activity? {
+internal tailrec fun Context.findActivity(): Activity? {
     return when (this) {
         is Activity -> this
         is ContextWrapper -> baseContext.findActivity()

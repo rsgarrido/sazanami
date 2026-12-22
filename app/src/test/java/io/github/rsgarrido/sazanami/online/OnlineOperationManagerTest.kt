@@ -235,6 +235,20 @@ class OnlineOperationManagerTest {
         assertEquals("Nothing is sent after revocation", 1, env.connector.requests.size)
     }
 
+    @Test fun requestsMayNarrowTheProvidersEndpointPolicyButNeverReplaceIt() = managerTest { env ->
+        val provider = testProvider()
+        suspend fun send(policy: OnlineEndpointPolicy) = env.manager.start(OnlineFeature.LYRICS) {
+            fetchBytes(
+                provider,
+                OnlineHttpRequest(OnlineFeature.LYRICS, "https://api.example.org/search", policy, setOf("application/json"), 1024L)
+            )
+        }.await()
+        val narrowed = provider.endpointPolicy.narrowedTo(mapOf("api.example.org" to setOf("/search")))
+        assertTrue(send(narrowed) is OnlineOperationResult.Completed)
+        assertTrue(send(OnlineEndpointPolicy(setOf("api.example.org"))) is OnlineOperationResult.Failed)
+        assertEquals(1, env.connector.requests.size)
+    }
+
     @Test fun providerRateLimitsAreSharedAcrossFeatures() = managerTest { env ->
         val provider = testProvider(
             features = setOf(OnlineFeature.LYRICS, OnlineFeature.METADATA),

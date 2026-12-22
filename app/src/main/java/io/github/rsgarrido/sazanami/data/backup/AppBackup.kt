@@ -37,7 +37,8 @@ data class AppBackup(
     @Transient val includesAlbumArtwork: Boolean = true,
     /**
      * Not written to the archive: app-managed album artwork sides left out of this backup because
-     * their image or album identity could not be read, reported to the user after exporting.
+     * their image, album identity or online provenance could not be read, reported to the user
+     * after exporting.
      */
     @Transient val albumArtworkNotExported: Int = 0
 )
@@ -56,7 +57,9 @@ data class BackupVisualAsset(
      * Schema 21: the album identity of one side of app-managed album artwork (the side is the
      * [ownerType], `ALBUM_FRONT_ARTWORK` or `ALBUM_BACK_ARTWORK`); null for every other asset.
      */
-    val albumArtwork: BackupAlbumArtworkDescriptor? = null
+    val albumArtwork: BackupAlbumArtworkDescriptor? = null,
+    /** Schema 22: set for album artwork saved from an online source; null for a manual one. */
+    val albumArtworkProvenance: BackupAlbumArtworkProvenance? = null
 )
 
 /**
@@ -73,6 +76,21 @@ data class BackupAlbumArtworkDescriptor(
     val normalizedAlbumArtist: String? = null,
     val folderLocations: List<String>,
     val contentFingerprint: String? = null
+)
+
+/**
+ * Where one side of album artwork saved from an online source came from: the same record the app
+ * stores (see `SavedAlbumArtworkProvenanceFormat`).
+ *
+ * Every field is optional when reading, and [payload] is opaque text here, so a damaged or newer
+ * record still decodes: the restore then leaves that side out and reports it, rather than
+ * restoring it as if it were manual. Restoring makes no request and grants no online consent.
+ */
+@Serializable
+data class BackupAlbumArtworkProvenance(
+    val sourceId: String? = null,
+    val formatVersion: Int? = null,
+    val payload: String? = null
 )
 
 data class BackupVisualAssetPayload(

@@ -30,9 +30,15 @@ enum class TagEditorOutcome(val successful: Boolean = false) {
     ARTWORK_AMBIGUOUS,
 
     /**
+     * One of the file's own embedded pictures, or a part of its tag that could hold one, cannot be
+     * read, so saving could lose it. Applies to text-only edits as well; nothing was written.
+     */
+    ARTWORK_EXISTING_UNREADABLE,
+
+    /**
      * Artwork can only be changed with the journaled write in containers whose audio it can prove
      * unchanged ([AudioContainerKind]), and only in a layout that check can follow; nothing was
-     * written. Text-only edits of the file are unaffected.
+     * written. Text-only edits do not need this.
      */
     ARTWORK_FORMAT_UNSUPPORTED,
 

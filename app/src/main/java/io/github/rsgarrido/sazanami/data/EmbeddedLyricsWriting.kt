@@ -59,6 +59,11 @@ enum class EmbeddedLyricsWriteProblem {
     UNSUPPORTED_FORMAT,
     /** Tags are damaged, truncated or not what the extension names. */
     UNREADABLE_METADATA,
+    /**
+     * An embedded picture, or a part of the tag that could hold one, cannot be read, so writing the
+     * tag could lose it ([EmbeddedPictureSafeguard]).
+     */
+    UNREADABLE_PICTURE,
     /** Lyrics are stored in a form that cannot be updated consistently (for example ID3 SYLT). */
     UNSUPPORTED_EXISTING_LYRICS,
     /** More than one embedded lyrics field could be the one to replace. */

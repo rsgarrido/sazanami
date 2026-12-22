@@ -23,6 +23,7 @@ internal fun TagEditorResult.localizedMessage(resources: Resources): String {
         TagEditorOutcome.WRITE_FAILED -> R.string.metadata_tag_write_failed
         TagEditorOutcome.RECOVERY_PENDING -> R.string.metadata_recovery_pending
         TagEditorOutcome.ARTWORK_AMBIGUOUS -> R.string.metadata_artwork_ambiguous
+        TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE -> R.string.metadata_artwork_existing_unreadable
         TagEditorOutcome.ARTWORK_FORMAT_UNSUPPORTED -> R.string.metadata_artwork_format_unsupported
         TagEditorOutcome.ARTWORK_IN_USE -> R.string.metadata_artwork_in_use
         TagEditorOutcome.ARTWORK_NOT_VERIFIED -> R.string.metadata_artwork_not_verified

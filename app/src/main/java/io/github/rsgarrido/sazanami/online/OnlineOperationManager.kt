@@ -197,7 +197,7 @@ class OnlineOperationManager internal constructor(
     ): OnlineHttpResult<T> {
         require(ticket.feature in provider.features) { "Provider does not serve this feature" }
         require(request.feature == ticket.feature) { "Request is for another feature" }
-        require(request.endpointPolicy === provider.endpointPolicy) { "Request must use the provider's endpoint policy" }
+        require(request.endpointPolicy.isWithin(provider.endpointPolicy)) { "Request must use the provider's endpoint policy" }
         require(!provider.requiresIdentifyingUserAgent || OnlineUserAgent.isIdentifying(transport.userAgent)) {
             "Provider requires an identifying User-Agent"
         }

@@ -1,6 +1,7 @@
 package io.github.rsgarrido.sazanami.widget
 
 import android.content.Context
+import io.github.rsgarrido.sazanami.data.backup.SyntheticArtworkPolicy
 import io.github.rsgarrido.sazanami.player.RepeatMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,7 +15,11 @@ internal object NowPlayingWidgetLiveState {
         set(value) { state.value = value }
 }
 
-internal class NowPlayingWidgetSnapshotStore(context: Context) {
+internal class NowPlayingWidgetSnapshotStore(
+    context: Context,
+    /** Decided by the build type; only tests pass another value. */
+    private val presentsSynthetic: Boolean = SyntheticArtworkPolicy.PRESENTS_SYNTHETIC
+) {
     private val appContext = context.applicationContext
     private val installation by lazy { WidgetInstallation.identity(appContext) }
     private val preferences = appContext.getSharedPreferences(
@@ -32,7 +37,14 @@ internal class NowPlayingWidgetSnapshotStore(context: Context) {
             title = preferences.getString(KEY_TITLE, "").orEmpty(),
             artist = preferences.getString(KEY_ARTIST, "").orEmpty(),
             artworkUri = preferences.getString(KEY_ARTWORK_URI, null)
-                ?.takeIf { isWidgetHostArtworkUri(appContext.packageName, it) },
+                ?.takeIf { isWidgetHostArtworkUri(appContext.packageName, it) }
+                ?.takeIf {
+                    isStoredWidgetArtworkDisplayable(
+                        rawUri = it,
+                        storedWithoutSynthetic = preferences.getBoolean(KEY_WITHOUT_SYNTHETIC_ARTWORK, false),
+                        presentsSynthetic = presentsSynthetic
+                    )
+                },
             // A process-death snapshot is presentation fallback only. Never claim active playback.
             isPlaying = false,
             canPrevious = preferences.getBoolean(KEY_CAN_PREVIOUS, false),
@@ -55,6 +67,7 @@ internal class NowPlayingWidgetSnapshotStore(context: Context) {
             .putString(KEY_ARTIST, snapshot.artist)
             .putString(KEY_ALBUM, snapshot.album.takeIf(String::isNotEmpty))
             .putString(KEY_ARTWORK_URI, snapshot.artworkUri)
+            .putBoolean(KEY_WITHOUT_SYNTHETIC_ARTWORK, !presentsSynthetic)
             .remove(LEGACY_KEY_ARTWORK_CACHE_IDENTITY)
             .remove(LEGACY_KEY_ARTWORK_PATH)
             .putBoolean(KEY_CAN_PREVIOUS, snapshot.canPrevious)
@@ -74,6 +87,7 @@ internal class NowPlayingWidgetSnapshotStore(context: Context) {
         const val KEY_ARTIST = "artist"
         const val KEY_ALBUM = "album"
         const val KEY_ARTWORK_URI = "artwork_uri"
+        const val KEY_WITHOUT_SYNTHETIC_ARTWORK = "artwork_without_synthetic"
         const val LEGACY_KEY_ARTWORK_CACHE_IDENTITY = "artwork_cache_identity"
         const val LEGACY_KEY_ARTWORK_PATH = "artwork_path"
         const val KEY_CAN_PREVIOUS = "can_previous"

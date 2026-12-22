@@ -63,6 +63,8 @@ import io.github.rsgarrido.sazanami.ui.library.AlbumArtworkUiEnvironment
 import io.github.rsgarrido.sazanami.ui.library.ArtistPictureUiEnvironment
 import io.github.rsgarrido.sazanami.ui.library.LocalAlbumArtworkUi
 import io.github.rsgarrido.sazanami.ui.library.LocalArtistPictureUi
+import io.github.rsgarrido.sazanami.ui.library.ClosedAlbumArtworkEmbeddingHost
+import io.github.rsgarrido.sazanami.ui.library.LocalOnlineAlbumArtworkSearch
 import io.github.rsgarrido.sazanami.ui.library.LocalOnlineArtistPictureSearch
 import io.github.rsgarrido.sazanami.ui.library.OnlineArtistPictureSearchDialogHost
 import io.github.rsgarrido.sazanami.ui.library.OnboardingFolderSelectionScreen
@@ -340,6 +342,7 @@ internal fun MusicRoute(
         LocalPlaylistAdditions provides musicViewModel.playlistAdditions,
         LocalOnlineLyricsSearch provides musicViewModel.onlineLyricsSearch,
         LocalOnlineArtistPictureSearch provides musicViewModel.onlineArtistPictureSearch,
+        LocalOnlineAlbumArtworkSearch provides musicViewModel.onlineAlbumArtworkSearch,
         LocalDefaultPlayerPresetSettings provides DefaultPlayerPresetSettings(
             storage = defaultPlayerPresetStorage,
             onOperation = musicViewModel::changeDefaultPlayerPreset,
@@ -992,5 +995,7 @@ internal fun MusicRoute(
         // Shown only while the user has explicitly opened it from the lyrics screen.
         OnlineLyricsSearchDialogHost(currentSong = playbackUiState.currentSong)
         OnlineArtistPictureSearchDialogHost()
+        // What became of music files when online access ended first; nothing otherwise.
+        ClosedAlbumArtworkEmbeddingHost()
     }
 }

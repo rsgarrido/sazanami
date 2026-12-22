@@ -41,6 +41,15 @@ internal val EmbeddedLyricsFileFormat.container: AudioContainerKind
     }
 
 /**
+ * What a file's own structure says its tags hold, whether or not a tag reader understands it.
+ *
+ * @property pictures picture blocks of a FLAC file, or cover images in an MP4 file's item lists.
+ * @property id3Tags ID3v2 tags with content: at the start of an MP3 file, or chunks of a WAV or AIFF file.
+ * @property id3Bytes the size of those tags' content.
+ */
+internal data class AudioTagContents(val pictures: Int = 0, val id3Tags: Int = 0, val id3Bytes: Long = 0)
+
+/**
  * The parts of an audio file a metadata-only edit must leave byte-for-byte intact, located from
  * container headers alone; audio is never decoded or buffered whole:
  *
@@ -78,7 +87,14 @@ internal class AudioContainerLayout(
     /** Non-audio structures that must survive unchanged, by kind. */
     val preserved: List<Pair<String, FileRegion>> = emptyList(),
     /** Position-independent fingerprints of structures that must survive unchanged and in order. */
-    val structure: List<String> = emptyList()
+    val structure: List<String> = emptyList(),
+    /**
+     * How many picture blocks a FLAC file has, or cover images an MP4 file's item lists hold,
+     * whether or not a tag reader understands or finds them. Zero for the other containers.
+     */
+    val pictureBlocks: Int = 0,
+    /** MP3, WAV and AIFF: the size of the ID3v2 tag's content, whether or not a tag reader understands it. */
+    val id3Bytes: Long = 0
 ) {
     /** The audio occupies the same byte ranges in both files. */
     fun payloadInPlace(other: AudioContainerLayout): Boolean = payload == other.payload
@@ -99,6 +115,130 @@ internal class AudioContainerLayout(
                     AudioContainerKind.OGG_VORBIS -> oggVorbis(input)
                 }
             }
+
+        /**
+         * The tags in [file] as far as its structure can be followed, for writes that do not need a
+         * layout [read] accepts: unlike [read], nothing is refused, and what follows a damaged part
+         * is not counted. Always empty for Ogg Vorbis, whose pictures are comments.
+         */
+        fun tagContents(file: File, kind: AudioContainerKind): AudioTagContents =
+            RandomAccessFile(file, "r").use { input ->
+                when (kind) {
+                    AudioContainerKind.MP3 -> leadingId3Tags(input)
+                    AudioContainerKind.FLAC -> AudioTagContents(pictures = flacPictures(input))
+                    AudioContainerKind.MP4 -> AudioTagContents(pictures = movieCovers(input))
+                    AudioContainerKind.WAV -> id3Chunks(input, littleEndian = true)
+                    AudioContainerKind.AIFF -> id3Chunks(input, littleEndian = false)
+                    AudioContainerKind.OGG_VORBIS -> AudioTagContents()
+                }
+            }
+
+        /**
+         * Every ID3v2 tag before the audio, with or without zero bytes between them. The tag reader
+         * reads only one at the very start, and the tag writer replaces all of them with it.
+         */
+        private fun leadingId3Tags(input: RandomAccessFile): AudioTagContents {
+            val length = input.length()
+            var tags = 0
+            var bytes = 0L
+            var position = afterZeros(input, 0)
+            while (position + ID3_HEADER_BYTES <= length && input.ascii(position, 3) == "ID3") {
+                val size = id3ContentBytes(input, FileRegion(position, length - position))
+                if (size > 0) tags++
+                bytes += size
+                position = afterZeros(input, position + ID3_HEADER_BYTES + size + id3FooterBytes(input, position))
+            }
+            return AudioTagContents(id3Tags = tags, id3Bytes = bytes)
+        }
+
+        /** Every ID3 chunk, however its identifier is written; the tag reader reads one at most. */
+        private fun id3Chunks(input: RandomAccessFile, littleEndian: Boolean): AudioTagContents {
+            var tags = 0
+            var bytes = 0L
+            try {
+                iffChunks(input, 12, input.length(), littleEndian) { id, body ->
+                    if (id.equals("ID3 ", ignoreCase = true)) {
+                        val size = id3ContentBytes(input, body)
+                        if (size > 0) tags++
+                        bytes += size
+                    }
+                }
+            } catch (_: AudioContainerMismatchException) {
+                // What was found before the damaged chunk still counts.
+            }
+            return AudioTagContents(id3Tags = tags, id3Bytes = bytes)
+        }
+
+        /** The picture blocks of a FLAC stream, which an ID3v2 tag may precede. */
+        private fun flacPictures(input: RandomAccessFile): Int {
+            val length = input.length()
+            var position = 0L
+            if (length >= ID3_HEADER_BYTES && input.ascii(0, 3) == "ID3") {
+                position = ID3_HEADER_BYTES + id3ContentBytes(input, FileRegion(0, length)) + id3FooterBytes(input, 0)
+            }
+            if (position + 4 > length || input.ascii(position, 4) != "fLaC") return 0
+            position += 4
+            var pictures = 0
+            var blocks = 0
+            while (position + 4 <= length && blocks++ < MAX_STRUCTURES) {
+                input.seek(position)
+                val header = input.readInt()
+                if (header ushr 24 and 0x7f == 6) pictures++
+                if (header < 0) break
+                position += 4 + (header and 0xffffff)
+            }
+            return pictures
+        }
+
+        /** The cover images of every movie box, also in files whose samples are not followed (such as fragmented ones). */
+        private fun movieCovers(input: RandomAccessFile): Int {
+            val length = input.length()
+            var position = 0L
+            var covers = 0
+            var boxes = 0
+            while (position + 8 <= length && boxes++ < MAX_STRUCTURES) {
+                input.seek(position)
+                var size = input.readInt().toLong() and 0xffffffffL
+                var header = 8L
+                val type = input.ascii(position + 4, 4)
+                if (size == 1L && position + 16 <= length) {
+                    input.seek(position + 8)
+                    size = input.readLong()
+                    header = 16L
+                } else if (size == 0L) {
+                    size = length - position
+                }
+                if (size < header || size > length - position) break
+                if (type == "moov") covers += mp4Covers(input, FileRegion(position + header, size - header), MP4_COVER_PATH)
+                position += size
+            }
+            return covers
+        }
+
+        private const val ID3_HEADER_BYTES = 10L
+
+        /** The size of the footer that the ID3v2 header at [start] declares. */
+        private fun id3FooterBytes(input: RandomAccessFile, start: Long): Long {
+            input.seek(start + 3)
+            val major = input.readUnsignedByte()
+            input.readUnsignedByte()
+            return if (major == 4 && input.readUnsignedByte() and 0x10 != 0) ID3_HEADER_BYTES else 0L
+        }
+
+        /** The position of the first byte from [start] that is not zero; the end of the file if there is none. */
+        private fun afterZeros(input: RandomAccessFile, start: Long): Long {
+            val length = input.length()
+            if (start >= length) return length
+            input.seek(start)
+            val buffer = ByteArray(8192)
+            var position = start
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) return length
+                for (index in 0 until read) if (buffer[index] != 0.toByte()) return position + index
+                position += read
+            }
+        }
 
         fun contentPreserved(before: File, after: File, format: EmbeddedLyricsFileFormat): Boolean =
             contentPreserved(before, after, format.container)
@@ -128,6 +268,7 @@ internal class AudioContainerLayout(
         private fun mp3(input: RandomAccessFile): AudioContainerLayout {
             val length = input.length()
             var start = 0L
+            var id3Bytes = 0L
             if (length >= 10 && input.ascii(0, 3) == "ID3") {
                 input.seek(3)
                 val major = input.readUnsignedByte()
@@ -142,6 +283,7 @@ internal class AudioContainerLayout(
                 }
                 val footer = if (major == 4 && flags and 0x10 != 0) 10L else 0L
                 start = 10L + size + footer
+                id3Bytes = size
             }
             var end = length
             if (end - start >= 128 && input.ascii(end - 128, 3) == "TAG") end -= 128
@@ -151,7 +293,7 @@ internal class AudioContainerLayout(
             val second = input.readUnsignedByte()
             // MPEG frame sync where the tag says audio starts; anything else is not handled safely.
             if (first != 0xff || second and 0xe0 != 0xe0) throw AudioContainerMismatchException("No MPEG frame at audio start")
-            return AudioContainerLayout(listOf(FileRegion(start, end - start)))
+            return AudioContainerLayout(listOf(FileRegion(start, end - start)), id3Bytes = id3Bytes)
         }
 
         private fun flac(input: RandomAccessFile): AudioContainerLayout {
@@ -159,6 +301,7 @@ internal class AudioContainerLayout(
             if (length < 8 || input.ascii(0, 4) != "fLaC") throw AudioContainerMismatchException("Not native FLAC")
             var position = 4L
             val preserved = mutableListOf<Pair<String, FileRegion>>()
+            var pictures = 0
             var index = 0
             while (true) {
                 if (index >= MAX_STRUCTURES || position + 4 > length) {
@@ -174,6 +317,7 @@ internal class AudioContainerLayout(
                 val body = FileRegion(position + 4, size)
                 if (body.start + size > length) throw AudioContainerMismatchException("Truncated FLAC metadata")
                 if (type !in setOf(1, 4, 6)) preserved += "flac-$type" to body
+                if (type == 6) pictures++
                 position = body.start + size
                 index++
                 if (header and 0x80 != 0) break
@@ -184,7 +328,7 @@ internal class AudioContainerLayout(
                 val second = input.readUnsignedByte()
                 if (first != 0xff || second and 0xfe != 0xf8) throw AudioContainerMismatchException("No FLAC frame at audio start")
             }
-            return AudioContainerLayout(listOf(FileRegion(position, length - position)), preserved)
+            return AudioContainerLayout(listOf(FileRegion(position, length - position)), preserved, pictureBlocks = pictures)
         }
 
         private fun mp4(input: RandomAccessFile): AudioContainerLayout {
@@ -230,7 +374,33 @@ internal class AudioContainerLayout(
             if (structure.none { it.startsWith("moov/trak/mdia/minf/stbl/chunks:") }) {
                 throw AudioContainerMismatchException("MP4 without a chunk offset table")
             }
-            return AudioContainerLayout(payload, preserved, structure)
+            return AudioContainerLayout(payload, preserved, structure, pictureBlocks = mp4Covers(input, movie, MP4_COVER_PATH))
+        }
+
+        private val MP4_COVER_PATH = listOf("udta", "meta", "ilst", "covr", "data")
+
+        /**
+         * The boxes found along [path] below [region], in every box on the way: the tag reader and
+         * the tag writer each settle on one, and not always the same. A structure that cannot be
+         * followed is not counted; the tag reader fails on it or the verification does.
+         */
+        private fun mp4Covers(input: RandomAccessFile, region: FileRegion, path: List<String>): Int {
+            var found = 0
+            var position = region.start
+            val end = region.start + region.length
+            while (position + 8 <= end) {
+                input.seek(position)
+                var size = input.readInt().toLong() and 0xffffffffL
+                if (size == 0L) size = end - position
+                if (size < 8 || position + size > end) return found
+                if (input.ascii(position + 4, 4) == path.first()) {
+                    // The metadata box has a version and flags before its children.
+                    val header = if (path.first() == "meta") 12L else 8L
+                    found += if (path.size == 1) 1 else mp4Covers(input, FileRegion(position + header, size - header), path.drop(1))
+                }
+                position += size
+            }
+            return found
         }
 
         private val MP4_CONTAINERS = setOf("trak", "mdia", "minf", "stbl", "edts", "dinf")
@@ -322,6 +492,7 @@ internal class AudioContainerLayout(
             var formats = 0
             var infos = 0
             var tags = 0
+            var id3Bytes = 0L
             val structure = mutableListOf<String>()
             iffChunks(input, 12, length, littleEndian = true) { id, body ->
                 when (id) {
@@ -338,7 +509,10 @@ internal class AudioContainerLayout(
                             structure += WAV_OTHER_LIST + digest(input, body)
                         }
                     }
-                    "id3 ", "ID3 " -> if (++tags > 1) throw AudioContainerMismatchException("Several WAV ID3 chunks")
+                    "id3 ", "ID3 " -> {
+                        if (++tags > 1) throw AudioContainerMismatchException("Several WAV ID3 chunks")
+                        id3Bytes = id3ContentBytes(input, body)
+                    }
                     else -> {
                         if (id == "fmt ") formats++
                         structure += "wav:$id:" + digest(input, body)
@@ -347,7 +521,7 @@ internal class AudioContainerLayout(
             }
             val audio = payload
             if (formats != 1 || audio == null) throw AudioContainerMismatchException("WAV without one format and data chunk")
-            return AudioContainerLayout(listOf(audio), structure = structure)
+            return AudioContainerLayout(listOf(audio), structure = structure, id3Bytes = id3Bytes)
         }
 
         private fun aiff(input: RandomAccessFile): AudioContainerLayout {
@@ -362,6 +536,7 @@ internal class AudioContainerLayout(
             var payload: FileRegion? = null
             var commons = 0
             var tags = 0
+            var id3Bytes = 0L
             val structure = mutableListOf<String>()
             iffChunks(input, 12, length, littleEndian = false) { id, body ->
                 when (id) {
@@ -370,7 +545,10 @@ internal class AudioContainerLayout(
                         payload = body
                         structure += "aiff:SSND"
                     }
-                    "ID3 " -> if (++tags > 1) throw AudioContainerMismatchException("Several AIFF ID3 chunks")
+                    "ID3 " -> {
+                        if (++tags > 1) throw AudioContainerMismatchException("Several AIFF ID3 chunks")
+                        id3Bytes = id3ContentBytes(input, body)
+                    }
                     // Not read by the tag writer, which would add a second tag beside it.
                     "id3 " -> throw AudioContainerMismatchException("Unsupported AIFF id3 chunk")
                     else -> {
@@ -381,7 +559,16 @@ internal class AudioContainerLayout(
             }
             val audio = payload
             if (commons != 1 || audio == null) throw AudioContainerMismatchException("AIFF without one common and sound chunk")
-            return AudioContainerLayout(listOf(audio), structure = structure)
+            return AudioContainerLayout(listOf(audio), structure = structure, id3Bytes = id3Bytes)
+        }
+
+        /** The size the ID3v2 header in the chunk [body] declares for its content; all of [body] without such a header. */
+        private fun id3ContentBytes(input: RandomAccessFile, body: FileRegion): Long {
+            if (body.length < 10 || input.ascii(body.start, 3) != "ID3") return body.length
+            input.seek(body.start + 6)
+            var size = 0L
+            repeat(4) { size = (size shl 7) or (input.readUnsignedByte() and 0x7f).toLong() }
+            return size
         }
 
         /**

@@ -427,7 +427,8 @@ internal object SyntheticArtistPictureImages {
         }
     }
 
-    private fun encode(width: Int, height: Int, raw: ByteArray): ByteArray {
+    /** [raw] is one filter byte (0) followed by RGB bytes, for each row. */
+    internal fun encode(width: Int, height: Int, raw: ByteArray): ByteArray {
         val output = ByteArrayOutputStream()
         output.write(SIGNATURE)
         val header = ByteArrayOutputStream().apply {

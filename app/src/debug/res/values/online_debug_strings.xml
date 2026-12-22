@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: identifies the synthetic online lyrics and artist picture sources. -->
+<!-- Debug builds only: identifies the synthetic online lyrics, artist picture and album artwork sources. -->
 <resources>
     <string name="online_lyrics_synthetic_notice">Debug build: these are synthetic test results. Nothing is sent to LRCLIB, and none of these lyrics are real.</string>
     <string name="online_artist_pictures_synthetic_notice">Debug build: these are synthetic test artists and pictures. Nothing is sent to MusicBrainz or Wikimedia, and none of these artists, pictures, credits or licenses are real.</string>
+    <string name="online_album_artwork_synthetic_notice">Debug build: these are synthetic test releases and artwork. No network request is made: nothing is sent to MusicBrainz, the Cover Art Archive or the Internet Archive, and none of these releases or images are real.</string>
 </resources>

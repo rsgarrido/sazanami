@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -34,7 +35,9 @@ import io.github.rsgarrido.sazanami.lyrics.LyricCue
 import io.github.rsgarrido.sazanami.lyrics.LyricCueContent
 import io.github.rsgarrido.sazanami.lyrics.LyricsDocument
 import io.github.rsgarrido.sazanami.lyrics.LyricsPlaybackUiState
+import io.github.rsgarrido.sazanami.lyrics.LyricsSource
 import io.github.rsgarrido.sazanami.lyrics.LyricsUnavailableReason
+import io.github.rsgarrido.sazanami.lyrics.SourcedLyrics
 import io.github.rsgarrido.sazanami.lyrics.StaticLyricLine
 import io.github.rsgarrido.sazanami.ui.blockPlayerInput
 import io.github.rsgarrido.sazanami.ui.player.rememberPlayerLyricsTransitionState
@@ -114,6 +117,23 @@ class LyricsScreenTest {
         }
         composeRule.onNodeWithText("Second line").assertIsSelected()
         composeRule.runOnIdle { assertEquals(2_000, seekPosition) }
+    }
+
+    @Test
+    fun syntheticLyricsAreLabelledAndOtherLyricsAreNot() {
+        val document = LyricsDocument.Unsynced(listOf(StaticLyricLine("Made up line")))
+        fun state(synthetic: Boolean) = LyricsPlaybackUiState.Unsynced(
+            song(), document,
+            sourcedLyrics = SourcedLyrics(document, LyricsSource.LocalOverride("id"), isSynthetic = synthetic)
+        )
+        val published = setContent(state(synthetic = true))
+        val label = composeRule.activity.getString(R.string.lyrics_synthetic_label)
+        composeRule.onNodeWithTag(LyricsSyntheticLabelTag).assertIsDisplayed()
+        composeRule.onNodeWithText(label).assertIsDisplayed()
+        composeRule.onNodeWithText("Made up line").assertExists()
+        composeRule.runOnIdle { published.value = state(synthetic = false) }
+        composeRule.onNodeWithText("Made up line").assertExists()
+        composeRule.onNodeWithTag(LyricsSyntheticLabelTag).assertDoesNotExist()
     }
 
     @Test

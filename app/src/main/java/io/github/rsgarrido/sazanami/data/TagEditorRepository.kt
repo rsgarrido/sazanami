@@ -139,6 +139,11 @@ class TagEditorRepository internal constructor(
         return try {
             val writeTarget = MetadataTagIO.openForWrite(file)
             val tag = writeTarget.tag
+
+            if (couldLosePictures(tag, file)) {
+                return TagEditorResult(TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE)
+            }
+
             val originalTags = metadataForTag(tag).toEditableSongTags(song)
             val edits = editedTags.changedFieldsFrom(originalTags)
 
@@ -209,7 +214,14 @@ class TagEditorRepository internal constructor(
             }
             val writer = artworkWriter ?: return TagEditorResult(TagEditorOutcome.ARTWORK_NOT_SAVED)
             // Opened only to read the current values; this target is never written.
-            val originalTags = metadataForTag(MetadataTagIO.openForWrite(audioFileOnDisk).tag).toEditableSongTags(song)
+            val tag = MetadataTagIO.openForWrite(audioFileOnDisk).tag
+            // As the writer asks again of its private copy; asked first for the reason in [couldLosePictures].
+            val kind = AudioContainerKind.forExtension(audioFileOnDisk.extension)
+            if (kind != null && EmbeddedPictureSafeguard.hasUnreadPictures(tag, audioFileOnDisk, kind)) {
+                return TagEditorResult(TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE)
+            }
+
+            val originalTags = metadataForTag(tag).toEditableSongTags(song)
             val edits = editedTags.changedFieldsFrom(originalTags)
 
             if (metadataEditValidationMessage(edits) != null) {
@@ -235,12 +247,15 @@ class TagEditorRepository internal constructor(
                 ArtworkWriteResult.RecoveryRequired -> TagEditorResult(TagEditorOutcome.ARTWORK_RECOVERY_REQUIRED)
                 is ArtworkWriteResult.NotWritten -> TagEditorResult(
                     when (result.refusal) {
-                        ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER -> TagEditorOutcome.ARTWORK_AMBIGUOUS
+                        ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER,
+                        ArtworkWriteRefusal.NO_FRONT_COVER -> TagEditorOutcome.ARTWORK_AMBIGUOUS
+                        ArtworkWriteRefusal.UNREADABLE_PICTURE -> TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE
                         ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> TagEditorOutcome.ARTWORK_FORMAT_UNSUPPORTED
                         ArtworkWriteRefusal.VERIFICATION_FAILED -> TagEditorOutcome.ARTWORK_NOT_VERIFIED
                         ArtworkWriteRefusal.PLAYBACK_CONFLICT -> TagEditorOutcome.ARTWORK_IN_USE
                         ArtworkWriteRefusal.PERMISSION_DENIED -> TagEditorOutcome.PERMISSION_DENIED
                         ArtworkWriteRefusal.FILE_CHANGED,
+                        ArtworkWriteRefusal.CANCELLED,
                         ArtworkWriteRefusal.WRITE_FAILED -> TagEditorOutcome.ARTWORK_NOT_SAVED
                     }
                 )
@@ -271,6 +286,11 @@ class TagEditorRepository internal constructor(
         return try {
             val writeTarget = MetadataTagIO.openForWrite(audioFileOnDisk)
             val tag = writeTarget.tag
+
+            if (couldLosePictures(tag, audioFileOnDisk)) {
+                return TagEditorResult(TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE)
+            }
+
             val originalTags = metadataForTag(tag).toEditableSongTags(song)
             val edits = editedTags.changedFieldsFrom(originalTags)
 
@@ -448,11 +468,13 @@ class TagEditorRepository internal constructor(
                     ExplicitPatchFailureKind.RECOVERY_REQUIRED
                 )
                 is ArtworkWriteResult.NotWritten -> when (result.refusal) {
-                    ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER -> ExplicitMetadataPatchResult(
+                    ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER,
+                    ArtworkWriteRefusal.NO_FRONT_COVER -> ExplicitMetadataPatchResult(
                         false,
                         "This file's front cover cannot be told apart from its other embedded pictures.",
                         ExplicitPatchFailureKind.ARTWORK_UNSAFE
                     )
+                    ArtworkWriteRefusal.UNREADABLE_PICTURE -> unreadableTagContent()
                     ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> artworkUnsupportedFormat()
                     ArtworkWriteRefusal.VERIFICATION_FAILED -> ExplicitMetadataPatchResult(
                         false,
@@ -474,6 +496,8 @@ class TagEditorRepository internal constructor(
                         "The file changed while the write was prepared, so nothing was written.",
                         ExplicitPatchFailureKind.NOT_WRITTEN
                     )
+                    // Batches are cancelled between files, never inside one ([ArtworkMetadataFileWriter]).
+                    ArtworkWriteRefusal.CANCELLED,
                     ArtworkWriteRefusal.WRITE_FAILED -> ExplicitMetadataPatchResult(
                         false,
                         "The write could not be prepared, so nothing was written.",
@@ -498,13 +522,160 @@ class TagEditorRepository internal constructor(
         }
     }
 
+    /** Cover embedding with an image's exact bytes, through the same journaled writes as the editors. */
+    internal fun frontArtworkFiles(): FrontArtworkFiles = object : FrontArtworkFiles {
+        override fun inspect(song: Song, side: AlbumArtworkSide): FrontArtworkInspection = inspectArtwork(File(song.filePath), side)
+
+        override fun embed(
+            song: Song,
+            side: AlbumArtworkSide,
+            artwork: FrontArtworkImageData,
+            reviewed: AudioFileRevision,
+            guard: EmbeddedLyricsWriteGuard
+        ): FrontArtworkEmbedResult = embedArtwork(song, side, artwork, reviewed, guard)
+    }
+
+    private fun supportsArtwork(file: File, side: AlbumArtworkSide): Boolean = when (side) {
+        AlbumArtworkSide.FRONT -> ArtworkMetadataFileWriter.supportsExtension(file.extension)
+        AlbumArtworkSide.BACK -> ArtworkMetadataFileWriter.supportsBackCover(file.extension)
+    }
+
+    private fun inspectArtwork(file: File, side: AlbumArtworkSide): FrontArtworkInspection {
+        // Taken before the tag is read: a change in between is then noticed when writing.
+        val revision = AudioFileRevision.of(file) ?: return FrontArtworkInspection.Missing
+        if (artworkWriter == null || !supportsArtwork(file, side)) return FrontArtworkInspection.UnsupportedFormat
+        if (recoveryPending(file)) return FrontArtworkInspection.RecoveryPending
+        return try {
+            when (side) {
+                AlbumArtworkSide.FRONT -> inspectForFrontCover(file, revision)
+                AlbumArtworkSide.BACK -> inspectForBackCover(file, revision)
+            }
+        } catch (_: Exception) {
+            FrontArtworkInspection.Unreadable
+        } catch (_: LinkageError) {
+            FrontArtworkInspection.Unreadable
+        }
+    }
+
+    private fun inspectForFrontCover(file: File, revision: AudioFileRevision): FrontArtworkInspection {
+        val kind = AudioContainerKind.forExtension(file.extension) ?: return FrontArtworkInspection.UnsupportedFormat
+        val tag = MetadataTagIO.readTag(file)
+        if (EmbeddedPictureSafeguard.hasUnreadPictures(tag, file, kind)) return FrontArtworkInspection.AmbiguousFrontCover
+        val front = tag?.let(EmbeddedFrontArtworkEditor::currentFront).orEmpty()
+        return FrontArtworkInspection.Writable(revision, hasFrontCover = front.isNotEmpty())
+    }
+
+    private fun inspectForBackCover(file: File, revision: AudioFileRevision): FrontArtworkInspection =
+        when (val plan = EmbeddedBackArtworkEditor.plan(file)) {
+            is BackArtworkPlan.Place ->
+                FrontArtworkInspection.Writable(revision, hasFrontCover = true, hasBackCover = plan.replaced.isNotEmpty())
+            is BackArtworkPlan.Refuse -> when (plan.reason) {
+                FrontArtworkRefusal.NO_FRONT_COVER -> FrontArtworkInspection.NoFrontCover
+                FrontArtworkRefusal.SELECTIVE_EDIT_UNSUPPORTED -> FrontArtworkInspection.UnsupportedFormat
+                FrontArtworkRefusal.AMBIGUOUS_FRONT_COVER,
+                FrontArtworkRefusal.UNREADABLE_PICTURE -> FrontArtworkInspection.AmbiguousFrontCover
+            }
+        }
+
+    private fun embedArtwork(
+        song: Song,
+        side: AlbumArtworkSide,
+        artwork: FrontArtworkImageData,
+        reviewed: AudioFileRevision,
+        guard: EmbeddedLyricsWriteGuard
+    ): FrontArtworkEmbedResult {
+        val file = File(song.filePath)
+        if (!file.isFile) return FrontArtworkEmbedResult.MISSING
+        val writer = artworkWriter
+        if (writer == null || !supportsArtwork(file, side)) return FrontArtworkEmbedResult.UNSUPPORTED_FORMAT
+        return writeLocks.acquire(file).use {
+            try {
+                when {
+                    recoveryPending(file) -> FrontArtworkEmbedResult.RECOVERY_PENDING
+                    !file.isFile -> FrontArtworkEmbedResult.MISSING
+                    !reviewed.matches(file) -> FrontArtworkEmbedResult.FILE_CHANGED
+                    !guard.isCurrent() -> FrontArtworkEmbedResult.CANCELLED
+                    alreadyHolds(file, side, artwork) -> FrontArtworkEmbedResult.UNCHANGED
+                    else -> when (side) {
+                        AlbumArtworkSide.FRONT -> writer.writeReviewed(
+                            file = file,
+                            identity = recoveryIdentity(song, file),
+                            change = FrontArtworkChange.Replace(artwork),
+                            reviewed = reviewed,
+                            guard = guard
+                        )
+                        AlbumArtworkSide.BACK -> writer.writeReviewedBack(
+                            file = file,
+                            identity = recoveryIdentity(song, file),
+                            artwork = artwork,
+                            reviewed = reviewed,
+                            guard = guard
+                        )
+                    }.toEmbedResult()
+                }
+            } catch (_: Exception) {
+                // Only preparation throws here: the writer reports every failure as a result.
+                FrontArtworkEmbedResult.WRITE_FAILED
+            } catch (_: LinkageError) {
+                FrontArtworkEmbedResult.WRITE_FAILED
+            }
+        }
+    }
+
+    /** A file whose tag cannot be read is left to the writer, which refuses it. */
+    private fun alreadyHolds(file: File, side: AlbumArtworkSide, artwork: FrontArtworkImageData): Boolean = try {
+        MetadataTagIO.readTag(file)?.let { tag ->
+            when (side) {
+                AlbumArtworkSide.FRONT -> EmbeddedFrontArtworkEditor.alreadyHolds(tag, artwork)
+                AlbumArtworkSide.BACK -> EmbeddedBackArtworkEditor.alreadyHolds(tag, artwork)
+            }
+        } == true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun ArtworkWriteResult.toEmbedResult(): FrontArtworkEmbedResult = when (this) {
+        ArtworkWriteResult.Written -> FrontArtworkEmbedResult.WRITTEN
+        ArtworkWriteResult.Restored -> FrontArtworkEmbedResult.RESTORED
+        ArtworkWriteResult.RecoveryRequired -> FrontArtworkEmbedResult.RECOVERY_REQUIRED
+        is ArtworkWriteResult.NotWritten -> when (refusal) {
+            ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER -> FrontArtworkEmbedResult.AMBIGUOUS_FRONT_COVER
+            ArtworkWriteRefusal.UNREADABLE_PICTURE -> FrontArtworkEmbedResult.UNREADABLE_PICTURE
+            ArtworkWriteRefusal.NO_FRONT_COVER -> FrontArtworkEmbedResult.NO_FRONT_COVER
+            ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> FrontArtworkEmbedResult.UNSUPPORTED_FORMAT
+            ArtworkWriteRefusal.VERIFICATION_FAILED -> FrontArtworkEmbedResult.NOT_VERIFIED
+            ArtworkWriteRefusal.PLAYBACK_CONFLICT -> FrontArtworkEmbedResult.PLAYBACK_CONFLICT
+            ArtworkWriteRefusal.FILE_CHANGED -> FrontArtworkEmbedResult.FILE_CHANGED
+            ArtworkWriteRefusal.PERMISSION_DENIED -> FrontArtworkEmbedResult.PERMISSION_DENIED
+            ArtworkWriteRefusal.CANCELLED -> FrontArtworkEmbedResult.CANCELLED
+            ArtworkWriteRefusal.WRITE_FAILED -> FrontArtworkEmbedResult.WRITE_FAILED
+        }
+    }
+
     private fun artworkUnsupportedFormat() = ExplicitMetadataPatchResult(
         false,
         "Artwork can't be changed safely in this file format yet, so nothing was written.",
         ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED
     )
 
-    /** The text-only batch patch, written directly as before. */
+    /** The same refusal whether the patch changes artwork or only text; a retry would be refused again. */
+    private fun unreadableTagContent() = ExplicitMetadataPatchResult(
+        false,
+        "Some of this file's tag data, which may include a picture, can't be read and could be lost, so nothing was written.",
+        ExplicitPatchFailureKind.ARTWORK_UNSAFE
+    )
+
+    /**
+     * Whether writing [tag], just opened from [file] under its metadata write lock and not edited
+     * yet, could drop a picture the tag reader did not read. Text-only saves write the file
+     * directly, so this is asked before every one of them, and before [metadataForTag]: that also
+     * decodes the pictures, and fails on some that cannot be read instead of leaving them out.
+     */
+    private fun couldLosePictures(tag: Tag, file: File): Boolean =
+        AudioContainerKind.forExtension(file.extension)
+            ?.let { EmbeddedPictureSafeguard.directWriteCouldLosePictures(tag, file, it) } == true
+
+    /** The text-only batch patch, written directly unless that could lose an unread picture. */
     private fun writeExplicitMetadataPatchLocked(
         file: File,
         edits: Map<FieldKey, MetadataTextEdit>
@@ -519,6 +690,7 @@ class TagEditorRepository internal constructor(
             }
             val writeTarget = MetadataTagIO.openForWrite(file)
             val tag = writeTarget.tag
+            if (couldLosePictures(tag, file)) return unreadableTagContent()
             applyMetadataTextEdits(tag, edits)
             writeTarget.write()
             if (!writtenTextEditsMatch(file, edits)) {

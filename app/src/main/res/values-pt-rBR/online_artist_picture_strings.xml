@@ -133,6 +133,7 @@
     <string name="artist_picture_info_none">Nenhuma imagem de artista definida. A capa de um álbum é mostrada no lugar.</string>
     <string name="artist_picture_info_online">Salva do Wikimedia Commons.</string>
     <string name="artist_picture_info_synthetic">Salva de resultados de teste sintéticos em uma versão de depuração. Ela não vem do Wikimedia Commons, e os créditos e a licença são inventados.</string>
+    <string name="artist_picture_info_synthetic_hidden">Esta versão do Sazanami não a exibe, então outra imagem aparece no lugar. Você pode removê-la ou substituí-la.</string>
     <string name="artist_picture_info_unreadable">Esta imagem foi salva de uma fonte on-line, mas os créditos dela não podem ser lidos. Ela continua sendo mostrada, mas fica fora dos backups. Remova-a ou substitua-a por outra imagem.</string>
     <string name="artist_picture_info_retrieved">Baixada em: %1$s</string>
 
@@ -170,5 +171,10 @@
         <item quantity="one">%1$d imagem de artista on-line deste backup não será restaurada porque os créditos dela estão incompletos ou inválidos.</item>
         <item quantity="many">%1$d imagens de artistas on-line deste backup não serão restauradas porque os créditos delas estão incompletos ou inválidos.</item>
         <item quantity="other">%1$d imagens de artistas on-line deste backup não serão restauradas porque os créditos delas estão incompletos ou inválidos.</item>
+    </plurals>
+    <plurals name="backup_artist_pictures_test_only">
+        <item quantity="one">%1$d imagem de artista de teste deste backup não pode ser restaurada porque foi criada com uma versão de desenvolvimento do Sazanami.</item>
+        <item quantity="many">%1$d imagens de artistas de teste deste backup não podem ser restauradas porque foram criadas com uma versão de desenvolvimento do Sazanami.</item>
+        <item quantity="other">%1$d imagens de artistas de teste deste backup não podem ser restauradas porque foram criadas com uma versão de desenvolvimento do Sazanami.</item>
     </plurals>
 </resources>

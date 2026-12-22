@@ -22,12 +22,14 @@ import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 
 object AppBackupJson {
-    const val CURRENT_SCHEMA_VERSION = 21
+    const val CURRENT_SCHEMA_VERSION = 22
     internal const val FIRST_PRESET_SCHEMA_VERSION = 19
     /** The first schema that can carry the provenance of online artist pictures. */
     internal const val FIRST_ARTIST_PICTURE_PROVENANCE_SCHEMA_VERSION = 20
     /** The first schema that can carry app-managed front and back album artwork. */
     internal const val FIRST_ALBUM_ARTWORK_SCHEMA_VERSION = 21
+    /** The first schema that can carry the provenance of online album artwork. */
+    internal const val FIRST_ALBUM_ARTWORK_PROVENANCE_SCHEMA_VERSION = 22
     private const val OLDEST_SUPPORTED_SCHEMA_VERSION = 1
 
     private val json = Json {
@@ -68,6 +70,15 @@ object AppBackupJson {
             "Unsupported Sazanami backup schema version ${backup.schemaVersion}; " +
                     "supported versions are $OLDEST_SUPPORTED_SCHEMA_VERSION through " +
                     "$CURRENT_SCHEMA_VERSION."
+        }
+        // Checked before any migration, so that none can drop the claim: a backup of an earlier
+        // schema with online album artwork was not written by Sazanami. It is rejected rather
+        // than restored as if the artwork were manual.
+        require(
+            backup.schemaVersion >= FIRST_ALBUM_ARTWORK_PROVENANCE_SCHEMA_VERSION ||
+                backup.visualAssets.all { it.albumArtworkProvenance == null }
+        ) {
+            "Sazanami backup schema ${backup.schemaVersion} cannot contain online album artwork provenance."
         }
 
         var migrated = backup
@@ -149,6 +160,10 @@ object AppBackupJson {
                 schemaVersion = FIRST_ALBUM_ARTWORK_SCHEMA_VERSION,
                 includesAlbumArtwork = false
             )
+        }
+        if (migrated.schemaVersion == 21) {
+            // Its album artwork is all manual: provenance was refused above.
+            migrated = migrated.copy(schemaVersion = FIRST_ALBUM_ARTWORK_PROVENANCE_SCHEMA_VERSION)
         }
         migrated = migrated.copy(
             preferences = migrated.preferences.copy(

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: identifies the synthetic online lyrics and artist picture sources. -->
+<!-- Debug builds only: identifies the synthetic online lyrics, artist picture and album artwork sources. -->
 <resources>
     <string name="online_lyrics_synthetic_notice">Compilación de depuración: estos son resultados de prueba sintéticos. No se envía nada a LRCLIB y ninguna de estas letras es real.</string>
     <string name="online_artist_pictures_synthetic_notice">Compilación de depuración: estos son artistas e imágenes de prueba sintéticos. No se envía nada a MusicBrainz ni a Wikimedia, y ninguno de estos artistas, imágenes, créditos o licencias es real.</string>
+    <string name="online_album_artwork_synthetic_notice">Compilación de depuración: estas son ediciones y carátulas de prueba sintéticas. No se hace ninguna solicitud de red: no se envía nada a MusicBrainz, Cover Art Archive ni Internet Archive, y ninguna de estas ediciones o imágenes es real.</string>
 </resources>

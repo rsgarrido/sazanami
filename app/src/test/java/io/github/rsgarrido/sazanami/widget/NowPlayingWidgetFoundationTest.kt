@@ -294,6 +294,26 @@ class NowPlayingWidgetFoundationTest {
     }
 
     @Test
+    fun storedAlbumArtworkOfUnknownOriginIsNotDisplayedWhereSyntheticArtworkIsHidden() {
+        val base = "content://io.github.rsgarrido.sazanami"
+        val saved = listOf("album-front", "album-back").map { "$base.visualassets/$it/album_key/ref.image/display" }
+        val local = listOf(
+            "$base.embeddedartwork/v2/source/art.png",
+            "$base.visualassets/library-artwork/art.webp",
+            "$base.visualassets/playlist/7/ref/thumbnail"
+        )
+        saved.forEach { uri ->
+            assertFalse(isStoredWidgetArtworkDisplayable(uri, storedWithoutSynthetic = false, presentsSynthetic = false))
+            // Stored by a build that never publishes synthetic artwork, or shown by one that may.
+            assertTrue(isStoredWidgetArtworkDisplayable(uri, storedWithoutSynthetic = true, presentsSynthetic = false))
+            assertTrue(isStoredWidgetArtworkDisplayable(uri, storedWithoutSynthetic = false, presentsSynthetic = true))
+        }
+        local.forEach { uri ->
+            assertTrue(isStoredWidgetArtworkDisplayable(uri, storedWithoutSynthetic = false, presentsSynthetic = false))
+        }
+    }
+
+    @Test
     fun rendererSelectsOnlyNormalizedAppOwnedContentUris() {
         val packageName = "io.github.rsgarrido.sazanami"
         assertTrue(

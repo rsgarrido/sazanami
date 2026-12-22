@@ -1,8 +1,11 @@
 package io.github.rsgarrido.sazanami.data.backup
 
+import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenanceFixtures
 import io.github.rsgarrido.sazanami.data.SavedArtistPictureLicenseFamily
+import io.github.rsgarrido.sazanami.data.SavedArtistPictureProvenance
 import io.github.rsgarrido.sazanami.data.SavedArtistPictureProvenanceFixtures.provenance
 import io.github.rsgarrido.sazanami.data.artistIdentity
+import io.github.rsgarrido.sazanami.data.backup.ArtistPictureProvenanceBackup.Screening
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetOwnerType
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -61,6 +64,14 @@ class ArtistPictureProvenanceBackupTest {
         assertEquals(asset, payload.metadata)
         assertArrayEquals(thumbnail, payload.thumbnailBytes)
         assertArrayEquals(display, payload.displayBytes)
+    }
+
+    @Test fun laterSchemasCarryTheSameProvenance() {
+        for (schema in listOf(21, 22)) {
+            val decoded = AppBackupJson.decodeBackup(AppBackupJson.encodeBackup(backup(schema, asset())))
+            assertEquals("Schema $schema", asset(), decoded.visualAssets.single())
+            assertEquals(provenance(), ArtistPictureProvenanceBackup.toSaved(assertNotNullAndGet(decoded.visualAssets.single().artistPictureProvenance)))
+        }
     }
 
     @Test fun manualPicturesHaveNoProvenance() {
@@ -130,6 +141,58 @@ class ArtistPictureProvenanceBackupTest {
         assertEquals(0, backup(20, asset()).copy(
             visualAssetPayloads = listOf(BackupVisualAssetPayload(asset(), ByteArray(1), ByteArray(1)))
         ).toBackupRestoreSummary().artistPicturesWithoutProvenanceCount)
+    }
+
+    /** As a debug build's made-up source is recorded. */
+    private val synthetic = provenance().copy(sourceId = SavedArtistPictureProvenance.SOURCE_SYNTHETIC)
+
+    @Test fun syntheticPicturesAreRestoredOnlyWhereTheyAreAllowed() {
+        // Read back from a real archive's metadata, as a restore gets it.
+        val decoded = AppBackupJson.decodeBackup(
+            AppBackupJson.encodeBackup(backup(20, asset(ArtistPictureProvenanceBackup.fromSaved(synthetic))))
+        )
+        val recorded = decoded.visualAssets.single().artistPictureProvenance
+        assertEquals(Screening.Online(synthetic), ArtistPictureProvenanceBackup.screen(recorded, restoresSynthetic = true))
+        assertEquals(Screening.Synthetic, ArtistPictureProvenanceBackup.screen(recorded, restoresSynthetic = false))
+    }
+
+    @Test fun everyOtherPictureIsScreenedAlikeInEveryBuild() {
+        val damaged = ArtistPictureProvenanceBackup.fromSaved(synthetic).copy(author = null)
+        for (restoresSynthetic in listOf(true, false)) {
+            assertEquals(Screening.Manual, ArtistPictureProvenanceBackup.screen(null, restoresSynthetic))
+            assertEquals(
+                Screening.Online(provenance()),
+                ArtistPictureProvenanceBackup.screen(ArtistPictureProvenanceBackup.fromSaved(provenance()), restoresSynthetic)
+            )
+            assertEquals("Never manual", Screening.Unreadable, ArtistPictureProvenanceBackup.screen(damaged, restoresSynthetic))
+            assertEquals(
+                "An empty record is still a claim", Screening.Unreadable,
+                ArtistPictureProvenanceBackup.screen(BackupArtistPictureProvenance(), restoresSynthetic)
+            )
+        }
+    }
+
+    @Test fun theSummaryOfAMixedBackupCountsSyntheticArtworkOfBothKinds() {
+        val album = BackupVisualAsset(
+            VisualAssetOwnerType.ALBUM_FRONT_ARTWORK.name, "album", "album-1.image", null, "a", "b",
+            albumArtworkProvenance = with(AlbumArtworkBackup) { SavedAlbumArtworkProvenanceFixtures.synthetic().toBackup() }
+        )
+        val assets = listOf(
+            asset(ArtistPictureProvenanceBackup.fromSaved(synthetic), reference = "1.image"),
+            asset(reference = "2.image"),
+            asset(provenance = null, reference = "3.image"),
+            asset(ArtistPictureProvenanceBackup.fromSaved(synthetic).copy(author = null), reference = "4.image"),
+            album
+        )
+        val mixed = backup(assets = assets.toTypedArray()).copy(
+            visualAssetPayloads = assets.map { BackupVisualAssetPayload(it, ByteArray(1), ByteArray(1)) }
+        )
+        val production = mixed.toBackupRestoreSummary(restoresSyntheticArtwork = false)
+        assertEquals(1 to 1, production.artistPicturesSyntheticCount to production.albumArtworkSyntheticCount)
+        assertEquals(1, production.artistPicturesWithoutProvenanceCount)
+        val debug = mixed.toBackupRestoreSummary(restoresSyntheticArtwork = true)
+        assertEquals(0 to 0, debug.artistPicturesSyntheticCount to debug.albumArtworkSyntheticCount)
+        assertEquals(1, debug.artistPicturesWithoutProvenanceCount)
     }
 
     @Test fun theExportResultReportsPicturesLeftOutWithoutChangingTheArchive() {

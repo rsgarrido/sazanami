@@ -10,6 +10,7 @@ import io.github.rsgarrido.sazanami.online.OnlineDisclosure
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineRevocationJournal
 import io.github.rsgarrido.sazanami.online.OnlineTemporaryData
+import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkFeatureAvailability
 import io.github.rsgarrido.sazanami.online.artistpictures.OnlineArtistPicturesFeatureAvailability
 import io.github.rsgarrido.sazanami.online.lyricsearch.FakeOnlineLyricsSource
 import io.github.rsgarrido.sazanami.online.lyricsearch.LrclibLyricsSource
@@ -38,9 +39,11 @@ import org.junit.Test
 class OnlineSettingsControllerTest {
     private val current = OnlineDisclosure.CURRENT_VERSION
 
-    /** The catalog for [lyrics] alone, whatever artist pictures this build has. */
+    /** The catalog for [lyrics] alone, whatever else this build has. */
     private fun lyricsOnly(lyrics: OnlineLyricsFeatureAvailability) =
-        OnlineFeatureSettingsCatalog.available(lyrics, OnlineArtistPicturesFeatureAvailability.Unavailable)
+        OnlineFeatureSettingsCatalog.available(
+            lyrics, OnlineArtistPicturesFeatureAvailability.Unavailable, OnlineAlbumArtworkFeatureAvailability.Unavailable
+        )
 
     private fun consented(unmeteredOnly: Boolean = false) = OnlineConsentRecord(
         masterEnabled = true,
@@ -256,12 +259,14 @@ class OnlineSettingsControllerTest {
 
     @Test fun artistPicturesAreListedOnlyWhereTheyAreAvailableAndAlwaysWithTheirDisclosure() {
         val none = OnlineLyricsFeatureAvailability.Unavailable
+        fun listed(artistPictures: OnlineArtistPicturesFeatureAvailability) =
+            OnlineFeatureSettingsCatalog.available(none, artistPictures, OnlineAlbumArtworkFeatureAvailability.Unavailable)
         // Release and benchmark builds: not approved, and no development source.
-        assertTrue(OnlineFeatureSettingsCatalog.available(none, OnlineArtistPicturesFeatureAvailability.decide(false, null)).isEmpty())
+        assertTrue(listed(OnlineArtistPicturesFeatureAvailability.decide(false, null)).isEmpty())
         assertFalse(OnlineArtistPicturesFeatureAvailability.PROVIDER_APPROVED_FOR_RELEASE)
 
         // Debug builds: the synthetic source, listed with its development notice.
-        val synthetic = OnlineFeatureSettingsCatalog.available(none, OnlineArtistPicturesFeatureAvailability.current).singleOrNull()
+        val synthetic = listed(OnlineArtistPicturesFeatureAvailability.current).singleOrNull()
         if (OnlineArtistPicturesFeatureAvailability.current.sourceOrNull != null) {
             assertNotNull(synthetic)
             assertEquals(OnlineFeature.ARTIST_PICTURES, synthetic!!.feature)
@@ -277,6 +282,34 @@ class OnlineSettingsControllerTest {
         assertEquals(listOf(SettingsLinks.METABRAINZ_PRIVACY, SettingsLinks.WIKIMEDIA_PRIVACY), disclosure.privacyPolicies.map { it.url })
         assertTrue(disclosure.points.isNotEmpty())
         assertTrue(disclosure.privacyPolicies.all { it.url.startsWith("https://") })
+    }
+
+    @Test fun albumArtworkIsListedOnlyWhereItIsAvailableAndAlwaysWithItsDisclosure() {
+        fun listed(albumArtwork: OnlineAlbumArtworkFeatureAvailability) = OnlineFeatureSettingsCatalog.available(
+            OnlineLyricsFeatureAvailability.Unavailable, OnlineArtistPicturesFeatureAvailability.Unavailable, albumArtwork
+        )
+        // Release and benchmark builds: not approved, and no development source.
+        assertTrue(listed(OnlineAlbumArtworkFeatureAvailability.decide(false, null)).isEmpty())
+        assertFalse(OnlineAlbumArtworkFeatureAvailability.PROVIDER_APPROVED_FOR_RELEASE)
+
+        // Debug builds: the synthetic source, listed with its development notice.
+        val synthetic = listed(OnlineAlbumArtworkFeatureAvailability.current).singleOrNull()
+        assertEquals(OnlineAlbumArtworkFeatureAvailability.current.sourceOrNull != null, synthetic != null)
+        synthetic?.let {
+            assertEquals(OnlineFeature.ALBUM_ARTWORK, it.feature)
+            assertEquals(OnlineAlbumArtworkDisclosure.content, it.disclosure)
+            assertNotNull("Synthetic results are always marked as such", it.developmentNoticeRes)
+        }
+
+        // What is sent, and to whom, is part of what is agreed to; the policies open in the browser.
+        val disclosure = OnlineAlbumArtworkDisclosure.content
+        assertTrue(R.string.online_album_artwork_disclosure_providers in disclosure.points)
+        assertTrue(R.string.online_album_artwork_disclosure_sent in disclosure.points)
+        assertTrue(R.string.online_album_artwork_disclosure_rights in disclosure.points)
+        assertEquals(
+            listOf(SettingsLinks.METABRAINZ_PRIVACY, SettingsLinks.INTERNET_ARCHIVE_PRIVACY),
+            disclosure.privacyPolicies.map { it.url }
+        )
     }
 
     @Test fun enablingRequiresTheCurrentDisclosureVersion() = controllerTest { env ->

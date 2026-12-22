@@ -15,7 +15,7 @@ import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTagField
 import org.jaudiotagger.tag.vorbiscomment.util.Base64Coder
 import java.nio.ByteBuffer
 
-/** A prepared front cover image to embed. */
+/** A prepared cover image to embed. */
 internal class FrontArtworkImageData(
     val bytes: ByteArray,
     val mimeType: String,
@@ -31,7 +31,7 @@ internal sealed interface FrontArtworkChange {
     data object Clear : FrontArtworkChange
 }
 
-/** Why a front cover change was refused before anything was changed. */
+/** Why a cover change was refused, to protect the front cover or another picture, before anything was changed. */
 internal enum class FrontArtworkRefusal {
     /** The front cover cannot be told apart from other pictures, so none is removed. */
     AMBIGUOUS_FRONT_COVER,
@@ -40,7 +40,10 @@ internal enum class FrontArtworkRefusal {
     UNREADABLE_PICTURE,
 
     /** This container's pictures cannot be edited one by one, and it holds other pictures. */
-    SELECTIVE_EDIT_UNSUPPORTED
+    SELECTIVE_EDIT_UNSUPPORTED,
+
+    /** There is no usable front cover, which a back cover is only ever added beside. */
+    NO_FRONT_COVER
 }
 
 /** What the file must contain after the write: checked by [EmbeddedFrontArtworkEditor.verify]. */
@@ -145,6 +148,28 @@ internal object EmbeddedFrontArtworkEditor {
             applyId3(id3, change)
         }
         else -> applyWhole(tag, change)
+    }
+
+    /** The pictures replacing the front cover of [tag] would remove: its current front cover. */
+    fun currentFront(tag: Tag): List<EmbeddedPictureEntry> {
+        val pictures = EmbeddedPictureInventory.list(tag)
+        val anyImage = FrontArtworkChange.Replace(FrontArtworkImageData(ByteArray(0), "", 0, 0))
+        return when (val plan = planFrontArtworkRemoval(EmbeddedPictureInventory.formatOf(tag), pictures, anyImage)) {
+            is FrontArtworkRemovalPlan.Remove -> pictures.filterIndexed { index, _ -> index in plan.indices }
+            is FrontArtworkRemovalPlan.Refuse -> emptyList()
+        }
+    }
+
+    /**
+     * True when the only front cover of [tag] is already exactly [artwork], placed and typed as a
+     * replacement would place and type it, so that replacing it would change nothing.
+     */
+    fun alreadyHolds(tag: Tag, artwork: FrontArtworkImageData): Boolean {
+        val front = currentFront(tag).singleOrNull() ?: return false
+        val typed = front.pictureType == EmbeddedPictureTypes.FRONT_COVER ||
+            EmbeddedPictureInventory.formatOf(tag) == EmbeddedPictureContainer.MP4
+        return typed && front.readable && !front.isLinked && front.contentSha256 == artwork.sha256 &&
+            EmbeddedPictureInventory.list(tag).firstOrNull()?.signature == front.signature
     }
 
     /** True when the written [tag] holds exactly what [expectation] describes. */
@@ -256,22 +281,10 @@ internal object EmbeddedFrontArtworkEditor {
      * listed before a new front cover.
      */
     private fun applyVorbis(tag: VorbisCommentTag, change: FrontArtworkChange): FrontArtworkEditResult {
+        if (!vorbisPicturesReadable(tag)) return FrontArtworkEditResult.Refused(FrontArtworkRefusal.UNREADABLE_PICTURE)
         val blocks = tag.getFields(VORBIS_PICTURE).toList()
-        val decoded = blocks.map { field ->
-            decodeVorbisPicture(field) ?: return FrontArtworkEditResult.Refused(FrontArtworkRefusal.UNREADABLE_PICTURE)
-        }
         val legacy = tag.getFields(VORBIS_LEGACY_PICTURE).size
-        if (legacy > 1 || tag.getFields(VORBIS_LEGACY_MIME).size > legacy) {
-            return FrontArtworkEditResult.Refused(FrontArtworkRefusal.UNREADABLE_PICTURE)
-        }
         val entries = EmbeddedPictureInventory.list(tag)
-        // The list a verification reads back must be exactly these fields, legacy picture first.
-        if (entries.size != legacy + blocks.size ||
-            entries.drop(legacy).map(EmbeddedPictureEntry::signature) !=
-            decoded.map { EmbeddedPictureInventory.fromFlacPicture(it).signature }
-        ) {
-            return FrontArtworkEditResult.Refused(FrontArtworkRefusal.UNREADABLE_PICTURE)
-        }
         val removed = when (val plan = planFrontArtworkRemoval(EmbeddedPictureContainer.VORBIS, entries, change)) {
             is FrontArtworkRemovalPlan.Refuse -> return FrontArtworkEditResult.Refused(plan.reason)
             is FrontArtworkRemovalPlan.Remove -> plan.indices
@@ -302,6 +315,18 @@ internal object EmbeddedFrontArtworkEditor {
         newBlock?.let { tag.addField(it) }
         kept.forEach { tag.addField(it) }
         return applied(change, entries, removed)
+    }
+
+    /** Whether every picture field of [tag] can be decoded, and its picture list describes them one to one. */
+    fun vorbisPicturesReadable(tag: VorbisCommentTag): Boolean {
+        val decoded = tag.getFields(VORBIS_PICTURE).map { decodeVorbisPicture(it) ?: return false }
+        val legacy = tag.getFields(VORBIS_LEGACY_PICTURE).size
+        if (legacy > 1 || tag.getFields(VORBIS_LEGACY_MIME).size > legacy) return false
+        val entries = EmbeddedPictureInventory.list(tag)
+        // The list a verification reads back must be exactly these fields, legacy picture first.
+        return entries.size == legacy + decoded.size &&
+            entries.drop(legacy).map(EmbeddedPictureEntry::signature) ==
+            decoded.map { EmbeddedPictureInventory.fromFlacPicture(it).signature }
     }
 
     private fun decodeVorbisPicture(field: TagField): MetadataBlockDataPicture? = try {

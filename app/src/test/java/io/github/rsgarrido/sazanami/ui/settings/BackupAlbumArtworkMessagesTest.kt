@@ -35,9 +35,15 @@ class BackupAlbumArtworkMessagesTest {
                 BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_restored, 3),
                 BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_dormant, 2),
                 BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_unreadable, 1),
-                BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_unmatched, 5)
+                BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_unmatched, 5),
+                BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_source_unsupported, 7),
+                BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_test_only, 4)
             ),
-            BackupAlbumArtworkMessages.forRestore(AlbumArtworkRestoreCounts(restored = 3, dormant = 2, unreadable = 1, unmatched = 5))
+            BackupAlbumArtworkMessages.forRestore(
+                AlbumArtworkRestoreCounts(
+                    restored = 3, dormant = 2, unreadable = 1, unmatched = 5, unreadableProvenance = 7, synthetic = 4
+                )
+            )
         )
         assertEquals(
             listOf(BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_kept, 6)),
@@ -50,10 +56,18 @@ class BackupAlbumArtworkMessagesTest {
         assertEquals(
             listOf(
                 BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_in_backup, 8),
-                BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_will_not_restore, 2)
+                BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_will_not_restore, 2),
+                BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_source_unsupported, 3),
+                BackupAlbumArtworkMessage(R.plurals.backup_album_artwork_test_only, 1)
             ),
             BackupAlbumArtworkMessages.forSummary(
-                BackupRestoreSummary(0, 0, 0, 0, 0, albumArtworkCount = 8, albumArtworkUnrestorableCount = 2)
+                BackupRestoreSummary(
+                    0, 0, 0, 0, 0,
+                    albumArtworkCount = 8,
+                    albumArtworkUnrestorableCount = 2,
+                    albumArtworkUnreadableProvenanceCount = 3,
+                    albumArtworkSyntheticCount = 1
+                )
             )
         )
         assertEquals(

@@ -107,8 +107,7 @@ fun ArtistListScreen(
                         modifier = Modifier.size(56.dp),
                         slotTreatment =
                             LibrarySharedArtworkSourceSlotTreatment.NEUTRAL_SURFACE,
-                        hasResolvedArtwork = artist.key in artistPictureUi.assignments ||
-                                artist.key in artistPictureUi.localArtwork ||
+                        hasResolvedArtwork = artistPictureUi.hasDisplayedPicture(artist.key) ||
                                 firstSong?.displayArtworkUri != null
                     ) { artworkModifier ->
                         ArtistPicture(

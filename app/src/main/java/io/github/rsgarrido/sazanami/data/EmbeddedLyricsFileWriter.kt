@@ -67,6 +67,8 @@ internal interface EmbeddedLyricsWriteHooks {
     fun beforePreCommitCheck(original: File) {}
     /** After the journal is durable, before the original is opened for writing. */
     fun afterJournal(original: File) {}
+    /** Opening the original for writing; throwing is what a refused open does. */
+    fun beforeOpen(original: File) {}
     fun afterFirstCommitChunk(original: File) {}
     fun afterCommit(original: File) {}
     fun beforeRestore(original: File) {}
@@ -88,7 +90,8 @@ internal interface EmbeddedLyricsWriteHooks {
  * metadata writer. The original file is only modified by copying already-verified bytes:
  *
  * 1. Under the file's metadata write lock, the file is inspected again and must match the
- *    confirmed [EmbeddedLyricsFileRevision]; a file with an unresolved interrupted write is refused.
+ *    confirmed [EmbeddedLyricsFileRevision]; a file with an unresolved interrupted write, or with
+ *    a picture the tag reader skipped ([EmbeddedPictureSafeguard]), is refused.
  * 2. One read of the original produces two private copies and its digest: the recovery copy
  *    (synced) and a working copy the existing tag writer edits, so its temporary files are
  *    private too.
@@ -151,6 +154,10 @@ internal class EmbeddedLyricsFileWriter(
             when (val plan = EmbeddedLyricsFields.plan(tag, format, synchronized)) {
                 is EmbeddedLyricsFieldPlan.Rejected -> notWritable(plan.problem)
                 is EmbeddedLyricsFieldPlan.Ready -> {
+                    // The staged copy would verify: what the tag reader skips is missing from both sides.
+                    if (EmbeddedPictureSafeguard.hasUnreadPictures(tag, file, format.container)) {
+                        return notWritable(EmbeddedLyricsWriteProblem.UNREADABLE_PICTURE)
+                    }
                     val lyrics = reader.extract(tag, REVISION_KEY)
                     if (lyrics.issues.any { it.kind == LyricsSourceIssue.Kind.METADATA_FAILURE || it.kind == LyricsSourceIssue.Kind.INVALID_LYRICS }) {
                         return notWritable(EmbeddedLyricsWriteProblem.UNREADABLE_METADATA)

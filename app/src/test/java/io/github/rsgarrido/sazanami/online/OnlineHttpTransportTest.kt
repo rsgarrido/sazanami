@@ -1,8 +1,10 @@
 package io.github.rsgarrido.sazanami.online
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -22,6 +24,8 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 
 class OnlineHttpTransportTest {
@@ -205,6 +209,26 @@ class OnlineHttpTransportTest {
             )
             assertEquals(listOf("/search", "/a", "/b", "/c"), env.connector.requests.map { it.url.path })
             env.connector.assertAllClosed()
+        }
+    }
+
+    @Test fun requestHeadersAreNotForwardedToARedirectOnlyHost() {
+        val policy = OnlineEndpointPolicy(
+            allowedHosts = setOf("api.example.org", "cdn.example.org"),
+            redirectOnlyPaths = mapOf("store.example.net" to setOf("/a.json"))
+        )
+        val script = ArrayDeque(listOf(redirect("https://cdn.example.org/a"), redirect("https://store.example.net/a.json"), json()))
+        transportTest(respond = { script.removeFirst() }) { env ->
+            val request = OnlineHttpRequest(
+                OnlineFeature.LYRICS, "https://api.example.org/a", policy, setOf("application/json"), 1024L,
+                headers = mapOf("X-Example" to "value")
+            )
+            val result = env.transport.fetchBytes(env.ticket(), request)
+            assertTrue("$result", result is OnlineHttpResult.Success)
+            assertEquals(listOf("api.example.org", "cdn.example.org", "store.example.net"), env.connector.hosts)
+            // The provider's own hosts keep receiving them, as before.
+            assertEquals(listOf("value", "value", null), env.connector.requests.map { it.headers["X-Example"] })
+            assertEquals(setOf("User-Agent", "Accept"), env.connector.requests.last().headers.keys)
         }
     }
 
@@ -448,21 +472,93 @@ class OnlineHttpTransportTest {
 
     @Test fun revocationBetweenRedirectHopsStopsBeforeTheNextConnection() {
         lateinit var policy: OnlineAccessPolicy
-        transportTest(
-            respond = { request ->
-                if (request.url.host == "api.example.org") {
-                    // Revoked while the first hop is in flight; the in-memory revocation is immediate.
+        val locationReads = AtomicInteger()
+        val first = FakeOnlineHttpExchange(
+            statusCode = 302,
+            headers = mapOf("Location" to "https://cdn.example.org/a"),
+            onHeader = { name ->
+                // The first hop has answered; the in-memory revocation is immediate.
+                if (name == "Location") {
+                    locationReads.incrementAndGet()
                     runBlocking { policy.disableOnlineFeatures() }
-                    redirect("https://cdn.example.org/a")
-                } else {
-                    json()
                 }
             }
-        ) { env ->
+        )
+        transportTest(respond = { request -> if (request.url.host == "api.example.org") first else json() }) { env ->
             policy = env.policy
             assertFailure(OnlineFailureReason.AUTHORIZATION_REVOKED, env.transport.fetchBytes(env.ticket(), request()))
-            assertEquals(listOf("api.example.org"), env.connector.hosts)
+            assertTrue("The first hop must have connected", first.connected && first.requested)
+            assertEquals(1, locationReads.get())
+            assertEquals("The second hop must not be prepared", listOf("api.example.org"), env.connector.hosts)
             env.connector.assertAllClosed()
+        }
+    }
+
+    /**
+     * Revokes while the network state is read, or while the connection is being established. The
+     * transport's watchdog is kept from running until the exchange is closed, so only the
+     * transport's own checks can stop the request.
+     */
+    private fun revokedWithDelayedWatchdog(
+        duringNetworkLookup: Boolean = false,
+        verify: (exchange: FakeOnlineHttpExchange, connectionAttempts: Int) -> Unit
+    ) {
+        lateinit var policy: OnlineAccessPolicy
+        val caller = HeldDispatcher()
+        val revoke = {
+            caller.hold()
+            runBlocking { policy.disableOnlineFeatures() }
+            Unit
+        }
+        val exchange = FakeOnlineHttpExchange(onConnect = { if (!duringNetworkLookup) revoke() })
+        val attempts = AtomicInteger()
+        transportTest(
+            network = {
+                if (duringNetworkLookup) revoke()
+                OnlineNetworkState(connected = true, unmetered = true)
+            },
+            respond = { exchange }
+        ) { env ->
+            policy = env.policy
+            val ticket = env.ticket()
+            val call = async(caller) {
+                env.transport.execute(ticket, request(), OnlineByteArrayReader) { attempts.incrementAndGet() }
+            }
+            try {
+                assertTrue(withContext(Dispatchers.IO) { exchange.finished.await(10, TimeUnit.SECONDS) })
+                assertFalse("The watchdog must not have delivered the abort", exchange.cancelled)
+            } finally {
+                caller.release()
+            }
+            assertFailure(OnlineFailureReason.AUTHORIZATION_REVOKED, call.await())
+            assertFalse(exchange.requested)
+            assertFalse(exchange.bodyRequested)
+            assertEquals(1, env.connector.requests.size)
+            verify(exchange, attempts.get())
+        }
+    }
+
+    @Test fun revocationDuringTheNetworkLookupPreventsTheConnection() =
+        revokedWithDelayedWatchdog(duringNetworkLookup = true) { exchange, attempts ->
+            assertFalse("Connected after revocation", exchange.connected)
+            assertEquals("A refused request is not a connection attempt", 0, attempts)
+        }
+
+    @Test fun revocationWhileConnectingPreventsTheRequest() =
+        revokedWithDelayedWatchdog { exchange, attempts ->
+            assertTrue(exchange.connected)
+            assertEquals(1, attempts)
+        }
+
+    @Test fun authorizedRequestsPassEveryCheckOnceConnected() {
+        val exchange = json()
+        val attempts = AtomicInteger()
+        transportTest(respond = { exchange }) { env ->
+            val result = env.transport.execute(env.ticket(), request(), OnlineByteArrayReader) { attempts.incrementAndGet() }
+            assertTrue("$result", result is OnlineHttpResult.Success)
+            assertTrue(exchange.connected && exchange.requested && exchange.closed)
+            assertFalse(exchange.cancelled)
+            assertEquals(1, attempts.get())
         }
     }
 
@@ -533,6 +629,27 @@ class OnlineHttpTransportTest {
             // Expected.
         }
         assertArrayEquals("{}".toByteArray(), withTimeout(5_000) { discarded.await() })
+    }
+
+    /** Runs work normally until [hold], then keeps it queued until [release]. */
+    private class HeldDispatcher : CoroutineDispatcher() {
+        private val queue = ArrayDeque<Pair<CoroutineContext, Runnable>>()
+        private var held = false
+
+        fun hold() = synchronized(queue) { held = true }
+
+        fun release() {
+            val waiting = synchronized(queue) {
+                held = false
+                queue.toList().also { queue.clear() }
+            }
+            waiting.forEach { (context, block) -> Dispatchers.Default.dispatch(context, block) }
+        }
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            val queued = synchronized(queue) { held.also { if (it) queue.addLast(context to block) } }
+            if (!queued) Dispatchers.Default.dispatch(context, block)
+        }
     }
 
     private companion object {

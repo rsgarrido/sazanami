@@ -48,6 +48,8 @@ enum class OnlineLyricsFileWriteProblem {
     PERMISSION_DENIED,
     UNSUPPORTED_FORMAT,
     UNREADABLE_METADATA,
+    /** An embedded picture, or a part of the tag that could hold one, can't be read and could be lost. */
+    UNREADABLE_PICTURE,
     UNSUPPORTED_EXISTING_LYRICS,
     AMBIGUOUS_EXISTING_LYRICS,
     FILE_UNAVAILABLE,
@@ -63,6 +65,7 @@ enum class OnlineLyricsFileWriteProblem {
         fun of(problem: EmbeddedLyricsWriteProblem): OnlineLyricsFileWriteProblem = when (problem) {
             EmbeddedLyricsWriteProblem.UNSUPPORTED_FORMAT -> UNSUPPORTED_FORMAT
             EmbeddedLyricsWriteProblem.UNREADABLE_METADATA -> UNREADABLE_METADATA
+            EmbeddedLyricsWriteProblem.UNREADABLE_PICTURE -> UNREADABLE_PICTURE
             EmbeddedLyricsWriteProblem.UNSUPPORTED_EXISTING_LYRICS -> UNSUPPORTED_EXISTING_LYRICS
             EmbeddedLyricsWriteProblem.AMBIGUOUS_EXISTING_LYRICS -> AMBIGUOUS_EXISTING_LYRICS
             EmbeddedLyricsWriteProblem.FILE_UNAVAILABLE -> FILE_UNAVAILABLE

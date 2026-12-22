@@ -24,7 +24,8 @@ internal class FakeOnlineHttpConnector(
 
 /**
  * A scripted exchange. [blockConnect] and [blockBodyAfter] simulate a blocking socket that only
- * an abort (cancel) can unblock, like a real connection.
+ * an abort (cancel) can unblock, like a real connection. [onConnect] runs while the connection is
+ * being established and [onHeader] when a header is read, so a test can act at exactly that point.
  */
 internal class FakeOnlineHttpExchange(
     override val statusCode: Int = 200,
@@ -33,7 +34,9 @@ internal class FakeOnlineHttpExchange(
     private val blockConnect: Boolean = false,
     private val blockBodyAfter: Int? = null,
     private val connectFailure: IOException? = null,
-    private val bodyStream: (() -> InputStream)? = null
+    private val bodyStream: (() -> InputStream)? = null,
+    private val onConnect: () -> Unit = {},
+    private val onHeader: (String) -> Unit = {}
 ) : OnlineHttpExchange {
     // Typed like the interface: Map is invariant in its key, and real connections can report a
     // null key (the status line), so Map<String, ...> is not a Map<String?, ...>.
@@ -44,7 +47,13 @@ internal class FakeOnlineHttpExchange(
     /** Counted down when connect() or a blocking read starts waiting. */
     val blocked = CountDownLatch(1)
 
+    /** Counted down by close(), which the transport calls last. */
+    val finished = CountDownLatch(1)
+
     @Volatile var connected = false
+        private set
+    /** The exchange got past its connection and asked for the response. */
+    @Volatile var requested = false
         private set
     @Volatile var cancelled = false
         private set
@@ -55,14 +64,20 @@ internal class FakeOnlineHttpExchange(
 
     override val headers: Map<String?, List<String>> get() = headerMap
 
-    override fun header(name: String): String? =
-        headerMap.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
+    override fun header(name: String): String? {
+        onHeader(name)
+        return headerMap.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
+    }
 
-    override fun connect() {
+    override fun connect(beforeRequest: () -> Unit) {
         connectFailure?.let { throw it }
         if (blockConnect) awaitAbort()
         if (cancelled) throw IOException("Canceled")
+        onConnect()
         connected = true
+        beforeRequest()
+        if (cancelled) throw IOException("Canceled")
+        requested = true
     }
 
     override fun body(): InputStream {
@@ -93,6 +108,7 @@ internal class FakeOnlineHttpExchange(
 
     override fun close() {
         closed = true
+        finished.countDown()
     }
 
     private fun awaitAbort(): Nothing {

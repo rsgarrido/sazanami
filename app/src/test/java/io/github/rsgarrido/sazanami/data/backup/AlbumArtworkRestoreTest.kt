@@ -8,7 +8,11 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.BACK
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.FRONT
+import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenance
+import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenanceFixtures.provenance
+import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenanceFixtures.synthetic
 import io.github.rsgarrido.sazanami.data.local.AlbumArtworkAssignmentEntity
+import io.github.rsgarrido.sazanami.data.toDomain
 import io.github.rsgarrido.sazanami.data.toEntity
 import java.io.IOException
 import java.util.Collections
@@ -17,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,8 +58,14 @@ class AlbumArtworkRestoreTest {
 
     private val assets = Assets()
 
-    private fun entry(identity: AlbumArtworkIdentity, side: AlbumArtworkSide, reference: String) =
-        checkNotNull(AlbumArtworkBackup.metadataFor(AlbumArtworkAssignment(identity.ownerKey, side, reference, 1L, identity.descriptor)))
+    private fun entry(
+        identity: AlbumArtworkIdentity,
+        side: AlbumArtworkSide,
+        reference: String,
+        provenance: SavedAlbumArtworkProvenance? = null
+    ) = checkNotNull(
+        AlbumArtworkBackup.metadataFor(AlbumArtworkAssignment(identity.ownerKey, side, reference, 1L, identity.descriptor, provenance))
+    )
 
     private fun backup(vararg payloads: Pair<BackupVisualAsset, ByteArray>, extra: List<BackupVisualAsset> = emptyList()) = AppBackup(
         createdAt = 1L,
@@ -125,6 +136,61 @@ class AlbumArtworkRestoreTest {
         assertEquals(album.descriptor.normalizedTitle, kept.normalizedTitle)
         assertEquals(1, assets.files.size)
         staged.releaseLeases()
+    }
+
+    @Test
+    fun activeAndDormantRowsKeepTheirOwnProvenance() = runBlocking {
+        val staged = AlbumArtworkRestore.prepare(
+            backup(
+                // Restored for the album where it is now; what the image is does not change.
+                entry(formerLocation, FRONT, "f.image", provenance()) to IMAGE,
+                entry(formerLocation, BACK, "b.image") to IMAGE,
+                entry(absent, BACK, "gone.image", provenance(types = emptyList(), comment = null)) to IMAGE
+            ),
+            library = listOf(moved),
+            assets = assets,
+            now = { 9L }
+        )
+        assertEquals(AlbumArtworkRestoreCounts(restored = 2, dormant = 1), staged.counts)
+        val rows = staged.rows.map { checkNotNull(it.toDomain()) }.associateBy { it.albumKey to it.side }
+        assertEquals(provenance(), rows.getValue(moved.ownerKey to FRONT).provenance)
+        val manual = rows.getValue(moved.ownerKey to BACK)
+        assertNull(manual.provenance)
+        assertFalse(manual.isFromOnlineSource)
+        assertEquals(provenance(types = emptyList(), comment = null), rows.getValue(absent.ownerKey to BACK).provenance)
+        staged.releaseLeases()
+    }
+
+    @Test
+    fun artworkLeftOutForItsProvenanceIsNeverStaged() = runBlocking {
+        val damaged = entry(album, BACK, "b.image", provenance()).let { online ->
+            online.copy(albumArtworkProvenance = online.albumArtworkProvenance!!.copy(payload = "{}"))
+        }
+        val source = backup(entry(album, FRONT, "f.image", synthetic()) to IMAGE, damaged to IMAGE)
+
+        // As in release and benchmark builds.
+        val release = AlbumArtworkRestore.prepare(source, listOf(album), assets, restoresSynthetic = false)
+        assertEquals(AlbumArtworkRestoreCounts(unreadableProvenance = 1, synthetic = 1), release.counts)
+        assertTrue(release.rows.isEmpty() && assets.files.isEmpty())
+        assertFalse("No reference was ever leased", leases.isLeased("restored-1.image"))
+
+        val debug = AlbumArtworkRestore.prepare(source, listOf(album), assets, restoresSynthetic = true)
+        assertEquals(AlbumArtworkRestoreCounts(restored = 1, unreadableProvenance = 1), debug.counts)
+        assertEquals(synthetic(), debug.rows.single().toDomain()!!.provenance)
+        debug.releaseLeases()
+    }
+
+    @Test
+    fun aFailedRestoreOfOnlineArtworkLeavesNothingBehind() = runBlocking {
+        val staged = AlbumArtworkRestore.prepare(
+            backup(entry(album, FRONT, "f.image", provenance()) to IMAGE, entry(absent, BACK, "b.image", provenance()) to IMAGE),
+            listOf(album),
+            assets
+        )
+        assertEquals(2, assets.files.size)
+        staged.discardUncommitted { emptySet() }
+        assertTrue(assets.files.isEmpty())
+        staged.rows.forEach { assertFalse(leases.isLeased(it.assetReference)) }
     }
 
     @Test

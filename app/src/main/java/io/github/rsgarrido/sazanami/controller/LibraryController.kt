@@ -26,7 +26,9 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkSideResolver
 import io.github.rsgarrido.sazanami.data.ManagedAlbumArtworkUris
 import io.github.rsgarrido.sazanami.data.ResolvedAlbumArtworkSides
 import io.github.rsgarrido.sazanami.data.ResolvedLibraryAlbum
+import io.github.rsgarrido.sazanami.data.AlbumArtworkTracks
 import io.github.rsgarrido.sazanami.data.albumArtworkIdentities
+import io.github.rsgarrido.sazanami.data.albumArtworkTracksByOwner
 import io.github.rsgarrido.sazanami.data.appliedAlbumArtworkAssignments
 import io.github.rsgarrido.sazanami.data.managedFrontArtworkByMembership
 import io.github.rsgarrido.sazanami.data.resolveLibraryAlbums
@@ -36,6 +38,7 @@ import io.github.rsgarrido.sazanami.data.ArtistIdentity
 import io.github.rsgarrido.sazanami.data.ArtistPictureReplacements
 import io.github.rsgarrido.sazanami.data.ArtistPictureRepository
 import io.github.rsgarrido.sazanami.data.ManualArtistPictureChange
+import io.github.rsgarrido.sazanami.data.isPresentable
 import io.github.rsgarrido.sazanami.data.DuplicateListeningHistoryResolution
 import io.github.rsgarrido.sazanami.data.CURRENT_EMBEDDED_METADATA_ENRICHMENT_VERSION
 import io.github.rsgarrido.sazanami.data.FavoritesRepository
@@ -138,6 +141,16 @@ internal suspend fun <T> runLibraryScanOffMain(block: suspend () -> T): T {
     return withContext(Dispatchers.IO) { block() }
 }
 
+/** Whether a song in both lists has another file state (size or modification time) in [current]. */
+internal fun anySongFileChanged(previous: List<Song>, current: List<Song>): Boolean {
+    if (previous === current || previous.isEmpty()) return false
+    val before = previous.associateBy(Song::id)
+    return current.any { song ->
+        val known = before[song.id] ?: return@any false
+        known.dateModifiedEpochSeconds != song.dateModifiedEpochSeconds || known.fileSizeBytes != song.fileSizeBytes
+    }
+}
+
 internal class LibraryPublicationTracker {
     private var lastSnapshot: MusicLibraryData? = null
 
@@ -202,13 +215,15 @@ class LibraryController(
 
     /** Album artwork identities of the library songs they were computed from (by reference). */
     @Volatile private var albumArtworkIdentityIndex: Pair<List<Song>, Map<String, AlbumArtworkIdentity>>? = null
+    @Volatile private var albumArtworkTracksIndex: Pair<List<Song>, Map<String, AlbumArtworkTracks>>? = null
 
     private val _albumArtworkRevision = MutableStateFlow(0)
 
     /**
      * Changes whenever the stored album artwork assignments change (an assignment, replacement or
-     * removal, here or by a backup restore), so viewers of back artwork, which is not part of the
-     * published songs, resolve again.
+     * removal, here or by a backup restore), and when the library is published with a music file
+     * that changed, whose embedded artwork may have too. Viewers of back artwork, which is not
+     * part of the published songs, then resolve again.
      */
     val albumArtworkRevision: StateFlow<Int> = _albumArtworkRevision.asStateFlow()
 
@@ -512,13 +527,17 @@ class LibraryController(
                     underlying = underlying,
                     hasManagedArtwork = plan.hasManagedArtwork,
                     isCarriedOver = plan.isCarriedOver,
-                    occupant = plan.dormantOwn?.let { AlbumArtworkOccupant.of(it, restoreEpoch) }
+                    occupant = plan.dormantOwn?.let { AlbumArtworkOccupant.of(it, restoreEpoch) },
+                    provenance = plan.applied?.provenance,
+                    hasUnreadableProvenance = plan.applied?.hasUnreadableProvenance == true,
+                    isSyntheticHidden = plan.applied?.isPresentable() == false
                 )
             }
             AlbumArtworkManagementSnapshot(
                 target = AlbumArtworkTarget(album.key, identity.ownerKey),
                 front = side(AlbumArtworkSide.FRONT),
-                back = side(AlbumArtworkSide.BACK)
+                back = side(AlbumArtworkSide.BACK),
+                identity = identity
             )
         }
 
@@ -641,6 +660,23 @@ class LibraryController(
         if (!state.hasPublishedInitialLibraryState || permissionGate.tokenOrNull() == null) return null
         val songs = referenceSongsSnapshot.ifEmpty { state.songs }
         return withContext(Dispatchers.Default) { albumArtworkIdentities(resolveLibraryAlbums(songs)).values.toList() }
+    }
+
+    /**
+     * The artwork identities of all current library albums, for checking that an album someone is
+     * choosing artwork for is still there. Off the main thread; quick while the library is unchanged.
+     */
+    internal fun albumArtworkLibrary(): Collection<AlbumArtworkIdentity> = currentAlbumArtworkIdentities().values
+
+    /**
+     * The album with [ownerKey] as the library has it now, with its songs, or null if it is gone.
+     * Off the main thread; quick while the library is unchanged.
+     */
+    internal fun albumArtworkTracks(ownerKey: String): AlbumArtworkTracks? {
+        val songs = _uiState.value.songs
+        val index = albumArtworkTracksIndex?.takeIf { (indexed, _) -> indexed === songs }?.second
+            ?: albumArtworkTracksByOwner(resolveLibraryAlbums(songs)).also { albumArtworkTracksIndex = songs to it }
+        return index[ownerKey]
     }
 
     /** Whether the library still has the album [target] names, with the same artwork owner key. */
@@ -2244,6 +2280,10 @@ class LibraryController(
                     "referenceSongs=${libraryData.referenceSongs.size} " +
                     "visibleSongs=${libraryData.songs.size}"
         )
+        val previousSongs = _uiState.value.songs
+        val filesChanged = !artworkOnly && withContext(Dispatchers.Default) {
+            anySongFileChanged(previousSongs, libraryData.songs)
+        }
         val publicationStartedAt = SystemClock.elapsedRealtime()
         publishLibrarySnapshot(
             libraryData,
@@ -2253,6 +2293,7 @@ class LibraryController(
             traceName,
             keepProgress = artworkOnly
         )
+        if (filesChanged) _albumArtworkRevision.update { it + 1 }
         debugLibraryTiming(
             "library-publication-complete trace=$traceName elapsedMs=" +
                     "${SystemClock.elapsedRealtime() - publicationStartedAt} " +

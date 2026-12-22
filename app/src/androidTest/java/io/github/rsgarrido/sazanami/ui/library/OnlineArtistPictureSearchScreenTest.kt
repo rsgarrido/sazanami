@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.ArtistPictureAssignment
+import io.github.rsgarrido.sazanami.data.SavedArtistPictureProvenance
 import io.github.rsgarrido.sazanami.data.artistIdentity
 import io.github.rsgarrido.sazanami.online.artistpictures.ArtistPictureEligibility
 import io.github.rsgarrido.sazanami.online.artistpictures.OnlineArtistPicturesFeatureAvailability
@@ -30,6 +31,7 @@ import io.github.rsgarrido.sazanami.online.wikimedia.CommonsImageInfo
 import io.github.rsgarrido.sazanami.online.wikimedia.CommonsImageMetadata
 import io.github.rsgarrido.sazanami.online.wikimedia.CommonsThumbnail
 import io.github.rsgarrido.sazanami.online.wikimedia.WikimediaUrls
+import io.github.rsgarrido.sazanami.syntheticArtistPictureProvenance
 import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import io.github.rsgarrido.sazanami.ui.lyrics.OnlineLyricsSearchLayout
 import org.junit.Assert.assertEquals
@@ -167,12 +169,13 @@ class OnlineArtistPictureSearchScreenTest {
 
     // --- Picture info ------------------------------------------------------------------------
 
-    private fun showInfo(assignment: ArtistPictureAssignment?) {
+    private fun showInfo(assignment: ArtistPictureAssignment?, presentsSynthetic: Boolean = true) {
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(
                     LocalArtistPictureUi provides ArtistPictureUiEnvironment(
-                        assignments = listOfNotNull(assignment).associateBy { it.artistKey }
+                        assignments = listOfNotNull(assignment).associateBy { it.artistKey },
+                        presentsSynthetic = presentsSynthetic
                     )
                 ) {
                     ArtistPictureInfoDialog(identity, onDismiss = { calls += "dismissInfo" })
@@ -185,6 +188,14 @@ class OnlineArtistPictureSearchScreenTest {
     fun aManualPictureIsDescribedAsChosenFromFiles() {
         showInfo(ArtistPictureAssignment(identity.key, identity.normalizedName, "manual.image", 1L))
         compose.onNodeWithText(text(R.string.artist_picture_info_manual)).assertIsDisplayed()
+    }
+
+    @Test
+    fun aSyntheticPictureThatIsNotDisplayedSaysSo() {
+        val synthetic = syntheticArtistPictureProvenance().copy(sourceId = SavedArtistPictureProvenance.SOURCE_SYNTHETIC)
+        showInfo(ArtistPictureAssignment(identity.key, identity.normalizedName, "made.image", 1L, synthetic), presentsSynthetic = false)
+        compose.onNodeWithText(text(R.string.artist_picture_info_synthetic)).assertExists()
+        compose.onNodeWithText(text(R.string.artist_picture_info_synthetic_hidden)).assertExists()
     }
 
     @Test

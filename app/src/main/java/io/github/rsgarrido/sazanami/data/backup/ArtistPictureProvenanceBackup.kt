@@ -76,6 +76,28 @@ internal object ArtistPictureProvenanceBackup {
         transformations = saved.transformations.map { it.name }
     )
 
+    /** What a restore does with an artist picture, going by its recorded provenance. */
+    sealed interface Screening {
+        /** It records none: a manual picture. */
+        data object Manual : Screening
+
+        /** An online picture with its complete provenance. */
+        data class Online(val provenance: SavedArtistPictureProvenance) : Screening
+
+        /** Not restored: it claims an online source, but its provenance is incomplete or invalid. */
+        data object Unreadable : Screening
+
+        /** Not restored: it is a debug build's synthetic picture, and this build restores none. */
+        data object Synthetic : Screening
+    }
+
+    /** The one check of a picture's provenance, for restoring it and for announcing what will be restored. */
+    fun screen(recorded: BackupArtistPictureProvenance?, restoresSynthetic: Boolean): Screening {
+        if (recorded == null) return Screening.Manual
+        val provenance = toSaved(recorded) ?: return Screening.Unreadable
+        return if (provenance.isSynthetic && !restoresSynthetic) Screening.Synthetic else Screening.Online(provenance)
+    }
+
     /** The validated provenance, or null if anything is missing, unknown or invalid. */
     fun toSaved(backup: BackupArtistPictureProvenance): SavedArtistPictureProvenance? = runCatching {
         SavedArtistPictureProvenance(
@@ -113,7 +135,7 @@ internal object ArtistPictureProvenanceBackup {
      * only for an owner key that is the artist's own identity, with a well-formed asset
      * reference. A backup that breaks them was not written by Sazanami and is rejected whole.
      * Whether a picture's provenance itself is complete is decided per picture at restore
-     * ([toSaved]); an incomplete one keeps that picture out of the restore.
+     * ([screen]); an incomplete one keeps that picture out of the restore.
      */
     fun validateStructure(assets: List<BackupVisualAsset>) {
         assets.forEach { asset ->

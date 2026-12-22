@@ -2,6 +2,7 @@ package io.github.rsgarrido.sazanami.widget
 
 import android.net.Uri
 import androidx.media3.common.Player
+import io.github.rsgarrido.sazanami.data.visual.VisualAssetOwnerType
 import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.player.ListeningMediaItemMetadata
 import java.net.URI
@@ -112,6 +113,24 @@ internal fun isWidgetHostArtworkUri(packageName: String, rawUri: String?): Boole
     if (uri.scheme != "content") return false
     return uri.authority == "$packageName.embeddedartwork" ||
         uri.authority == "$packageName.visualassets"
+}
+
+/**
+ * Whether the artwork of a stored snapshot may be displayed before playback publishes again. A
+ * snapshot names its image by URI only, so app-managed album artwork stored by a build that
+ * displays synthetic artwork (or by one that did not record it) could be synthetic: a build that
+ * displays none leaves it out, and the widget shows its placeholder until the next publication.
+ */
+internal fun isStoredWidgetArtworkDisplayable(
+    rawUri: String,
+    storedWithoutSynthetic: Boolean,
+    presentsSynthetic: Boolean
+): Boolean = presentsSynthetic || storedWithoutSynthetic || !isManagedAlbumArtworkUri(rawUri)
+
+private fun isManagedAlbumArtworkUri(rawUri: String): Boolean {
+    val namespace = runCatching { URI(rawUri).path }.getOrNull()?.trim('/')?.substringBefore('/')
+    return namespace == VisualAssetOwnerType.ALBUM_FRONT_ARTWORK.cacheNamespace ||
+        namespace == VisualAssetOwnerType.ALBUM_BACK_ARTWORK.cacheNamespace
 }
 
 internal fun Player.toNowPlayingWidgetSnapshot(

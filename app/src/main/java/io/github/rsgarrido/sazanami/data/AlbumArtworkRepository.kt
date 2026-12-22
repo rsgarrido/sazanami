@@ -8,28 +8,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /**
- * Where an online album artwork came from. Reserved for a later version, which defines the
- * payload format; nothing writes one yet. Every field is required together.
- */
-data class AlbumArtworkProvenanceRecord(
-    val sourceId: String,
-    val formatVersion: Int,
-    val payload: String
-) {
-    init {
-        require(sourceId.isNotBlank())
-        require(formatVersion > 0)
-        require(payload.isNotBlank())
-    }
-}
-
-/**
  * One side of one album's app-managed artwork.
  *
  * [descriptor] is null only for a stored row whose descriptor cannot be read; such a row is still
  * reported (so its asset is never lost track of) but cannot be written back as it is.
- * [hasUnreadableProvenance] marks a row whose recorded provenance cannot be read: it is never
- * treated, or rewritten, as manual artwork.
+ *
+ * [provenance] is set for artwork saved from an online source and null for manual artwork.
+ * [hasUnreadableProvenance] marks a row that records provenance which is incomplete, malformed or
+ * of an unknown source or version: it is never treated, or rewritten, as manual artwork.
  */
 data class AlbumArtworkAssignment(
     val albumKey: String,
@@ -37,7 +23,7 @@ data class AlbumArtworkAssignment(
     val assetReference: String,
     val updatedAt: Long,
     val descriptor: AlbumArtworkDescriptor?,
-    val provenance: AlbumArtworkProvenanceRecord? = null,
+    val provenance: SavedAlbumArtworkProvenance? = null,
     val hasUnreadableProvenance: Boolean = false
 ) {
     init {
@@ -65,6 +51,12 @@ data class AlbumArtworkBaseline(
 
 data class AlbumArtworkReplacementState(
     val current: AlbumArtworkAssignment?,
+    val baseline: AlbumArtworkBaseline
+)
+
+/** Every stored assignment and one side's baseline, as they were at the same moment. */
+data class AlbumArtworkReviewState(
+    val assignments: List<AlbumArtworkAssignment>,
     val baseline: AlbumArtworkBaseline
 )
 
@@ -169,6 +161,20 @@ class AlbumArtworkRepository(
             val current = dao.get(albumKey, side.name)
             AlbumArtworkReplacementState(
                 current = current?.toDomain(),
+                baseline = AlbumArtworkBaseline(albumKey, side, current?.assetReference, current?.updatedAt, transactions.restoreEpoch())
+            )
+        }
+
+    /**
+     * What a replacement of [side] of [albumKey] is planned from and shown to the user with. Read
+     * in one transaction, so the plan and the baseline that later guards it always agree.
+     */
+    suspend fun readForReview(albumKey: String, side: AlbumArtworkSide): AlbumArtworkReviewState =
+        transactions.inTransaction {
+            val rows = dao.getAll()
+            val current = rows.firstOrNull { it.albumKey == albumKey && it.side == side.name }
+            AlbumArtworkReviewState(
+                assignments = rows.mapNotNull { it.toDomain() },
                 baseline = AlbumArtworkBaseline(albumKey, side, current?.assetReference, current?.updatedAt, transactions.restoreEpoch())
             )
         }
@@ -287,11 +293,7 @@ class AlbumArtworkRepository(
 internal fun AlbumArtworkAssignmentEntity.toDomain(): AlbumArtworkAssignment? {
     val knownSide = AlbumArtworkSide.entries.firstOrNull { it.name == side } ?: return null
     val recordsProvenance = provenanceSourceId != null || provenanceFormatVersion != null || provenancePayload != null
-    val provenance = if (recordsProvenance) {
-        runCatching { AlbumArtworkProvenanceRecord(provenanceSourceId!!, provenanceFormatVersion!!, provenancePayload!!) }.getOrNull()
-    } else {
-        null
-    }
+    val provenance = SavedAlbumArtworkProvenanceFormat.decode(provenanceSourceId, provenanceFormatVersion, provenancePayload)
     return AlbumArtworkAssignment(
         albumKey = albumKey,
         side = knownSide,
@@ -322,6 +324,7 @@ private fun AlbumArtworkAssignmentEntity.readDescriptor(): AlbumArtworkDescripto
 internal fun AlbumArtworkAssignment.toEntity(): AlbumArtworkAssignmentEntity {
     require(!hasUnreadableProvenance) { "An assignment with unreadable provenance cannot be written" }
     val described = requireNotNull(descriptor) { "An assignment without a readable descriptor cannot be written" }
+    val recorded = provenance?.let(SavedAlbumArtworkProvenanceFormat::encode)
     return AlbumArtworkAssignmentEntity(
         albumKey = albumKey,
         side = side.name,
@@ -334,8 +337,8 @@ internal fun AlbumArtworkAssignment.toEntity(): AlbumArtworkAssignmentEntity {
         normalizedAlbumArtist = described.normalizedAlbumArtist,
         folderLocations = AlbumArtworkIdentities.encodeLocations(described.folderLocations),
         contentFingerprint = described.contentFingerprint,
-        provenanceSourceId = provenance?.sourceId,
-        provenanceFormatVersion = provenance?.formatVersion,
-        provenancePayload = provenance?.payload
+        provenanceSourceId = recorded?.sourceId,
+        provenanceFormatVersion = recorded?.formatVersion,
+        provenancePayload = recorded?.payload
     )
 }

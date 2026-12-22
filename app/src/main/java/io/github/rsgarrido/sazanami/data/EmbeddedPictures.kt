@@ -10,6 +10,7 @@ import org.jaudiotagger.tag.id3.ID3v22Tag
 import org.jaudiotagger.tag.id3.Id3SupportingTag
 import org.jaudiotagger.tag.id3.framebody.FrameBodyAPIC
 import org.jaudiotagger.tag.id3.framebody.FrameBodyPIC
+import org.jaudiotagger.tag.id3.valuepair.ImageFormats
 import org.jaudiotagger.tag.mp4.Mp4FieldKey
 import org.jaudiotagger.tag.mp4.Mp4Tag
 import org.jaudiotagger.tag.mp4.field.Mp4TagCoverField
@@ -102,7 +103,8 @@ internal object EmbeddedPictureInventory {
             )
             is FrameBodyPIC -> EmbeddedPictureEntry(
                 pictureType = body.pictureType,
-                mimeType = body.mimeType.orEmpty(),
+                // A three-letter image format instead of a MIME type; the body's own getMimeType() always throws.
+                mimeType = ImageFormats.getMimeTypeForFormat(body.formatType).orEmpty(),
                 description = body.description.orEmpty(),
                 data = if (body.isImageUrl) null else body.imageData ?: ByteArray(0),
                 linkedUrl = if (body.isImageUrl) body.imageUrl else null

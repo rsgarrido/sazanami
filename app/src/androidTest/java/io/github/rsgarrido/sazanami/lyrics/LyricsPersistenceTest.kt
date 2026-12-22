@@ -56,6 +56,26 @@ class LyricsPersistenceTest {
         assertNull(storage.find(target))
     }
 
+    @Test fun syntheticLyricsAreMarkedWithoutChangingTheirSourceRevisionOrRemoval() = runBlocking {
+        val target = song.toLyricsIdentity()
+        storage.commit(target, parser.parseSource("Made up words"), baseline())
+        val row = database.lyricsDao().overrides().single()
+        assertFalse((storage.find(target) as LyricsLookupResult.Found).lyrics.isSynthetic)
+        // As saved, and as restored from a backup.
+        listOf("synthetic:7", "synthetic").forEach { origin ->
+            database.lyricsDao().putOverride(row.copy(originId = origin))
+            val found = (storage.find(target) as LyricsLookupResult.Found).lyrics
+            assertTrue(found.isSynthetic)
+            assertEquals(LyricsSource.LocalOverride(row.id), found.source)
+            assertEquals(row.revision, found.revision)
+        }
+        database.lyricsDao().putOverride(row.copy(originId = "lrclib:3141"))
+        assertFalse((storage.find(target) as LyricsLookupResult.Found).lyrics.isSynthetic)
+        database.lyricsDao().putOverride(row.copy(originId = "synthetic:7"))
+        assertNull(storage.remove(target, baseline()))
+        assertNull(storage.find(target))
+    }
+
     @Test fun failedTransactionalReplacementPreservesPreviousOverrideAndDraft() = runBlocking {
         val target = song.toLyricsIdentity()
         storage.commit(target, parser.parseSource("Previous"), baseline())

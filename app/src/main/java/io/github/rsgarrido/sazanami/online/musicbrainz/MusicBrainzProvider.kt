@@ -10,9 +10,10 @@ import io.github.rsgarrido.sazanami.online.OnlineTransmittedData
 
 /**
  * MusicBrainz (musicbrainz.org), the open music encyclopedia, through its keyless JSON web
- * service. Only two read endpoints are used: artist search (GET /ws/2/artist?query=…) and artist
- * lookup with URL relationships (GET /ws/2/artist/{mbid}?inc=url-rels). No account, API key,
- * submission, tag, rating or collection endpoint is used.
+ * service. Only four read endpoints are used: artist search (GET /ws/2/artist?query=…), artist
+ * lookup with URL relationships (GET /ws/2/artist/{mbid}?inc=url-rels), release search
+ * (GET /ws/2/release?query=…) and release lookup (GET /ws/2/release/{mbid}?inc=…). No account,
+ * API key, submission, tag, rating or collection endpoint is used.
  *
  * This is the single MusicBrainz descriptor of the app. The throttle keeps its state per provider
  * id, so every feature that uses MusicBrainz shares one rate limit: a later feature is added to
@@ -25,6 +26,10 @@ import io.github.rsgarrido.sazanami.online.OnlineTransmittedData
  * (1 request per second on average per source IP, 503 when exceeded, and a User-Agent of the form
  * "Application/version ( contact )"). The core data used here (artist names, disambiguation,
  * type, country, area, life span and URL relationships) is published under CC0.
+ *
+ * That review covered the artist fields only. The release fields read for album artwork
+ * ([RELEASE_FEATURES]) and the release endpoints still have to be checked against the published
+ * terms before any build offers them; the album artwork availability offers them in none yet.
  */
 object MusicBrainzProvider {
     const val ID = "musicbrainz"
@@ -33,25 +38,36 @@ object MusicBrainzProvider {
 
     internal const val BASE_URL = "https://$HOST"
     internal const val ARTIST_PATH = "/ws/2/artist"
+    internal const val RELEASE_PATH = "/ws/2/release"
     internal const val JSON = "application/json"
 
-    /** Up to [MusicBrainzRequests.MAX_SEARCH_LIMIT] artists with aliases, tags and areas. */
+    /** Up to [MusicBrainzRequests.MAX_SEARCH_LIMIT] artists or releases with their nested details. */
     const val MAX_SEARCH_RESPONSE_BYTES = 512L * 1024L
 
-    /** One artist with all of its URL relationships, which can number in the hundreds. */
+    /**
+     * One artist with all of its URL relationships, which can number in the hundreds, or one
+     * release with its media and labels (never its recordings).
+     */
     const val MAX_LOOKUP_RESPONSE_BYTES = 1024L * 1024L
 
+    /** Consent to one of these features covers only its own kind of request, never the other. */
+    internal val ARTIST_FEATURES: Set<OnlineFeature> = setOf(OnlineFeature.ARTIST_PICTURES)
+    internal val RELEASE_FEATURES: Set<OnlineFeature> = setOf(OnlineFeature.ALBUM_ARTWORK)
+
     /** Every feature using MusicBrainz; they all share this descriptor's rate limit. */
-    internal val FEATURES: Set<OnlineFeature> = setOf(OnlineFeature.ARTIST_PICTURES)
+    internal val FEATURES: Set<OnlineFeature> = ARTIST_FEATURES + RELEASE_FEATURES
+
+    private val ARTIST_PATHS = setOf(ARTIST_PATH, "$ARTIST_PATH/")
+    private val RELEASE_PATHS = setOf(RELEASE_PATH, "$RELEASE_PATH/")
 
     val descriptor = OnlineProviderDescriptor(
         id = ID,
         displayName = DISPLAY_NAME,
         features = FEATURES,
-        // Exactly the search path and the lookup paths below it.
+        // Exactly the search paths and the lookup paths below them.
         endpointPolicy = OnlineEndpointPolicy(
             allowedHosts = setOf(HOST),
-            allowedPaths = mapOf(HOST to setOf(ARTIST_PATH, "$ARTIST_PATH/"))
+            allowedPaths = mapOf(HOST to ARTIST_PATHS + RELEASE_PATHS)
         ),
         // One request at a time, starting at least 1 s after the previous one started and 250 ms
         // after it finished, so slow responses never cause a burst. MusicBrainz answers 503 when
@@ -64,20 +80,24 @@ object MusicBrainzProvider {
             cooldownJitterRatio = 0.3,
             minGapAfterCompletionMillis = 250L
         ),
-        // What Sazanami sends: the artist name or search text the user confirmed, MusicBrainz
-        // identifiers of artists the user chose, and with every request its User-Agent and the
-        // device's IP address. Never file paths, local identifiers or listening history.
+        // What Sazanami sends: the artist name, album title or search text the user confirmed,
+        // MusicBrainz identifiers of artists and releases the user chose, and with every request
+        // its User-Agent and the device's IP address. Never file paths, local identifiers or
+        // listening history.
         transmittedData = setOf(
             OnlineTransmittedData.ARTIST_NAME,
+            OnlineTransmittedData.ALBUM_TITLE,
             OnlineTransmittedData.SEARCH_TEXT,
             OnlineTransmittedData.CATALOG_IDENTIFIERS,
             OnlineTransmittedData.APP_IDENTITY_AND_IP_ADDRESS
         ),
-        // Every field read here is MusicBrainz core data, dedicated to the public domain under
-        // CC0 1.0, which requires no attribution. Search responses also carry supplementary data
-        // (tags, ratings) under other terms; the parsers never read it, and no annotation, tag
-        // or rating endpoint is used. MusicBrainz identifiers are still kept with any picture
-        // found through them, so its source can always be traced and credited as a courtesy.
+        // Every artist field read here is MusicBrainz core data, dedicated to the public domain
+        // under CC0 1.0, which requires no attribution (release fields: see the checkpoint above).
+        // This describes MusicBrainz data only, never cover art. Search responses also carry
+        // supplementary data (tags, ratings) under other terms; the parsers never read it, and no
+        // annotation, tag or rating endpoint is used. MusicBrainz identifiers are still kept with
+        // any picture found through them, so its source can always be traced and credited as a
+        // courtesy.
         attribution = OnlineAttribution(
             sourceName = DISPLAY_NAME,
             sourceUrl = BASE_URL,
@@ -89,4 +109,8 @@ object MusicBrainzProvider {
         cachePolicy = OnlineSearchCachePolicy.Allowed,
         requiresIdentifyingUserAgent = true
     )
+
+    /** Artist requests cannot be redirected to a release, nor release requests to an artist. */
+    internal val artistEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to ARTIST_PATHS))
+    internal val releaseEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to RELEASE_PATHS))
 }

@@ -18,8 +18,9 @@ import kotlinx.coroutines.flow.Flow
  * locations and a content fingerprint), so that a later restore can rebind it conservatively. A
  * row whose album is not in the library is kept as it is (dormant), with its asset.
  *
- * The provenance columns are reserved for artwork saved from an online source in a later
- * version: all null for manual artwork, all set together otherwise. See
+ * The provenance columns are all null for manual artwork and all set together for artwork saved
+ * from an online source, in the format of
+ * [io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenanceFormat]. See
  * [io.github.rsgarrido.sazanami.data.AlbumArtworkRepository] for how rows are read and validated.
  */
 @Entity(tableName = "album_artwork_assignments", primaryKeys = ["albumKey", "side"])

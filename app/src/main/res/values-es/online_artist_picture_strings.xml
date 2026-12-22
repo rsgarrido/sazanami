@@ -133,6 +133,7 @@
     <string name="artist_picture_info_none">No hay ninguna imagen de artista. Se muestra la portada de un álbum.</string>
     <string name="artist_picture_info_online">Guardada desde Wikimedia Commons.</string>
     <string name="artist_picture_info_synthetic">Guardada desde resultados de prueba sintéticos en una compilación de depuración. No procede de Wikimedia Commons, y sus créditos y licencia son inventados.</string>
+    <string name="artist_picture_info_synthetic_hidden">Esta versión de Sazanami no la muestra, así que se ve otra imagen en su lugar. Puedes quitarla o reemplazarla.</string>
     <string name="artist_picture_info_unreadable">Esta imagen se guardó desde una fuente en línea, pero sus créditos no se pueden leer. Se sigue mostrando, pero no se incluye en las copias de seguridad. Quítala o reemplázala por otra imagen.</string>
     <string name="artist_picture_info_retrieved">Descargada: %1$s</string>
 
@@ -170,5 +171,10 @@
         <item quantity="one">%1$d imagen de artista en línea de esta copia no se restaurará porque sus créditos están incompletos o no son válidos.</item>
         <item quantity="many">%1$d imágenes de artistas en línea de esta copia no se restaurarán porque sus créditos están incompletos o no son válidos.</item>
         <item quantity="other">%1$d imágenes de artistas en línea de esta copia no se restaurarán porque sus créditos están incompletos o no son válidos.</item>
+    </plurals>
+    <plurals name="backup_artist_pictures_test_only">
+        <item quantity="one">%1$d imagen de artista de prueba de esta copia no se puede restaurar porque se creó con una versión de desarrollo de Sazanami.</item>
+        <item quantity="many">%1$d imágenes de artistas de prueba de esta copia no se pueden restaurar porque se crearon con una versión de desarrollo de Sazanami.</item>
+        <item quantity="other">%1$d imágenes de artistas de prueba de esta copia no se pueden restaurar porque se crearon con una versión de desarrollo de Sazanami.</item>
     </plurals>
 </resources>

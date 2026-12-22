@@ -150,6 +150,7 @@
     <string name="online_lyrics_write_permission_denied">A permissão para modificar o arquivo de música não foi concedida. Nada foi gravado.</string>
     <string name="online_lyrics_write_unsupported">Não é possível gravar letras no formato ou na estrutura interna deste arquivo. Nada foi gravado.</string>
     <string name="online_lyrics_write_unreadable">Não foi possível ler com segurança os metadados do arquivo de música. Nada foi gravado.</string>
+    <string name="online_lyrics_write_unreadable_picture">Não é possível ler uma parte dos metadados do arquivo de música, que pode incluir uma imagem, e ela poderia ser perdida. Nada foi gravado.</string>
     <string name="online_lyrics_write_unsupported_existing">O arquivo de música contém uma letra que o Sazanami não consegue substituir com segurança, como uma letra ID3 sincronizada. Nada foi gravado.</string>
     <string name="online_lyrics_write_ambiguous">O arquivo de música contém várias entradas de letra e não está claro qual substituir. Nada foi gravado.</string>
     <string name="online_lyrics_write_unavailable">O arquivo de música está ausente ou não pode ser identificado na sua biblioteca. Nada foi gravado.</string>

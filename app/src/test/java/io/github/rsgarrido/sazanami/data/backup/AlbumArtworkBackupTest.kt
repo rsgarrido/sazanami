@@ -6,14 +6,18 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.identities
 import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.identityOf
 import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.song
 import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
-import io.github.rsgarrido.sazanami.data.AlbumArtworkProvenanceRecord
 import io.github.rsgarrido.sazanami.data.AlbumArtworkRebinding.Evidence
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.BACK
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.FRONT
+import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenance
+import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenanceFixtures.provenance
+import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenanceFixtures.synthetic
 import io.github.rsgarrido.sazanami.data.backup.AlbumArtworkBackup.Decision
 import io.github.rsgarrido.sazanami.data.backup.AlbumArtworkBackup.Rejection
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetOwnerType
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -22,7 +26,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Schema 21 album artwork entries, and how a restore decides what to do with each one. */
+/** Album artwork entries (schema 21, provenance from 22), and how a restore decides what to do with each one. */
 class AlbumArtworkBackupTest {
     private fun albumSongs(
         folder: String = "Music/Artist/Album",
@@ -47,11 +51,28 @@ class AlbumArtworkBackupTest {
 
     private val original = identityOf(albumSongs())
 
-    private fun entry(identity: AlbumArtworkIdentity, side: AlbumArtworkSide, reference: String = "${side.name.lowercase()}-1.image") =
-        checkNotNull(AlbumArtworkBackup.metadataFor(AlbumArtworkAssignment(identity.ownerKey, side, reference, 1L, identity.descriptor)))
+    private fun entry(
+        identity: AlbumArtworkIdentity,
+        side: AlbumArtworkSide,
+        reference: String = "${side.name.lowercase()}-1.image",
+        provenance: SavedAlbumArtworkProvenance? = null
+    ) = checkNotNull(
+        AlbumArtworkBackup.metadataFor(AlbumArtworkAssignment(identity.ownerKey, side, reference, 1L, identity.descriptor, provenance))
+    )
 
-    private fun plan(vararg entries: BackupVisualAsset, library: List<AlbumArtworkIdentity>, withImages: Boolean = true) =
-        AlbumArtworkBackup.plan(entries.toList(), hasImages = { withImages }, library = library)
+    private fun plan(
+        vararg entries: BackupVisualAsset,
+        library: List<AlbumArtworkIdentity>,
+        withImages: Boolean = true,
+        restoresSynthetic: Boolean = false
+    ) = AlbumArtworkBackup.plan(entries.toList(), hasImages = { withImages }, library = library, restoresSynthetic = restoresSynthetic)
+
+    private val Decision.provenance: SavedAlbumArtworkProvenance?
+        get() = when (this) {
+            is Decision.Apply -> entry.provenance
+            is Decision.KeepDormant -> entry.provenance
+            is Decision.Reject -> error("Rejected: $reason")
+        }
 
     private fun backupWith(vararg assets: BackupVisualAsset, schemaVersion: Int = AppBackupJson.CURRENT_SCHEMA_VERSION): AppBackup {
         val base = AppBackup(
@@ -77,16 +98,150 @@ class AlbumArtworkBackupTest {
     }
 
     @Test
-    fun aSchema21BackupRoundTripsItsAlbumArtwork() {
+    fun manualAlbumArtworkRoundTripsWithoutProvenance() {
         val encoded = AppBackupJson.encodeBackup(backupWith(entry(original, FRONT), entry(original, BACK, "back-7.image")))
         assertTrue(encoded.contains("\"schemaVersion\":${AppBackupJson.CURRENT_SCHEMA_VERSION}"))
         val decoded = AppBackupJson.decodeBackup(encoded)
-        assertEquals(21, decoded.schemaVersion)
+        assertEquals(22, decoded.schemaVersion)
         assertTrue(decoded.includesAlbumArtwork)
         assertEquals(listOf(entry(original, FRONT), entry(original, BACK, "back-7.image")), decoded.visualAssets)
-        val restored = decoded.visualAssets.map { checkNotNull(AlbumArtworkBackup.entryOrNull(it)) }
+        val restored = plan(*decoded.visualAssets.toTypedArray(), library = listOf(original)).decisions.map { (it as Decision.Apply).entry }
         assertEquals(listOf(FRONT, BACK), restored.map { it.side })
         assertEquals(original.descriptor, restored.first().descriptor)
+        assertTrue(restored.all { it.provenance == null })
+    }
+
+    @Test
+    fun aSchema22ArchiveRoundTripsEachSidesProvenance() {
+        val front = entry(original, FRONT, provenance = provenance(types = listOf("Back")))
+        val back = entry(original, BACK)
+        val absent = entry(identityOf(albumSongs(folder = "Music/Gone/Album", album = "Gone", titlePrefix = "Gone", idBase = 200)), BACK, provenance = provenance(comment = null))
+        val output = ByteArrayOutputStream()
+        val written = backupWith(front, back, absent)
+        BackupArchive.write(written.copy(visualAssetPayloads = written.visualAssets.map { BackupVisualAssetPayload(it, byteArrayOf(1), byteArrayOf(2)) }), output)
+        val read = BackupArchive.read(ByteArrayInputStream(output.toByteArray()))
+        assertEquals(written.visualAssets, read.visualAssetPayloads.map { it.metadata })
+
+        val decisions = plan(*read.visualAssets.toTypedArray(), library = listOf(original)).decisions
+        assertTrue(decisions[0] is Decision.Apply && decisions[1] is Decision.Apply)
+        assertEquals(provenance(types = listOf("Back")), decisions[0].provenance)
+        assertNull("Manual artwork stays manual", decisions[1].provenance)
+        assertTrue("Its album is not in the library", decisions[2] is Decision.KeepDormant)
+        assertEquals(provenance(comment = null), decisions[2].provenance)
+    }
+
+    @Test
+    fun aSchema21BackupIsStillRestoredAsManualArtwork() {
+        val json = AppBackupJson.encodeBackup(backupWith(entry(original, FRONT), entry(original, BACK), schemaVersion = 21))
+        // As schema 21 wrote it: the field did not exist.
+        val written = json.replace(",\"albumArtworkProvenance\":null", "")
+        assertFalse(written.contains("albumArtworkProvenance"))
+        val decoded = AppBackupJson.decodeBackup(written)
+        assertEquals(AppBackupJson.CURRENT_SCHEMA_VERSION, decoded.schemaVersion)
+        assertTrue(decoded.includesAlbumArtwork)
+        val decisions = plan(*decoded.visualAssets.toTypedArray(), library = listOf(original)).decisions
+        assertEquals(2, decisions.size)
+        decisions.forEach { assertNull(it.provenance) }
+    }
+
+    @Test
+    fun anOlderBackupClaimingAlbumArtworkProvenanceIsRejected() {
+        val claims = listOf(
+            entry(original, FRONT, provenance = provenance()),
+            // Even one that records nothing readable is a claim, never manual artwork.
+            entry(original, FRONT).copy(albumArtworkProvenance = BackupAlbumArtworkProvenance()),
+            // Schema 14 and earlier drop their visual assets when migrated: the claim is seen first.
+            BackupVisualAsset(
+                VisualAssetOwnerType.ARTIST_IMAGE.name, "artist_key", "artist-1.image", "artist", "a", "b",
+                albumArtworkProvenance = BackupAlbumArtworkProvenance()
+            )
+        )
+        for (schema in listOf(14, 19, 20, 21)) claims.forEach { claim ->
+            val encoded = AppBackupJson.encodeBackup(backupWith(claim, schemaVersion = schema))
+            val failure = assertThrows("Schema $schema", IllegalArgumentException::class.java) { AppBackupJson.decodeBackup(encoded) }
+            assertEquals("Sazanami backup schema $schema cannot contain online album artwork provenance.", failure.message)
+        }
+    }
+
+    @Test
+    fun albumArtworkProvenanceOnAnotherAssetIsRejected() {
+        val recorded = entry(original, FRONT, provenance = provenance()).albumArtworkProvenance
+        listOf(VisualAssetOwnerType.ARTIST_IMAGE, VisualAssetOwnerType.PLAYLIST_IMAGE).forEach { type ->
+            val other = BackupVisualAsset(type.name, "7", "other-1.image", "artist", "a", "b", albumArtworkProvenance = recorded)
+            assertThrows(IllegalArgumentException::class.java) {
+                AppBackupJson.decodeBackup(AppBackupJson.encodeBackup(backupWith(other)))
+            }
+        }
+    }
+
+    // ---- Provenance ----
+
+    @Test
+    fun unreadableProvenanceLeavesOutThatSideOnly() {
+        val online = entry(original, FRONT, provenance = provenance())
+        val recorded = checkNotNull(online.albumArtworkProvenance)
+        val back = entry(original, BACK)
+        listOf(
+            BackupAlbumArtworkProvenance(),
+            recorded.copy(sourceId = null),
+            recorded.copy(sourceId = "future_source"),
+            recorded.copy(formatVersion = 2),
+            recorded.copy(payload = null),
+            recorded.copy(payload = "{}"),
+            recorded.copy(payload = recorded.payload!!.replace("\"width\":1200", "\"width\":0"))
+        ).forEach { damaged ->
+            assertFalse(damaged == recorded)
+            // It still decodes, so the rest of the backup is restored and the user is told.
+            val decoded = AppBackupJson.decodeBackup(
+                AppBackupJson.encodeBackup(backupWith(online.copy(albumArtworkProvenance = damaged), back))
+            )
+            val result = plan(*decoded.visualAssets.toTypedArray(), library = listOf(original))
+            assertEquals("$damaged", 1, result.rejected(Rejection.UNREADABLE_PROVENANCE))
+            assertEquals(BACK, result.decisions.filterIsInstance<Decision.Apply>().single().entry.side)
+        }
+    }
+
+    @Test
+    fun syntheticArtworkIsRestoredOnlyWhereItIsAllowed() {
+        val made = entry(original, FRONT, provenance = synthetic())
+        val real = entry(original, BACK, provenance = provenance())
+        val absent = entry(identityOf(albumSongs(folder = "Music/Gone/Album", album = "Gone", titlePrefix = "Gone", idBase = 210)), FRONT, provenance = synthetic())
+
+        val debug = plan(made, real, absent, library = listOf(original), restoresSynthetic = true)
+        assertEquals(2 to 1, debug.applied to debug.dormant)
+        assertEquals(synthetic(), debug.decisions[0].provenance)
+        assertEquals(synthetic(), debug.decisions[2].provenance)
+
+        // Release and benchmark builds: neither applied nor kept dormant.
+        val release = plan(made, real, absent, library = listOf(original), restoresSynthetic = false)
+        assertEquals(2, release.rejected(Rejection.SYNTHETIC))
+        assertEquals(1 to 0, release.applied to release.dormant)
+    }
+
+    @Test
+    fun leftOutArtworkNeverCompetesWithWhatIsRestored() {
+        val made = entry(original, FRONT, "synthetic.image", synthetic())
+        val damaged = entry(original, FRONT, "damaged.image", provenance())
+            .copy(albumArtworkProvenance = BackupAlbumArtworkProvenance())
+        val result = plan(made, damaged, entry(original, FRONT, "manual.image"), library = listOf(original))
+        assertEquals("manual.image", result.decisions.filterIsInstance<Decision.Apply>().single().metadata.assetReference)
+        assertEquals(0, result.rejected(Rejection.CONFLICT))
+    }
+
+    @Test
+    fun theSummaryAnnouncesWhatEachBuildWillLeaveOut() {
+        val made = entry(original, FRONT, provenance = synthetic())
+        val damaged = entry(original, BACK, provenance = provenance())
+            .copy(albumArtworkProvenance = BackupAlbumArtworkProvenance("future_source", 1, "{}"))
+        val backup = backupWith(made, damaged, entry(original, BACK, "no-image.image")).copy(
+            visualAssetPayloads = listOf(made, damaged).map { BackupVisualAssetPayload(it, ByteArray(1), ByteArray(1)) }
+        )
+        val release = backup.toBackupRestoreSummary(restoresSyntheticArtwork = false)
+        assertEquals(3, release.albumArtworkCount)
+        assertEquals(1, release.albumArtworkUnrestorableCount)
+        assertEquals(1, release.albumArtworkUnreadableProvenanceCount)
+        assertEquals(1, release.albumArtworkSyntheticCount)
+        assertEquals(0, backup.toBackupRestoreSummary(restoresSyntheticArtwork = true).albumArtworkSyntheticCount)
     }
 
     @Test
@@ -131,11 +286,9 @@ class AlbumArtworkBackupTest {
 
     @Test
     fun onlyRepresentableAssignmentsAreExported() {
-        val online = AlbumArtworkAssignment(original.ownerKey, FRONT, "f.image", 1L, original.descriptor, AlbumArtworkProvenanceRecord("source", 1, "{}"))
         val unreadableProvenance = AlbumArtworkAssignment(original.ownerKey, FRONT, "f.image", 1L, original.descriptor, hasUnreadableProvenance = true)
         val unreadableDescriptor = AlbumArtworkAssignment(original.ownerKey, FRONT, "f.image", 1L, null)
-        assertNull("Online artwork is never exported as manual", AlbumArtworkBackup.metadataFor(online))
-        assertNull(AlbumArtworkBackup.metadataFor(unreadableProvenance))
+        assertNull("Never exported as manual artwork instead", AlbumArtworkBackup.metadataFor(unreadableProvenance))
         assertNull(AlbumArtworkBackup.metadataFor(unreadableDescriptor))
         assertNotNull(AlbumArtworkBackup.metadataFor(AlbumArtworkAssignment(original.ownerKey, BACK, "b.image", 1L, original.descriptor)))
     }

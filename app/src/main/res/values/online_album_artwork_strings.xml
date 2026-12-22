@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Online features settings: album artwork category and its provider disclosure. -->
+    <string name="online_settings_album_artwork">Album artwork</string>
+    <string name="online_settings_album_artwork_summary">Find front and back covers on MusicBrainz and the Cover Art Archive from an album\'s artwork controls. Searches happen only when you start them.</string>
+    <string name="online_album_artwork_disclosure_title">Turn on album artwork search?</string>
+    <string name="online_album_artwork_disclosure_providers">Albums are searched on MusicBrainz (musicbrainz.org). Their artwork is listed by the Cover Art Archive (coverartarchive.org), and the images are stored by the Internet Archive (archive.org). These are third-party online services.</string>
+    <string name="online_album_artwork_disclosure_user_initiated">A search happens only when you start one from an album\'s artwork controls. Turning this on doesn\'t search anything.</string>
+    <string name="online_album_artwork_disclosure_sent">Each search sends MusicBrainz the album title and artist in the search fields, which you can edit first. When you choose a release, its identifier is sent to MusicBrainz and the Cover Art Archive. When you choose an image, the identifiers of the release and the image are sent to the Cover Art Archive and the Internet Archive to download it.</string>
+    <string name="online_album_artwork_disclosure_connection">Like any website, these services also receive ordinary connection information, such as your IP address and that the request comes from Sazanami.</string>
+    <string name="online_album_artwork_disclosure_not_uploaded">Your music files, file paths, existing artwork, listening history and device identifiers are not uploaded.</string>
+    <string name="online_album_artwork_disclosure_provider_policies">What MusicBrainz, the Cover Art Archive and the Internet Archive record or keep about the requests they receive is up to them, not Sazanami.</string>
+    <string name="online_album_artwork_disclosure_rights">Album artwork is usually protected by copyright. The MusicBrainz community checks which release an image belongs to. That isn\'t permission from whoever owns the rights to it.</string>
+    <string name="online_album_artwork_disclosure_offline">Artwork you choose to save stays available offline, even if you turn this off later.</string>
+    <string name="online_album_artwork_internet_archive_privacy_link">Open the Internet Archive\'s terms and privacy policy in your browser</string>
+
+    <!-- Entry points in album artwork management, and where online artwork came from. -->
+    <string name="album_artwork_find_online">Find artwork online</string>
+    <string name="album_artwork_info">Artwork info</string>
+    <string name="album_artwork_action_for_side">%1$s: %2$s</string>
+    <string name="album_artwork_source_online">Saved in Sazanami from an online source</string>
+    <string name="album_artwork_source_synthetic">Saved in Sazanami from synthetic test results</string>
+    <string name="album_artwork_synthetic_hidden">A test image made by a development version of Sazanami is saved for this side. This version doesn\'t display it. You can remove or replace it.</string>
+
+    <!-- Artwork info: only what was recorded when the image was saved. Never states an author, a license or a permission. -->
+    <string name="album_artwork_info_online">Saved from MusicBrainz and the Cover Art Archive.</string>
+    <string name="album_artwork_info_synthetic">Saved from synthetic test results in a debug build. It doesn\'t come from MusicBrainz or the Cover Art Archive, and its release and image don\'t exist there.</string>
+    <string name="album_artwork_info_unreadable">This artwork was saved from an online source, but what was recorded about it can\'t be read. It is still shown, but it isn\'t included in backups. Remove it or replace it with another image.</string>
+    <string name="album_artwork_info_saved_as">Saved as: %1$s</string>
+    <string name="album_artwork_info_types">Reported as: %1$s</string>
+    <string name="album_artwork_info_types_none">Reported as: not stated</string>
+    <string name="album_artwork_info_comment">Catalog comment: %1$s</string>
+    <string name="album_artwork_info_approved">The MusicBrainz community accepted this image for this release. That isn\'t permission from whoever owns the rights to it.</string>
+    <string name="album_artwork_info_rights">Sazanami has no information about its author, license or copyright.</string>
+    <string name="album_artwork_info_downloaded">Downloaded image: %1$s, %2$d × %3$d</string>
+    <string name="album_artwork_info_acquired">Downloaded on: %1$s</string>
+    <string name="album_artwork_info_copy_note">Sazanami keeps a resized and re-encoded copy.</string>
+    <string name="album_artwork_info_release">Release identifier: %1$s</string>
+    <string name="album_artwork_info_image">Image identifier: %1$s</string>
+    <string name="album_artwork_info_open_release">View the release in your browser</string>
+    <string name="album_artwork_info_open_artwork">View the release\'s artwork in your browser</string>
+
+    <!-- Image types as the Cover Art Archive names them. A type that is not listed here is shown as stated. -->
+    <string name="album_artwork_type_front">Front</string>
+    <string name="album_artwork_type_back">Back</string>
+    <string name="album_artwork_type_booklet">Booklet</string>
+    <string name="album_artwork_type_medium">Medium</string>
+    <string name="album_artwork_type_tray">Tray</string>
+    <string name="album_artwork_type_obi">Obi strip</string>
+    <string name="album_artwork_type_spine">Spine</string>
+    <string name="album_artwork_type_track">Track</string>
+    <string name="album_artwork_type_liner">Liner</string>
+    <string name="album_artwork_type_sticker">Sticker</string>
+    <string name="album_artwork_type_poster">Poster</string>
+    <string name="album_artwork_type_watermark">Watermark</string>
+    <string name="album_artwork_type_raw">Raw or unedited</string>
+    <string name="album_artwork_type_matrix">Matrix or runout</string>
+    <string name="album_artwork_type_top">Top</string>
+    <string name="album_artwork_type_bottom">Bottom</string>
+    <string name="album_artwork_type_panel">Panel</string>
+    <string name="album_artwork_type_other">Other</string>
+
+    <!-- Search interface: releases. -->
+    <string name="online_album_artwork_title">Find album artwork</string>
+    <string name="online_album_artwork_close">Close album artwork search</string>
+    <string name="online_album_artwork_for_front">Front cover for</string>
+    <string name="online_album_artwork_for_back">Back cover for</string>
+    <string name="online_album_artwork_field_title">Album title</string>
+    <string name="online_album_artwork_field_artist">Artist (optional)</string>
+    <string name="online_album_artwork_idle">Check the album title and artist, then search. Nothing is sent until you do.</string>
+    <string name="online_album_artwork_searching">Searching releases…</string>
+    <string name="online_album_artwork_no_results">No releases found. Try another spelling, a shorter title or no artist.</string>
+    <string name="online_album_artwork_truncated">Only the first releases are shown. Edit the title or artist to narrow the search.</string>
+    <string name="online_album_artwork_not_authorized">Album artwork search is turned off. Turn it on in Online features settings.</string>
+    <string name="online_album_artwork_provider_rejected">The service couldn\'t process this request. Edit the search and try again.</string>
+    <string name="online_album_artwork_problem_title">Enter an album title to search.</string>
+    <string name="online_album_artwork_problem_too_long">The album title or artist is too long.</string>
+    <string name="online_album_artwork_problem_characters">The album title or artist contains characters that can\'t be searched.</string>
+    <string name="online_album_artwork_choose_release_hint">Choose the release that matches your album to see its artwork. Nothing is looked up until you do.</string>
+    <string name="online_album_artwork_release_attribution">Release data: MusicBrainz</string>
+    <string name="online_album_artwork_release_edition">Edition: %1$s</string>
+    <string name="online_album_artwork_release_label">Label: %1$s</string>
+    <string name="online_album_artwork_release_barcode">Barcode: %1$s</string>
+    <string name="online_album_artwork_release_media_count">%1$d × %2$s</string>
+    <string name="online_album_artwork_release_no_details">No other details are stated for this release.</string>
+    <string name="online_album_artwork_country_worldwide">Worldwide</string>
+    <string name="online_album_artwork_country_europe">Europe</string>
+    <string name="online_album_artwork_status_official">Official</string>
+    <string name="online_album_artwork_status_promotion">Promotional</string>
+    <string name="online_album_artwork_status_bootleg">Bootleg</string>
+    <string name="online_album_artwork_status_pseudo">Alternate listing</string>
+
+    <!-- Search interface: artwork of the chosen release. -->
+    <string name="online_album_artwork_back_to_releases">Back to releases</string>
+    <string name="online_album_artwork_artwork_loading">Looking up artwork…</string>
+    <string name="online_album_artwork_artwork_cancelled">Artwork lookup cancelled.</string>
+    <string name="online_album_artwork_choose_artwork_hint">Images aren\'t shown in this list. One is downloaded only when you choose it.</string>
+    <string name="online_album_artwork_approval_note">Only images accepted by the MusicBrainz community are offered. That isn\'t permission from whoever owns the rights to them.</string>
+    <string name="online_album_artwork_candidate">Image %1$d of %2$d</string>
+    <string name="online_album_artwork_candidate_size">Preview up to %1$d pixels</string>
+    <string name="online_album_artwork_main_front">The release\'s main front cover</string>
+    <string name="online_album_artwork_main_back">The release\'s main back cover</string>
+    <string name="online_album_artwork_not_reported_front">Not reported as a front cover</string>
+    <string name="online_album_artwork_not_reported_back">Not reported as a back cover</string>
+    <string name="online_album_artwork_unavailable_release">This release is no longer on MusicBrainz.</string>
+    <string name="online_album_artwork_unavailable_replaced">MusicBrainz answered with a different release, so its artwork isn\'t offered. Search again and choose a release.</string>
+    <string name="online_album_artwork_unavailable_withdrawn">This release\'s artwork was withdrawn.</string>
+    <string name="online_album_artwork_unavailable_none">No artwork is listed for this release. Another edition may have some.</string>
+    <string name="online_album_artwork_unavailable_withheld">This release has images, but none of them can be offered.</string>
+    <string name="online_album_artwork_artwork_truncated">This release has more images than are shown.</string>
+    <string name="online_album_artwork_artwork_skipped">Some images\' details couldn\'t be read, so they were left out.</string>
+
+    <!-- Search interface: preview. -->
+    <string name="online_album_artwork_back_to_artwork">Back to images</string>
+    <string name="online_album_artwork_preview_description">Preview of the chosen image. %1$s</string>
+    <string name="online_album_artwork_preview_decoding">Preparing preview…</string>
+    <string name="online_album_artwork_preview_unreadable">This image can\'t be displayed on this device, so it can\'t be saved. Choose another one.</string>
+    <string name="online_album_artwork_preview_rejected">This image can\'t be used because the file that arrived isn\'t a valid image.</string>
+    <string name="online_album_artwork_preview_not_found">This image is no longer available. Choose another one.</string>
+    <string name="online_album_artwork_preview_expired">This preview is no longer available, and nothing was saved from it. Download it again to continue.</string>
+    <string name="online_album_artwork_download_again">Download again</string>
+
+    <!-- Search interface: review and saving. -->
+    <string name="online_album_artwork_save_front">Save in Sazanami as front cover</string>
+    <string name="online_album_artwork_save_back">Save in Sazanami as back cover</string>
+    <string name="online_album_artwork_reviewing">Checking the current artwork…</string>
+    <string name="online_album_artwork_saved_front">Saved. This is now the album\'s front cover, offline too.</string>
+    <string name="online_album_artwork_saved_back">Saved. This is now the album\'s back cover, offline too.</string>
+    <string name="online_album_artwork_review_title_front">Save as front cover?</string>
+    <string name="online_album_artwork_review_title_back">Save as back cover?</string>
+    <string name="online_album_artwork_review_album">Album: %1$s</string>
+    <string name="online_album_artwork_review_confirm_each">Confirm each point to save:</string>
+    <string name="online_album_artwork_accept_replace_front">Delete the front cover saved in Sazanami for this album and use this image instead</string>
+    <string name="online_album_artwork_accept_replace_back">Delete the back cover saved in Sazanami for this album and use this image instead</string>
+    <string name="online_album_artwork_accept_occupant">Permanently delete the other album\'s image</string>
+    <string name="online_album_artwork_accept_side_front">Save it as the front cover even though it isn\'t reported as one</string>
+    <string name="online_album_artwork_accept_side_back">Save it as the back cover even though it isn\'t reported as one</string>
+    <string name="online_album_artwork_not_saved_source">Images from this source can\'t be saved in this version of Sazanami. Nothing was saved.</string>
+    <string name="online_album_artwork_not_saved_not_authorized">Album artwork search was turned off. Nothing was saved.</string>
+    <string name="online_album_artwork_not_saved_preview">The preview is no longer available. Nothing was saved. Download it again to continue.</string>
+    <string name="online_album_artwork_not_saved_altered">The downloaded file is no longer the image that was checked. Nothing was saved. Download it again to continue.</string>
+    <string name="online_album_artwork_not_saved_provenance">Where this image comes from can\'t be recorded, so it wasn\'t saved. Choose another one.</string>
+    <string name="online_album_artwork_not_saved_image">The image couldn\'t be processed. Nothing was saved.</string>
+    <string name="online_album_artwork_not_saved_album">This album changed in your library. Nothing was saved.</string>
+    <string name="online_album_artwork_not_saved_changed">The current artwork changed after you reviewed it. Nothing was saved. Try again to review it.</string>
+    <string name="online_album_artwork_not_saved_concurrent">A more recent change to this artwork took its place. Nothing was saved.</string>
+    <string name="online_album_artwork_not_saved_restored">A backup was restored in the meantime. Nothing was saved.</string>
+    <string name="online_album_artwork_not_saved_stale">This review is no longer current. Nothing was saved. Try again.</string>
+    <string name="online_album_artwork_not_saved_busy">Another image is still being saved. Try again in a moment.</string>
+    <string name="online_album_artwork_not_saved_cancelled">Saving was cancelled. Nothing was saved.</string>
+    <string name="online_album_artwork_not_saved_storage">The artwork couldn\'t be saved. Try again.</string>
+
+    <!-- Search interface: embedding in music files, which is separate from saving in Sazanami. -->
+    <string name="online_album_artwork_embed_action">Embed in music files</string>
+    <string name="online_album_artwork_embed_action_note">Saving keeps a copy in Sazanami and leaves your music files alone. Embedding writes the image into the music files you choose, and saves nothing in Sazanami.</string>
+    <string name="online_album_artwork_embed_reviewing">Checking this album\'s music files…</string>
+    <string name="online_album_artwork_embed_title">Embed as front cover?</string>
+    <string name="online_album_artwork_embed_title_back">Embed as back cover?</string>
+    <string name="online_album_artwork_embed_body">This exact image (%1$s, %2$d × %3$d) will be written into the music files you choose. Their back covers, other pictures, tags and audio are kept.</string>
+    <string name="online_album_artwork_embed_body_back">This exact image (%1$s, %2$d × %3$d) will be written into the music files you choose. Their front covers, other pictures, tags and audio are kept.</string>
+    <string name="online_album_artwork_embed_saved_note">Artwork saved in Sazanami isn\'t changed. If this album has a front cover saved there, Sazanami keeps showing that one.</string>
+    <string name="online_album_artwork_embed_saved_note_back">Artwork saved in Sazanami isn\'t changed. If this album has a back cover saved there, Sazanami keeps showing that one.</string>
+    <string name="online_album_artwork_embed_formats">Supported files: MP3, FLAC, M4A, MP4, WAV, AIFF and Ogg Vorbis. A file that can\'t be changed safely is left as it is.</string>
+    <string name="online_album_artwork_embed_formats_back">Supported files: MP3 and FLAC that already have an embedded front cover. A file that can\'t be changed safely is left as it is.</string>
+    <string name="online_album_artwork_embed_needs_front">Files without an embedded front cover can\'t be changed: players that show the first picture they find would show the back cover as the front. Embed a front cover in them first.</string>
+    <string name="online_album_artwork_embed_one_by_one">Files are changed one at a time. If you stop, the ones already changed stay changed.</string>
+    <string name="online_album_artwork_embed_replacing_none">None of the chosen files has a front cover to replace.</string>
+    <string name="online_album_artwork_embed_replacing_none_back">None of the chosen files has a back cover to replace.</string>
+    <string name="online_album_artwork_embed_confirm_each">Confirm each point to continue:</string>
+    <string name="online_album_artwork_embed_accept_replace">Replace the front covers embedded in the chosen files. Sazanami doesn\'t keep a copy of them</string>
+    <string name="online_album_artwork_embed_accept_replace_back">Replace the back covers embedded in the chosen files. Sazanami doesn\'t keep a copy of them</string>
+    <string name="online_album_artwork_embed_accept_side">Embed it as the front cover even though it isn\'t reported as one</string>
+    <string name="online_album_artwork_embed_accept_side_back">Embed it as the back cover even though it isn\'t reported as one</string>
+    <string name="online_album_artwork_embed_accept_synthetic">Make this synthetic test artwork part of the chosen music files. Nothing in them will mark it as test artwork, and Sazanami can\'t identify it there later</string>
+    <string name="online_album_artwork_embed_tracks">Tracks</string>
+    <string name="online_album_artwork_embed_all_tracks">All tracks that can be changed</string>
+    <string name="online_album_artwork_embed_track_front">%1$s · Has a front cover</string>
+    <string name="online_album_artwork_embed_track_no_front">%1$s · No front cover</string>
+    <string name="online_album_artwork_embed_track_back">%1$s · Has a back cover</string>
+    <string name="online_album_artwork_embed_track_no_back">%1$s · No back cover</string>
+    <string name="online_album_artwork_embed_track_unsupported">%1$s · Format not supported</string>
+    <string name="online_album_artwork_embed_track_missing">%1$s · File not found</string>
+    <string name="online_album_artwork_embed_track_unreadable">%1$s · File can\'t be read</string>
+    <string name="online_album_artwork_embed_track_recovery">%1$s · An interrupted write has to be resolved first</string>
+    <string name="online_album_artwork_embed_track_needs_front">%1$s · No embedded front cover, which is needed first</string>
+    <string name="online_album_artwork_embed_track_ambiguous">%1$s · Embedded pictures can\'t be told apart or read</string>
+    <string name="online_album_artwork_embed_awaiting_access">Waiting for permission to change the files…</string>
+    <string name="online_album_artwork_embed_stop">Stop</string>
+    <string name="online_album_artwork_embed_stopping">Stopping. The current file is finished safely first…</string>
+    <string name="online_album_artwork_embed_closed_title">Embedding results</string>
+    <string name="online_album_artwork_embed_finished">Finished. Each file\'s result is listed below.</string>
+    <string name="online_album_artwork_embed_finished_stopped">Stopped. Files already changed stay changed.</string>
+    <string name="online_album_artwork_embed_finished_not_authorized">Album artwork search was turned off, so the remaining files weren\'t processed. Files already changed stay changed.</string>
+    <string name="online_album_artwork_embed_finished_early">Something went wrong, so the remaining files weren\'t processed. Files already changed stay changed.</string>
+    <string name="online_album_artwork_embed_library_pending">The library hasn\'t finished reading the changed files again. Run Scan library if the new artwork doesn\'t appear.</string>
+    <string name="online_album_artwork_embed_result_written">Embedded and verified: %1$d</string>
+    <string name="online_album_artwork_embed_result_unchanged">Already had this image: %1$d</string>
+    <string name="online_album_artwork_embed_result_missing">File not found: %1$d</string>
+    <string name="online_album_artwork_embed_result_changed">Changed since the review, not modified: %1$d</string>
+    <string name="online_album_artwork_embed_result_unsupported">Format or layout not supported, not modified: %1$d</string>
+    <string name="online_album_artwork_embed_result_ambiguous">Front cover can\'t be told apart from other pictures, not modified: %1$d</string>
+    <string name="online_album_artwork_embed_result_picture_unreadable">An embedded picture can\'t be read and could be lost, not modified: %1$d</string>
+    <string name="online_album_artwork_embed_result_needs_front">No embedded front cover, not modified: %1$d</string>
+    <string name="online_album_artwork_embed_result_not_verified">Change couldn\'t be verified, not modified: %1$d</string>
+    <string name="online_album_artwork_embed_result_in_use">In use by playback, not modified: %1$d</string>
+    <string name="online_album_artwork_embed_result_permission">No permission to write, not modified: %1$d</string>
+    <string name="online_album_artwork_embed_result_recovery_pending">Interrupted write to resolve first, not modified: %1$d</string>
+    <string name="online_album_artwork_embed_result_cancelled">Not processed: %1$d</string>
+    <string name="online_album_artwork_embed_result_write_failed">Change couldn\'t be prepared, not modified: %1$d</string>
+    <string name="online_album_artwork_embed_result_restored">Failed, original restored and verified: %1$d</string>
+    <string name="online_album_artwork_embed_result_recovery_required">Failed and may be damaged, a copy of the original was kept for recovery: %1$d</string>
+    <string name="online_album_artwork_embed_problem_source">Images from this source can\'t be embedded in this version of Sazanami. No music file was changed.</string>
+    <string name="online_album_artwork_embed_problem_not_authorized">Album artwork search was turned off. No music file was changed.</string>
+    <string name="online_album_artwork_embed_problem_preview">The preview is no longer available. No music file was changed. Download it again to continue.</string>
+    <string name="online_album_artwork_embed_problem_altered">The downloaded file is no longer the image that was checked. No music file was changed. Download it again to continue.</string>
+    <string name="online_album_artwork_embed_problem_format">Only JPEG and PNG images can be embedded, and this one is never converted. No music file was changed. Choose another one.</string>
+    <string name="online_album_artwork_embed_problem_album">This album\'s tracks changed in your library. No music file was changed. Try again to review them.</string>
+    <string name="online_album_artwork_embed_problem_no_tracks">No track that can be changed was chosen. No music file was changed.</string>
+    <string name="online_album_artwork_embed_problem_access">Permission to change the files wasn\'t given. No music file was changed.</string>
+    <string name="online_album_artwork_embed_problem_stale">This review is no longer current. No music file was changed. Try again.</string>
+    <string name="online_album_artwork_embed_problem_busy">Music files are still being changed. Try again in a moment.</string>
+    <string name="online_album_artwork_embed_problem_cancelled">Stopped. No music file was changed.</string>
+    <string name="online_album_artwork_embed_problem_failed">Something went wrong. No music file was changed. Try again.</string>
+    <plurals name="online_album_artwork_embed_chosen">
+        <item quantity="one">%1$d of %2$d track chosen</item>
+        <item quantity="other">%1$d of %2$d tracks chosen</item>
+    </plurals>
+    <plurals name="online_album_artwork_embed_replacing">
+        <item quantity="one">%1$d chosen file has a front cover, which will be replaced.</item>
+        <item quantity="other">%1$d chosen files have a front cover, which will be replaced.</item>
+    </plurals>
+    <plurals name="online_album_artwork_embed_replacing_back">
+        <item quantity="one">%1$d chosen file has a back cover, which will be replaced.</item>
+        <item quantity="other">%1$d chosen files have a back cover, which will be replaced.</item>
+    </plurals>
+    <plurals name="online_album_artwork_embed_confirm">
+        <item quantity="one">Change %1$d file</item>
+        <item quantity="other">Change %1$d files</item>
+    </plurals>
+    <plurals name="online_album_artwork_embed_progress">
+        <item quantity="one">Embedding: %1$d of %2$d file done</item>
+        <item quantity="other">Embedding: %1$d of %2$d files done</item>
+    </plurals>
+
+    <plurals name="online_album_artwork_results">
+        <item quantity="one">%1$d release found. Choose the edition that matches yours.</item>
+        <item quantity="other">%1$d releases found. Choose the edition that matches yours.</item>
+    </plurals>
+    <plurals name="online_album_artwork_release_media">
+        <item quantity="one">%1$d disc or other medium</item>
+        <item quantity="other">%1$d discs or other media</item>
+    </plurals>
+    <plurals name="online_album_artwork_release_tracks">
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
+    <plurals name="online_album_artwork_artwork_found">
+        <item quantity="one">%1$d image available.</item>
+        <item quantity="other">%1$d images available.</item>
+    </plurals>
+    <plurals name="online_album_artwork_withheld_pending">
+        <item quantity="one">%1$d image isn\'t offered because the MusicBrainz community is still reviewing it.</item>
+        <item quantity="other">%1$d images aren\'t offered because the MusicBrainz community is still reviewing them.</item>
+    </plurals>
+    <plurals name="online_album_artwork_withheld_unknown">
+        <item quantity="one">%1$d image isn\'t offered because its review status isn\'t stated.</item>
+        <item quantity="other">%1$d images aren\'t offered because their review status isn\'t stated.</item>
+    </plurals>
+    <plurals name="online_album_artwork_withheld_size">
+        <item quantity="one">%1$d image isn\'t offered because it has no preview in a size Sazanami can use.</item>
+        <item quantity="other">%1$d images aren\'t offered because they have no preview in a size Sazanami can use.</item>
+    </plurals>
+</resources>

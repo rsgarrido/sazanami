@@ -12,7 +12,7 @@
     <string name="album_artwork_manage">Administrar portadas</string>
     <string name="album_artwork_manage_title">Portadas del álbum</string>
     <string name="album_artwork_manage_close">Cerrar portadas del álbum</string>
-    <string name="album_artwork_manage_notice">Las imágenes que elijas aquí se guardan dentro de Sazanami. Tus archivos de música, sus portadas incrustadas y las imágenes de las carpetas de tus álbumes nunca se modifican.</string>
+    <string name="album_artwork_manage_notice">Las imágenes que guardes aquí se conservan dentro de Sazanami. Guardar una nunca modifica tus archivos de música, sus portadas incrustadas ni las imágenes de las carpetas de tus álbumes.</string>
     <string name="album_artwork_side_front_title">Portada</string>
     <string name="album_artwork_side_back_title">Contraportada</string>
     <string name="album_artwork_view_front">Ver portada</string>
@@ -80,9 +80,9 @@
         <item quantity="other">Se incluyeron %1$d portadas de álbum guardadas en Sazanami.</item>
     </plurals>
     <plurals name="backup_album_artwork_not_exported">
-        <item quantity="one">Se omitió %1$d portada de álbum guardada en Sazanami porque no se pudo leer su imagen o los datos del álbum. Esta copia está incompleta.</item>
-        <item quantity="many">Se omitieron %1$d portadas de álbum guardadas en Sazanami porque no se pudieron leer sus imágenes o los datos de los álbumes. Esta copia está incompleta.</item>
-        <item quantity="other">Se omitieron %1$d portadas de álbum guardadas en Sazanami porque no se pudieron leer sus imágenes o los datos de los álbumes. Esta copia está incompleta.</item>
+        <item quantity="one">Se omitió %1$d portada de álbum guardada en Sazanami porque no se pudieron leer su imagen, los datos del álbum o los datos de su origen en línea. Esta copia está incompleta.</item>
+        <item quantity="many">Se omitieron %1$d portadas de álbum guardadas en Sazanami porque no se pudieron leer sus imágenes, los datos de los álbumes o los datos de su origen en línea. Esta copia está incompleta.</item>
+        <item quantity="other">Se omitieron %1$d portadas de álbum guardadas en Sazanami porque no se pudieron leer sus imágenes, los datos de los álbumes o los datos de su origen en línea. Esta copia está incompleta.</item>
     </plurals>
     <plurals name="backup_album_artwork_in_backup">
         <item quantity="one">%1$d portada de álbum guardada en Sazanami.</item>
@@ -113,6 +113,16 @@
         <item quantity="one">No se restauró %1$d portada de álbum porque otra portada de la copia corresponde al mismo álbum, así que no se pudo asociar con seguridad.</item>
         <item quantity="many">No se restauraron %1$d portadas de álbum porque otras portadas de la copia corresponden a los mismos álbumes, así que no se pudieron asociar con seguridad.</item>
         <item quantity="other">No se restauraron %1$d portadas de álbum porque otras portadas de la copia corresponden a los mismos álbumes, así que no se pudieron asociar con seguridad.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_source_unsupported">
+        <item quantity="one">%1$d portada de álbum en línea de esta copia no se puede restaurar porque sus datos de origen faltan, están dañados o no son compatibles con esta versión de Sazanami.</item>
+        <item quantity="many">%1$d portadas de álbum en línea de esta copia no se pueden restaurar porque sus datos de origen faltan, están dañados o no son compatibles con esta versión de Sazanami.</item>
+        <item quantity="other">%1$d portadas de álbum en línea de esta copia no se pueden restaurar porque sus datos de origen faltan, están dañados o no son compatibles con esta versión de Sazanami.</item>
+    </plurals>
+    <plurals name="backup_album_artwork_test_only">
+        <item quantity="one">%1$d portada de álbum de prueba de esta copia no se puede restaurar porque se creó con una versión de desarrollo de Sazanami.</item>
+        <item quantity="many">%1$d portadas de álbum de prueba de esta copia no se pueden restaurar porque se crearon con una versión de desarrollo de Sazanami.</item>
+        <item quantity="other">%1$d portadas de álbum de prueba de esta copia no se pueden restaurar porque se crearon con una versión de desarrollo de Sazanami.</item>
     </plurals>
     <plurals name="backup_album_artwork_kept">
         <item quantity="one">Se conservó %1$d portada de álbum guardada en Sazanami porque esta copia es de una versión anterior sin ilustraciones de álbum.</item>

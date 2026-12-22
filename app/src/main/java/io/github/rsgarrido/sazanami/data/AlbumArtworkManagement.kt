@@ -110,18 +110,32 @@ data class AlbumArtworkManagedSide(
     /** Whether the applied app-managed artwork was kept from a previous location of this album. */
     val isCarriedOver: Boolean,
     /** Saved artwork of a different album kept in this side's place, which saving would replace. */
-    val occupant: AlbumArtworkOccupant? = null
+    val occupant: AlbumArtworkOccupant? = null,
+    /** Where the applied app-managed artwork came from, when it was saved from an online source. */
+    val provenance: SavedAlbumArtworkProvenance? = null,
+    /** The applied artwork was saved from an online source, but what was recorded about it cannot be read. */
+    val hasUnreadableProvenance: Boolean = false,
+    /**
+     * The applied artwork is synthetic and this build does not display it ([isPresentable]), so
+     * file artwork shows. It can still be replaced or removed.
+     */
+    val isSyntheticHidden: Boolean = false
 ) {
+    /** App-managed artwork that did not come from the user's own files. */
+    val isFromOnlineSource: Boolean get() = provenance != null || hasUnreadableProvenance
+
     /** App-managed artwork is assigned but its image is missing or unreadable, so file artwork shows. */
     val isManagedArtworkUnreadable: Boolean
-        get() = hasManagedArtwork && shown?.origin != AlbumArtworkOrigin.APP_MANAGED
+        get() = hasManagedArtwork && !isSyntheticHidden && shown?.origin != AlbumArtworkOrigin.APP_MANAGED
 }
 
 /** Both sides of one album for the management screen, read together. */
 data class AlbumArtworkManagementSnapshot(
     val target: AlbumArtworkTarget,
     val front: AlbumArtworkManagedSide,
-    val back: AlbumArtworkManagedSide
+    val back: AlbumArtworkManagedSide,
+    /** The album as artwork is saved for it, read together with its sides. */
+    val identity: AlbumArtworkIdentity? = null
 ) {
     fun side(side: AlbumArtworkSide): AlbumArtworkManagedSide = when (side) {
         AlbumArtworkSide.FRONT -> front
