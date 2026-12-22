@@ -853,6 +853,7 @@ class OnlineNetworkingArchitectureTest {
             "data/ArtworkMetadataFileWriter.kt",
             "data/UneditedMetadataCheck.kt",
             "data/Id3Comments.kt",
+            "data/WavMetadataWriter.kt",
             "data/FrontArtworkFiles.kt",
             "data/EmbeddedBackArtworkEditor.kt",
             "data/EmbeddedPictureSafeguard.kt",

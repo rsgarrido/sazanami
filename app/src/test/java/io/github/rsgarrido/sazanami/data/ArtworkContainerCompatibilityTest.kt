@@ -102,6 +102,7 @@ class ArtworkContainerCompatibilityTest {
     @Test fun aWavFrontIsReplacedAndTheAudioOtherPicturesChunksAndInfoAreKept() {
         val file = ArtworkContainerFixtures.wav(music)
         val audio = ArtworkContainerFixtures.chunk(file, "data", littleEndian = true)
+        val encoder = AudioContainerLayout.wavInfoItems(file).single { it.first == "ISFT" }
         val edits = mapOf(FieldKey.TITLE to MetadataTextEdit(listOf("Edited title")))
 
         val result = write(file, textEdits = edits) { written ->
@@ -119,11 +120,11 @@ class ArtworkContainerCompatibilityTest {
         val tag = MetadataTagIO.readTag(file) as WavTag
         assertEquals("Synthetic Artist", tag.getID3Tag().getFirst(FieldKey.ARTIST))
         // The INFO title was edited with the ID3 title; the other INFO item kept its bytes.
-        assertTrue(AudioContainerLayout.wavInfoItems(file).contains("ISFT" to hex("Synthetic encoder")))
+        assertTrue(AudioContainerLayout.wavInfoItems(file).contains(encoder))
         assertTrue(work.list()!!.isEmpty())
     }
 
-    @Test fun anInfoListBeforeTheAudioMayMoveButTheAudioIsUnchanged() {
+    @Test fun aCoverLeavesAnInfoListBeforeTheAudioAndTheAudioWhereTheyAre() {
         val file = ArtworkContainerFixtures.wav(music, infoBeforeData = true)
         val audio = ArtworkContainerFixtures.chunk(file, "data", littleEndian = true)
         val audioAt = ArtworkContainerFixtures.chunkBodyOffset(file, "data", littleEndian = true)
@@ -131,7 +132,7 @@ class ArtworkContainerCompatibilityTest {
         assertEquals(ArtworkWriteResult.Written, write(file))
 
         assertArrayEquals(audio, ArtworkContainerFixtures.chunk(file, "data", littleEndian = true))
-        assertNotEquals(audioAt, ArtworkContainerFixtures.chunkBodyOffset(file, "data", littleEndian = true))
+        assertEquals(audioAt, ArtworkContainerFixtures.chunkBodyOffset(file, "data", littleEndian = true))
         assertArrayEquals(REPLACEMENT, pictures(file).first().data)
     }
 
@@ -142,11 +143,9 @@ class ArtworkContainerCompatibilityTest {
         assertEquals(ArtworkWriteResult.Written, write(file))
 
         assertArrayEquals(REPLACEMENT, pictures(file).single().data)
-        // Every INFO item (id and raw bytes) survives; the writer may reorder them. Pair is not
-        // Comparable, so the items are ordered by id, then bytes.
-        val byIdThenBytes = compareBy<Pair<String, String>>({ it.first }, { it.second })
+        // Every INFO item survives, with its raw bytes and in its place.
         assertTrue(info.isNotEmpty())
-        assertEquals(info.sortedWith(byIdThenBytes), AudioContainerLayout.wavInfoItems(file).sortedWith(byIdThenBytes))
+        assertEquals(info, AudioContainerLayout.wavInfoItems(file))
     }
 
     @Test fun aWavFrontIsRemovedAndTheBackCoverKept() {
@@ -180,9 +179,16 @@ class ArtworkContainerCompatibilityTest {
         assertEquals(listOf(3, 4, 6), pictures(file).map { it.pictureType })
     }
 
-    @Test fun wavCueLabelsTheTagWriterWouldDropAreRefusedBeforeAnyCopy() {
+    @Test fun wavCueLabelsAreKeptWhenTheCoverIsReplaced() {
         val file = ArtworkContainerFixtures.wav(music, extraChunks = listOf("LIST" to ArtworkContainerFixtures.cueLabels()))
-        assertRefused(file, ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
+
+        assertEquals(ArtworkWriteResult.Written, write(file))
+
+        assertArrayEquals(REPLACEMENT, pictures(file).first().data)
+        assertArrayEquals(
+            ArtworkContainerFixtures.cueLabels(),
+            ArtworkContainerFixtures.chunks(file, littleEndian = true).last { it.first == "LIST" }.second
+        )
     }
 
     @Test fun aSecondWavInfoListIsRefused() {
@@ -197,11 +203,15 @@ class ArtworkContainerCompatibilityTest {
         assertRefused(file, ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
     }
 
-    @Test fun infoTextTheTagWriterWouldReencodeIsNeverCommitted() {
-        // "Café" in Latin-1: the tag writer reads INFO as UTF-8 and would write it back changed.
+    @Test fun infoTextThatIsNotUtf8IsKeptAsItIs() {
+        // "Café" in Latin-1: the tag library reads INFO as UTF-8 and would write it back changed.
         val latin1 = "ICMT" to "Caf\u00e9".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(0)
         val file = ArtworkContainerFixtures.wav(music, info = listOf(latin1, ArtworkContainerFixtures.infoItem("INAM", "Info title")))
-        assertRefused(file, ArtworkWriteRefusal.VERIFICATION_FAILED)
+        val list = ArtworkContainerFixtures.chunk(file, "LIST", littleEndian = true)
+
+        assertEquals(ArtworkWriteResult.Written, write(file))
+
+        assertArrayEquals(list, ArtworkContainerFixtures.chunk(file, "LIST", littleEndian = true))
     }
 
     @Test fun aStagedWavWhoseAudioChangedIsNeverCommitted() {
@@ -400,6 +410,4 @@ class ArtworkContainerCompatibilityTest {
         file.appendBytes("TAG".toByteArray(Charsets.ISO_8859_1) + ByteArray(125))
         assertThrows(AudioContainerMismatchException::class.java) { AudioContainerLayout.read(file, AudioContainerKind.OGG_VORBIS) }
     }
-
-    private fun hex(text: String) = text.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
 }

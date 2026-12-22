@@ -30,6 +30,10 @@ class MetadataWriteArchitectureTest {
         )
     }
 
+    @Test fun wavFilesAreRebuiltOnlyInTheJournaledWritersPrivateCopy() {
+        assertEquals(setOf("data/ArtworkMetadataFileWriter.kt"), filesMatching("""\bWavMetadataWriter\s*\.\s*write\("""))
+    }
+
     @Test fun onlyTheJournaledWritersWriteAnOpenedTag() {
         assertEquals(
             setOf("data/ArtworkMetadataFileWriter.kt", "data/EmbeddedLyricsFileWriter.kt"),

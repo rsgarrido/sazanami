@@ -81,11 +81,12 @@ internal class StoredMp4Metadata(val items: Map<String, List<String>>, val other
  *   tables identical too, each sample is then found at the same place within identical media
  *   data, so the container still locates exactly the same samples. Sample tables that record
  *   other absolute positions (`saio`) are not handled and are refused.
- * - WAV (RIFF): the `data` chunk, and every other chunk in order except the metadata the tag
- *   writer rewrites (one `LIST`/`INFO`, one `id3 `/`ID3 `). A `LIST` of another kind (such as
- *   `adtl` cue labels) is preserved, so a writer that drops it fails the check. RF64, a RIFF size
- *   that does not match the file, or a second INFO or ID3 chunk (which the writer would drop
- *   without reading) are refused.
+ * - WAV (RIFF): the `data` chunk, and every other chunk, with its pad byte, except the metadata
+ *   that is edited (one `LIST`/`INFO`, one `id3 `/`ID3 `). A `LIST` of another kind (such as
+ *   `adtl` cue labels) is preserved. All chunks, the edited ones included, keep their order;
+ *   metadata the file lacked may only follow them. RF64, a RIFF size that does not match the file,
+ *   a second INFO or ID3 chunk (which of them applies is not certain), an INFO list that is not a
+ *   sequence of items, or data after the tag in an ID3 chunk are refused.
  * - AIFF/AIFC: the `SSND` chunk, and every other chunk in order except the one `ID3 ` chunk;
  *   a lowercase `id3 ` chunk (not read by the tag writer, so two tags would remain), a second
  *   `ID3 ` chunk or a FORM size that does not match the file are refused.
@@ -110,7 +111,9 @@ internal class AudioContainerLayout(
      */
     val pictureBlocks: Int = 0,
     /** MP3, WAV and AIFF: the size of the ID3v2 tag's content, whether or not a tag reader understands it. */
-    val id3Bytes: Long = 0
+    val id3Bytes: Long = 0,
+    /** WAV: every chunk in order, metadata included, by identifier and (but for metadata) pad byte. */
+    val chunkOrder: List<String> = emptyList()
 ) {
     /** The audio occupies the same byte ranges in both files. */
     fun payloadInPlace(other: AudioContainerLayout): Boolean = payload == other.payload
@@ -261,7 +264,8 @@ internal class AudioContainerLayout(
 
         /**
          * Whether [after] carries exactly [before]'s audio and preserved structures. Preserved
-         * structures may be reordered by the tag writer but never changed, added or dropped.
+         * structures may be reordered by the tag writer (in WAV, not even that) but never changed,
+         * added or dropped.
          */
         fun contentPreserved(before: File, after: File, kind: AudioContainerKind): Boolean {
             val first = read(before, kind)
@@ -269,6 +273,7 @@ internal class AudioContainerLayout(
             if (first.payload.size != second.payload.size) return false
             if (first.preserved.size != second.preserved.size) return false
             if (first.structure != second.structure) return false
+            if (second.chunkOrder.take(first.chunkOrder.size) != first.chunkOrder) return false
             RandomAccessFile(before, "r").use { a ->
                 RandomAccessFile(after, "r").use { b ->
                     first.payload.zip(second.payload).forEach { (x, y) ->
@@ -494,8 +499,8 @@ internal class AudioContainerLayout(
             return count.toString() + ":" + digest.digest().joinToString("") { "%02x".format(it) }
         }
 
-        /** Prefix of [structure] entries for a WAV `LIST` chunk that is not INFO. */
-        internal const val WAV_OTHER_LIST = "wav:LIST:"
+        /** Far more text than an INFO list holds; its items are read into memory. */
+        private const val MAX_WAV_INFO_BYTES = 4L * 1024 * 1024
 
         private fun wav(input: RandomAccessFile): AudioContainerLayout {
             val length = input.length()
@@ -510,7 +515,13 @@ internal class AudioContainerLayout(
             var tags = 0
             var id3Bytes = 0L
             val structure = mutableListOf<String>()
+            val order = mutableListOf<String>()
             iffChunks(input, 12, length, littleEndian = true) { id, body ->
+                order += when {
+                    isWavInfo(input, id, body) -> "LIST:INFO"
+                    id == "id3 " || id == "ID3 " -> id
+                    else -> id + ":" + padByte(input, body)
+                }
                 when (id) {
                     "data" -> {
                         if (payload != null) throw AudioContainerMismatchException("Several WAV data chunks")
@@ -519,15 +530,17 @@ internal class AudioContainerLayout(
                     }
                     "LIST" -> {
                         if (body.length < 4) throw AudioContainerMismatchException("Truncated WAV list")
-                        if (input.ascii(body.start, 4) == "INFO") {
+                        if (isWavInfo(input, id, body)) {
                             if (++infos > 1) throw AudioContainerMismatchException("Several WAV INFO lists")
+                            infoItems(input, body)
                         } else {
-                            structure += WAV_OTHER_LIST + digest(input, body)
+                            structure += "wav:LIST:" + digest(input, body)
                         }
                     }
                     "id3 ", "ID3 " -> {
                         if (++tags > 1) throw AudioContainerMismatchException("Several WAV ID3 chunks")
                         id3Bytes = id3ContentBytes(input, body)
+                        if (dataAfterId3Tag(input, body, id3Bytes)) throw AudioContainerMismatchException("Data after the tag in a WAV ID3 chunk")
                     }
                     else -> {
                         if (id == "fmt ") formats++
@@ -537,7 +550,54 @@ internal class AudioContainerLayout(
             }
             val audio = payload
             if (formats != 1 || audio == null) throw AudioContainerMismatchException("WAV without one format and data chunk")
-            return AudioContainerLayout(listOf(audio), structure = structure, id3Bytes = id3Bytes)
+            return AudioContainerLayout(listOf(audio), structure = structure, id3Bytes = id3Bytes, chunkOrder = order)
+        }
+
+        private fun isWavInfo(input: RandomAccessFile, id: String, body: FileRegion): Boolean =
+            id == "LIST" && body.length >= 4 && input.ascii(body.start, 4) == "INFO"
+
+        /** The byte that aligns what follows the odd-sized [body]; zero where there is none. */
+        private fun padByte(input: RandomAccessFile, body: FileRegion): Int {
+            val end = body.start + body.length
+            if (body.length % 2 == 0L || end >= input.length()) return 0
+            input.seek(end)
+            return input.readUnsignedByte()
+        }
+
+        /** Whether anything but zeros follows the tag of [contentBytes] in the ID3 chunk [body]: rewriting the tag would lose it. */
+        private fun dataAfterId3Tag(input: RandomAccessFile, body: FileRegion, contentBytes: Long): Boolean {
+            if (body.length < ID3_HEADER_BYTES || input.ascii(body.start, 3) != "ID3") return false
+            val tagEnd = body.start + ID3_HEADER_BYTES + contentBytes + id3FooterBytes(input, body.start)
+            val end = body.start + body.length
+            return tagEnd < end && afterZeros(input, tagEnd) < end
+        }
+
+        /**
+         * The items of the INFO list [body], in order: identifier, and size, digest and pad byte of
+         * the stored bytes. Zeros after the last item are listed as one without an identifier.
+         */
+        private fun infoItems(input: RandomAccessFile, body: FileRegion): List<Pair<String, String>> {
+            if (body.length > MAX_WAV_INFO_BYTES) throw AudioContainerMismatchException("WAV INFO list too large")
+            val list = java.nio.ByteBuffer.wrap(readBytes(input, body)).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            list.position(4)
+            val items = mutableListOf<Pair<String, String>>()
+            while (list.hasRemaining()) {
+                if ((list.position() until list.limit()).all { list.get(it) == 0.toByte() }) {
+                    items += "" to list.remaining().toString()
+                    break
+                }
+                if (list.remaining() < 8) throw AudioContainerMismatchException("Data after the WAV INFO items")
+                val id = String(ByteArray(4).also { list.get(it) }, Charsets.ISO_8859_1)
+                val size = list.getInt()
+                if (id.isBlank() || id.any { it.code !in 0x20..0x7e } || size < 0 || size > list.remaining()) {
+                    throw AudioContainerMismatchException("Invalid WAV INFO item")
+                }
+                val content = ByteArray(size).also { list.get(it) }
+                // The last item may lack its pad byte, which is then as good as zero.
+                val pad = if (size % 2 == 1 && list.hasRemaining()) list.get().toInt() and 0xff else 0
+                items += id to "$size:" + hex(MessageDigest.getInstance("SHA-256").digest(content)) + ":$pad"
+            }
+            return items
         }
 
         private fun aiff(input: RandomAccessFile): AudioContainerLayout {
@@ -614,32 +674,14 @@ internal class AudioContainerLayout(
         }
 
         /**
-         * The text items of a WAV file's INFO list, as identifier and raw bytes (hex) without
-         * trailing NULs; empty items are left out. Read here rather than through the tag reader,
-         * which decodes every item as UTF-8 and keeps one item per field, so a writer that
-         * re-encodes or merges items is detected.
+         * The items of a WAV file's INFO list as stored, in order: identifier, and size, digest and
+         * pad byte of the bytes. Read here rather than through the tag reader, which decodes every
+         * item as UTF-8 and keeps one per field, so any change to an item is detected.
          */
         fun wavInfoItems(file: File): List<Pair<String, String>> = RandomAccessFile(file, "r").use { input ->
-            val length = input.length()
             val items = mutableListOf<Pair<String, String>>()
-            iffChunks(input, 12, length, littleEndian = true) { id, body ->
-                if (id == "LIST" && body.length >= 4 && input.ascii(body.start, 4) == "INFO") {
-                    var position = body.start + 4
-                    val end = body.start + body.length
-                    while (position + 8 <= end) {
-                        val itemId = input.ascii(position, 4)
-                        input.seek(position + 4)
-                        val size = input.readIntLittleEndian()
-                        if (position + 8 + size > end) throw AudioContainerMismatchException("Truncated WAV INFO item")
-                        val bytes = ByteArray(size.toInt())
-                        input.seek(position + 8)
-                        input.readFully(bytes)
-                        var used = bytes.size
-                        while (used > 0 && bytes[used - 1] == 0.toByte()) used--
-                        if (used > 0) items += itemId to bytes.copyOf(used).joinToString("") { "%02x".format(it) }
-                        position += 8 + size + (size and 1)
-                    }
-                }
+            iffChunks(input, 12, input.length(), littleEndian = true) { id, body ->
+                if (isWavInfo(input, id, body)) items += infoItems(input, body)
             }
             items
         }

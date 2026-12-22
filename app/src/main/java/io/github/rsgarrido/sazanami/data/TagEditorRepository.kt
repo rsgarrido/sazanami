@@ -702,7 +702,7 @@ class TagEditorRepository internal constructor(
                 if (writtenTag is WavTag) {
                     tagValuesMatch(writtenTag.getID3Tag(), fieldKey, edit.values) &&
                         (fieldKey !in wavInfoFieldKeys ||
-                            tagValuesMatch(writtenTag.getInfoTag(), fieldKey, edit.values))
+                            tagValuesMatch(writtenTag.getInfoTag(), fieldKey, WavMetadataWriter.infoValues(edit.values)))
                 } else {
                     tagValuesMatch(writtenTag, fieldKey, edit.values)
                 }
@@ -1006,25 +1006,20 @@ internal val metadataWritableExtensions = setOf(
     "aiff"
 )
 
+/**
+ * Applies [edits] to [tag] in memory. Of a WAV file only the ID3 tag is changed here: an explicit
+ * edit intentionally updates both common representations, but the INFO list is edited in the file,
+ * item by item, by [WavMetadataWriter]. Only requested fields are synchronized; unrelated conflicts
+ * survive.
+ */
 internal fun applyMetadataTextEdits(
     tag: Tag,
     edits: Map<FieldKey, MetadataTextEdit>
 ) {
-    if (tag is WavTag) {
-        // An explicit WAV edit intentionally updates both common representations when the field
-        // exists in INFO. Only requested fields are synchronized; unrelated conflicts survive.
-        edits.forEach { (fieldKey, value) ->
-            applyMetadataTextEdit(tag.getID3Tag(), fieldKey, value)
-            if (fieldKey in wavInfoFieldKeys) {
-                applyMetadataTextEdit(tag.getInfoTag(), fieldKey, value)
-            }
-        }
-    } else {
-        edits.forEach { (fieldKey, value) ->
-            applyMetadataTextEdit(tag, fieldKey, value)
-        }
+    val edited = if (tag is WavTag) tag.getID3Tag() else tag
+    edits.forEach { (fieldKey, value) ->
+        applyMetadataTextEdit(edited, fieldKey, value)
     }
-
 }
 
 private fun applyMetadataTextEdit(tag: Tag, fieldKey: FieldKey, edit: MetadataTextEdit) {

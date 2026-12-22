@@ -42,7 +42,8 @@ internal enum class ArtworkWriteRefusal(
     /**
      * The edited private copy did not hold exactly the intended change (text, cover, every
      * other picture in order, all other metadata, and the audio), as the tag writer cannot keep
-     * something the file holds. The same edit would fail again.
+     * something the file holds, or the file cannot store a value exactly
+     * ([WavMetadataWriter.canStore]). The same edit would fail again.
      */
     VERIFICATION_FAILED(false),
 
@@ -93,7 +94,8 @@ internal sealed class ArtworkWriteResult {
  * [AudioContainerLayout] can prove unchanged ([AudioContainerKind]: MP3, FLAC, MP4/M4A, WAV,
  * AIFF and Ogg Vorbis); any other change is refused. WAV, AIFF and Ogg files, and every file whose
  * text alone is edited, are inspected before any copy is made, so a layout the check cannot follow
- * (or a WAV list the tag writer would drop) is refused as unsupported. A file with pictures the tag
+ * is refused as unsupported. A WAV file is rebuilt from its own chunks ([WavMetadataWriter]) and
+ * every other one is written by the tag library. A file with pictures the tag
  * reader skipped is refused before its private copy is edited ([EmbeddedPictureSafeguard]), and an
  * edit of text is also held to what the tag reader cannot show ([UneditedMetadataCheck]).
  *
@@ -248,6 +250,9 @@ internal class ArtworkMetadataFileWriter(
         val format = AudioContainerKind.forExtension(file.extension)
             ?: return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
         if (!layoutSupported(file, format, operation)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
+        if (format == AudioContainerKind.WAV && !WavMetadataWriter.canStore(textEdits)) {
+            return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.VERIFICATION_FAILED)
+        }
         val playbackKeys = PlaybackFileUsage.keys(identity.contentUri.ifBlank { null }, file)
         if (playback.isHeld(playbackKeys)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.PLAYBACK_CONFLICT)
 
@@ -266,13 +271,14 @@ internal class ArtworkMetadataFileWriter(
                     refusal = FrontArtworkRefusal.UNREADABLE_PICTURE
                     return false
                 }
-                pictures.inspect(target.tag)
-                applyMetadataTextEdits(target.tag, textEdits)
-                if (!pictures.apply(target.tag)) {
+                val tag = target.tag
+                pictures.inspect(tag)
+                applyMetadataTextEdits(tag, textEdits)
+                if (!pictures.apply(tag)) {
                     refusal = pictures.refusal
                     return false
                 }
-                target.write()
+                if (tag is WavTag) WavMetadataWriter.write(staged, tag.getID3Tag(), textEdits) else target.write()
                 return true
             }
 
@@ -341,16 +347,15 @@ internal class ArtworkMetadataFileWriter(
      * For the containers added after the first three, and for every text-only edit, the original's
      * layout is checked before anything is copied: one the check cannot follow (another codec in
      * `.ogg`, RF64, several tags) is refused as unsupported rather than as a failed verification.
-     * A WAV list other than INFO is refused too: the tag writer drops every list it does not
-     * rewrite. An Ogg file whose rest the tag writer could not hold in memory twice is refused. A
+     * An Ogg file whose rest the tag writer could not hold in memory twice is refused. A
      * read failure is left to the commit, which reports it.
      */
     private fun layoutSupported(file: File, format: AudioContainerKind, operation: JournaledWriteOperation): Boolean {
         if (operation == JournaledWriteOperation.ARTWORK && format in CHECKED_IN_VERIFICATION) return true
         if (format == AudioContainerKind.OGG_VORBIS && !oggFitsInMemory(file.length())) return false
         return try {
-            val layout = AudioContainerLayout.read(file, format)
-            layout.structure.none { it.startsWith(AudioContainerLayout.WAV_OTHER_LIST) }
+            AudioContainerLayout.read(file, format)
+            true
         } catch (_: AudioContainerMismatchException) {
             false
         } catch (_: Exception) {
@@ -429,19 +434,18 @@ internal class ArtworkMetadataFileWriter(
         }
 
         /**
-         * The WAV INFO items other than the edited fields are byte for byte the same (as a
-         * multiset: the writer orders them its own way). An item the writer re-encodes, merges or
-         * drops is detected, as the comparison does not go through its UTF-8 reading.
+         * The WAV INFO items other than the edited fields are byte for byte the same and in the
+         * same order, and an edited field has one item at most. An item that is re-encoded, merged,
+         * moved or dropped is detected, as the comparison does not go through the tag reader.
          */
         private fun wavInfoPreserved(original: File, staged: File, editedKeys: Set<FieldKey>): Boolean {
             val edited = editedKeys.filter { it in wavInfoFieldKeys }
                 .mapNotNull { key -> WavInfoIdentifier.getByFieldKey(key)?.code }
                 .toSet()
-            fun items(file: File) = AudioContainerLayout.wavInfoItems(file)
-                .filter { (id, _) -> id !in edited }
-                .map { (id, bytes) -> "$id:$bytes" }
-                .sorted()
-            return items(original) == items(staged)
+            val after = AudioContainerLayout.wavInfoItems(staged)
+            return AudioContainerLayout.wavInfoItems(original).filter { (id, _) -> id !in edited } ==
+                after.filter { (id, _) -> id !in edited } &&
+                edited.all { code -> after.count { (id, _) -> id == code } <= 1 }
         }
 
         /** The identifiers of the fields [keys] are stored in, in either file. */

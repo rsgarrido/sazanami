@@ -174,8 +174,8 @@ class WavMetadataIntegrationTest {
         initialTag.getInfoTag().apply {
             setField(FieldKey.TITLE, "Keep title")
             setField(FieldKey.ARTIST, "Keep artist")
-            // One INFO item: the tag reader keeps one of several, so such a file is refused.
             setField(FieldKey.GENRE, "Rock")
+            addField(FieldKey.GENRE, "Alternative")
             setField(FieldKey.COMPOSER, "Old composer")
         }
         AudioFileIO.write(initial)

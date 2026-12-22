@@ -56,7 +56,7 @@ internal object ArtworkContainerFixtures {
     /**
      * A mono 16-bit PCM WAV: `fmt `, `bext`, `data`, an odd-sized unknown `Xtra` chunk, then
      * (unless null) an INFO list and an `id3 ` chunk. [infoBeforeData] places the INFO list
-     * before the audio instead, which the tag writer must move without touching the audio.
+     * before the audio instead, which moves when the list changes size but must not change.
      * [extraChunks] are appended as given (for example a second list).
      */
     fun wav(

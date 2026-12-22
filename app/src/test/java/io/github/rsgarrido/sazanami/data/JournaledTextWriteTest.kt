@@ -438,8 +438,9 @@ class JournaledTextWriteTest {
         val junk = File(music, "junk.mp3").apply {
             writeBytes(ArtworkContainerFixtures.defaultId3() + ByteArray(64) { 0x55 } + LyricsAudioFixtures.mpegFrames())
         }
-        val cues = ArtworkContainerFixtures.wav(music, "cues.wav", extraChunks = listOf("LIST" to ArtworkContainerFixtures.cueLabels()))
-        listOf(junk, cues).forEach(::assertLayoutRefused)
+        val secondList = ArtworkContainerFixtures.infoList(listOf(ArtworkContainerFixtures.infoItem("ICMT", "Unread second list")))
+        val lists = ArtworkContainerFixtures.wav(music, "lists.wav", extraChunks = listOf("LIST" to secondList))
+        listOf(junk, lists).forEach(::assertLayoutRefused)
     }
 
     @Test fun anId3v2TagIsNotCreatedWhereItWouldHideTheValuesOfAnId3v1Tag() {
@@ -489,13 +490,6 @@ class JournaledTextWriteTest {
                 file, identity, titleEdit, FrontArtworkChange.Replace(FrontArtworkImageData(REPLACEMENT, "image/jpeg", 1, 1))
             ) { true }
         }
-    }
-
-    @Test fun wavInfoTheTagWriterWouldConvertOrMergeIsRefused() {
-        val latin1 = "ICMT" to "Caf\u00e9".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(0)
-        val genres = listOf("Rock", "Alternative").map { ArtworkContainerFixtures.infoItem("IGNR", it) }
-        assertNotVerified(ArtworkContainerFixtures.wav(music, "latin1.wav", info = listOf(latin1)))
-        assertNotVerified(ArtworkContainerFixtures.wav(music, "genres.wav", info = genres))
     }
 
     // --- What the tag reader cannot show ------------------------------------------------------------------
