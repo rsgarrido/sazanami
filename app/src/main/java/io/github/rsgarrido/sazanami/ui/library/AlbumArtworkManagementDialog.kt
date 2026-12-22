@@ -31,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,6 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
@@ -96,6 +99,8 @@ internal const val AlbumArtworkReplaceOccupantConfirmTag = "album_artwork_replac
 internal fun albumArtworkSideCardTag(side: AlbumArtworkSide) = "album_artwork_side_${side.name.lowercase()}"
 internal fun albumArtworkChooseTag(side: AlbumArtworkSide) = "album_artwork_choose_${side.name.lowercase()}"
 internal fun albumArtworkRemoveTag(side: AlbumArtworkSide) = "album_artwork_remove_${side.name.lowercase()}"
+internal fun albumArtworkFindOnlineTag(side: AlbumArtworkSide) = "album_artwork_find_online_${side.name.lowercase()}"
+internal fun albumArtworkInfoButtonTag(side: AlbumArtworkSide) = "album_artwork_info_button_${side.name.lowercase()}"
 internal fun albumArtworkSourceTag(side: AlbumArtworkSide) = "album_artwork_source_${side.name.lowercase()}"
 
 /** The label of where a side's artwork comes from; app-managed artwork is never called a file's. */
@@ -115,7 +120,9 @@ internal enum class AlbumArtworkSideActivity { SAVING, REMOVING }
  * and album it was requested for. Nothing here writes to music files or folder images.
  *
  * Stateful host: reads the album's sides from [LocalAlbumArtworkUi] (again after every album
- * artwork change and every completed action) and owns the photo picker and confirmations.
+ * artwork change and every completed action) and owns the photo picker and confirmations. Online
+ * search is offered only where [rememberOnlineAlbumArtworkSearchAction] allows it, and is shown on
+ * top of this dialog.
  */
 @Composable
 internal fun AlbumArtworkManagementDialog(
@@ -140,6 +147,8 @@ internal fun AlbumArtworkManagementDialog(
     var pendingPick by rememberSaveable(stateSaver = AlbumArtworkPickRequest.StateSaver) { mutableStateOf<AlbumArtworkPickRequest?>(null) }
     var preview by rememberSaveable(stateSaver = AlbumArtworkPreviewSaver) { mutableStateOf<AlbumArtworkPickResult.Chosen?>(null) }
     var confirmingRemoval by rememberSaveable { mutableStateOf<AlbumArtworkSide?>(null) }
+    var showingInfo by rememberSaveable { mutableStateOf<AlbumArtworkSide?>(null) }
+    val openOnlineSearch = rememberOnlineAlbumArtworkSearchAction()
     var confirmingReplacement by rememberSaveable(stateSaver = AlbumArtworkReplacementConfirmation.StateSaver) {
         mutableStateOf<AlbumArtworkReplacementConfirmation?>(null)
     }
@@ -183,7 +192,17 @@ internal fun AlbumArtworkManagementDialog(
         },
         onRemove = { side -> if (side !in activity) confirmingRemoval = side },
         onView = onViewSide,
-        onClose = onDismiss
+        onClose = onDismiss,
+        onFindOnline = openOnlineSearch?.let { open ->
+            { side: AlbumArtworkSide ->
+                val identity = snapshot?.identity
+                if (identity != null && side !in activity) {
+                    message = null
+                    open(identity, side)
+                }
+            }
+        },
+        onShowInfo = { side -> showingInfo = side }
     )
 
     val configuration = LocalConfiguration.current
@@ -192,19 +211,32 @@ internal fun AlbumArtworkManagementDialog(
         configuration.screenHeightDp.toFloat(),
         LocalDensity.current.fontScale
     )
+    val albumTitle = album.localizedTitle(LocalResources.current)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         AlbumArtworkManagementSurface(layout) {
             AlbumArtworkManagementContent(
-                albumTitle = album.localizedTitle(LocalResources.current),
+                albumTitle = albumTitle,
                 loaded = loaded,
                 activity = activity,
                 message = message,
                 sideBySide = layout != OnlineLyricsSearchLayout.COMPACT,
                 actions = actions
             )
+        }
+    }
+
+    OnlineAlbumArtworkSearchDialogHost(
+        ownerKey = snapshot?.target?.ownerKey,
+        albumTitle = albumTitle,
+        albumArtist = album.artistText
+    )
+
+    showingInfo?.let { side ->
+        snapshot?.side(side)?.takeIf { it.isFromOnlineSource }?.let { managed ->
+            AlbumArtworkInfoDialog(managed, onDismiss = { showingInfo = null })
         }
     }
 
@@ -276,7 +308,11 @@ internal class AlbumArtworkManagementActions(
     val onChoose: (AlbumArtworkSide) -> Unit,
     val onRemove: (AlbumArtworkSide) -> Unit,
     val onView: (AlbumArtworkSide) -> Unit,
-    val onClose: () -> Unit
+    val onClose: () -> Unit,
+    /** Opens online artwork search for a side; null where it is not offered. */
+    val onFindOnline: ((AlbumArtworkSide) -> Unit)? = null,
+    /** Shows where a side's artwork saved from an online source came from. */
+    val onShowInfo: (AlbumArtworkSide) -> Unit = {}
 )
 
 /** Keeps a chosen image's preview open across configuration changes and process recreation. */
@@ -456,7 +492,7 @@ private fun AlbumArtworkSideCard(
                 }
             }
             Text(
-                stringResource(R.string.album_artwork_source_label, stringResource(albumArtworkSourceLabel(state.shown?.origin))),
+                stringResource(R.string.album_artwork_source_label, stringResource(albumArtworkSideSourceLabel(state))),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.testTag(albumArtworkSourceTag(side))
             )
@@ -509,6 +545,35 @@ private fun AlbumArtworkSideCard(
                     Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(if (state.hasManagedArtwork) R.string.album_artwork_replace else R.string.album_artwork_choose))
+                }
+                // The same on both sides, so each says aloud which side it is for.
+                val sideName = stringResource(if (isFront) R.string.album_artwork_side_front_title else R.string.album_artwork_side_back_title)
+                actions.onFindOnline?.let { findOnline ->
+                    val label = stringResource(R.string.album_artwork_find_online)
+                    val description = stringResource(R.string.album_artwork_action_for_side, label, sideName)
+                    OutlinedButton(
+                        onClick = { findOnline(side) },
+                        enabled = activity == null,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag(albumArtworkFindOnlineTag(side))
+                            .semantics { contentDescription = description }
+                    ) {
+                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(label)
+                    }
+                }
+                if (state.isFromOnlineSource) {
+                    val label = stringResource(R.string.album_artwork_info)
+                    val description = stringResource(R.string.album_artwork_action_for_side, label, sideName)
+                    TextButton(
+                        onClick = { actions.onShowInfo(side) },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag(albumArtworkInfoButtonTag(side))
+                            .semantics { contentDescription = description }
+                    ) {
+                        Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(label)
+                    }
                 }
                 if (state.hasManagedArtwork) {
                     OutlinedButton(
@@ -614,6 +679,13 @@ private fun AlbumArtworkRemoveDialog(
     )
 }
 
+/** The album [occupant] was saved for, or null when that is not recorded. */
+@Composable
+internal fun albumArtworkOccupantName(occupant: AlbumArtworkOccupant): String? = occupant.previousTitle?.let { title ->
+    occupant.previousArtist?.let { artist -> stringResource(R.string.album_artwork_occupant_album_by, title, artist) }
+        ?: stringResource(R.string.album_artwork_occupant_album, title)
+}
+
 /**
  * Confirms permanently replacing saved artwork of a different album, which occupies this side's
  * place without applying to this album. Says which side, and which album when it is recorded.
@@ -625,10 +697,7 @@ internal fun AlbumArtworkReplaceOccupantDialog(
     onCancel: () -> Unit
 ) {
     val isFront = occupant.side == AlbumArtworkSide.FRONT
-    val previousAlbum = occupant.previousTitle?.let { title ->
-        occupant.previousArtist?.let { artist -> stringResource(R.string.album_artwork_occupant_album_by, title, artist) }
-            ?: stringResource(R.string.album_artwork_occupant_album, title)
-    }
+    val previousAlbum = albumArtworkOccupantName(occupant)
     AlertDialog(
         onDismissRequest = onCancel,
         modifier = Modifier.testTag(AlbumArtworkReplaceOccupantTag),

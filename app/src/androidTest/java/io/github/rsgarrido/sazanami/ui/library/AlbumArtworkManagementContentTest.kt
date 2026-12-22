@@ -82,7 +82,8 @@ class AlbumArtworkManagementContentTest {
         activity: Map<AlbumArtworkSide, AlbumArtworkSideActivity> = emptyMap(),
         message: Int? = null,
         sideBySide: Boolean = false,
-        fontScale: Float? = null
+        fontScale: Float? = null,
+        actions: AlbumArtworkManagementActions = this.actions
     ) {
         composeRule.setContent {
             val density = LocalDensity.current
@@ -134,6 +135,43 @@ class AlbumArtworkManagementContentTest {
             assertEquals(listOf(AlbumArtworkSide.BACK), viewed)
             assertEquals(1, closed)
         }
+    }
+
+    @Test fun onlineSearchIsOfferedForEachSideOnlyWhereItIsAvailable() {
+        val searched = mutableListOf<AlbumArtworkSide>()
+        content(
+            activity = mapOf(AlbumArtworkSide.FRONT to AlbumArtworkSideActivity.SAVING),
+            actions = AlbumArtworkManagementActions({ chosen += it }, {}, {}, {}, onFindOnline = { searched += it })
+        )
+        composeRule.onNodeWithTag(albumArtworkFindOnlineTag(AlbumArtworkSide.FRONT)).performScrollTo().assertIsNotEnabled()
+        val back = string(
+            R.string.album_artwork_action_for_side,
+            string(R.string.album_artwork_find_online), string(R.string.album_artwork_side_back_title)
+        )
+        composeRule.onNodeWithContentDescription(back).performScrollTo().performClick()
+        // Choosing a file stays where it was.
+        composeRule.onNodeWithTag(albumArtworkChooseTag(AlbumArtworkSide.BACK)).performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf(AlbumArtworkSide.BACK), searched)
+            assertEquals(listOf(AlbumArtworkSide.BACK), chosen)
+        }
+    }
+
+    @Test fun withoutOnlineAccessThereIsNoSearchButSavedOnlineArtworkKeepsItsInfo() {
+        val shownInfo = mutableListOf<AlbumArtworkSide>()
+        val manual = snapshot()
+        content(
+            loaded = AlbumArtworkManagementLoad.Ready(manual.copy(front = manual.front.copy(hasUnreadableProvenance = true))),
+            actions = AlbumArtworkManagementActions({}, {}, {}, {}, onShowInfo = { shownInfo += it })
+        )
+        AlbumArtworkSide.entries.forEach { side ->
+            composeRule.onNodeWithTag(albumArtworkFindOnlineTag(side)).assertDoesNotExist()
+        }
+        composeRule.onNodeWithTag(albumArtworkSourceTag(AlbumArtworkSide.FRONT)).performScrollTo()
+            .assertTextEquals(string(R.string.album_artwork_source_label, string(R.string.album_artwork_source_online)))
+        composeRule.onNodeWithTag(albumArtworkInfoButtonTag(AlbumArtworkSide.BACK)).assertDoesNotExist()
+        composeRule.onNodeWithTag(albumArtworkInfoButtonTag(AlbumArtworkSide.FRONT)).performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(listOf(AlbumArtworkSide.FRONT), shownInfo) }
     }
 
     @Test fun aSideInProgressIsDisabledWhileTheOtherSideStaysUsable() {

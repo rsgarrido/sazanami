@@ -512,13 +512,16 @@ class LibraryController(
                     underlying = underlying,
                     hasManagedArtwork = plan.hasManagedArtwork,
                     isCarriedOver = plan.isCarriedOver,
-                    occupant = plan.dormantOwn?.let { AlbumArtworkOccupant.of(it, restoreEpoch) }
+                    occupant = plan.dormantOwn?.let { AlbumArtworkOccupant.of(it, restoreEpoch) },
+                    provenance = plan.applied?.provenance,
+                    hasUnreadableProvenance = plan.applied?.hasUnreadableProvenance == true
                 )
             }
             AlbumArtworkManagementSnapshot(
                 target = AlbumArtworkTarget(album.key, identity.ownerKey),
                 front = side(AlbumArtworkSide.FRONT),
-                back = side(AlbumArtworkSide.BACK)
+                back = side(AlbumArtworkSide.BACK),
+                identity = identity
             )
         }
 
@@ -642,6 +645,12 @@ class LibraryController(
         val songs = referenceSongsSnapshot.ifEmpty { state.songs }
         return withContext(Dispatchers.Default) { albumArtworkIdentities(resolveLibraryAlbums(songs)).values.toList() }
     }
+
+    /**
+     * The artwork identities of all current library albums, for checking that an album someone is
+     * choosing artwork for is still there. Off the main thread; quick while the library is unchanged.
+     */
+    internal fun albumArtworkLibrary(): Collection<AlbumArtworkIdentity> = currentAlbumArtworkIdentities().values
 
     /** Whether the library still has the album [target] names, with the same artwork owner key. */
     private fun isAlbumArtworkTargetCurrent(target: AlbumArtworkTarget): Boolean =

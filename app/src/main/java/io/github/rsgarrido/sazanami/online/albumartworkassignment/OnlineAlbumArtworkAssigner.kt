@@ -63,8 +63,8 @@ internal object OnlineAlbumArtworkProvenance {
 
 /**
  * Saves the verified preview an online album artwork session holds as app-managed front or back
- * artwork of the session's album. Not composed into any screen yet; nothing starts on its own, and
- * nothing is ever requested or downloaded here.
+ * artwork of the session's album. Nothing starts on its own, and nothing is ever requested or
+ * downloaded here.
  *
  * 1. [review] reads what saving would replace and returns it with everything the user has to
  *    accept. This is where the replacement baseline is taken. Nothing is claimed or changed.

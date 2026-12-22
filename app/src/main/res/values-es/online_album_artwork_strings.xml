@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Online features settings: album artwork category and its provider disclosure. -->
+    <string name="online_settings_album_artwork">Portadas de álbumes</string>
+    <string name="online_settings_album_artwork_summary">Busca portadas y contraportadas en MusicBrainz y Cover Art Archive desde la administración de portadas de un álbum. Las búsquedas solo se hacen cuando las inicias.</string>
+    <string name="online_album_artwork_disclosure_title">¿Activar la búsqueda de portadas de álbumes?</string>
+    <string name="online_album_artwork_disclosure_providers">Los álbumes se buscan en MusicBrainz (musicbrainz.org). Cover Art Archive (coverartarchive.org) indica qué imágenes tienen, e Internet Archive (archive.org) las almacena. Son servicios en línea de terceros.</string>
+    <string name="online_album_artwork_disclosure_user_initiated">Solo se busca cuando inicias una búsqueda desde la administración de portadas de un álbum. Activar esta opción no busca nada.</string>
+    <string name="online_album_artwork_disclosure_sent">Cada búsqueda envía a MusicBrainz el título del álbum y el artista que aparecen en los campos de búsqueda, que puedes editar antes. Cuando eliges una edición, se envía su identificador a MusicBrainz y a Cover Art Archive. Cuando eliges una imagen, se envían los identificadores de la edición y de la imagen a Cover Art Archive y a Internet Archive para descargarla.</string>
+    <string name="online_album_artwork_disclosure_connection">Como cualquier sitio web, estos servicios también reciben información normal de la conexión, como tu dirección IP y que la solicitud procede de Sazanami.</string>
+    <string name="online_album_artwork_disclosure_not_uploaded">No se suben tus archivos de música, rutas de archivos, portadas existentes, historial de reproducción ni identificadores del dispositivo.</string>
+    <string name="online_album_artwork_disclosure_provider_policies">Lo que MusicBrainz, Cover Art Archive e Internet Archive registren o conserven de las solicitudes que reciben depende de ellos, no de Sazanami.</string>
+    <string name="online_album_artwork_disclosure_rights">Las portadas de álbumes suelen estar protegidas por derechos de autor. La comunidad de MusicBrainz revisa a qué edición corresponde una imagen. Eso no equivale al permiso de quien tenga los derechos.</string>
+    <string name="online_album_artwork_disclosure_offline">Las portadas que decidas guardar siguen disponibles sin conexión, aunque desactives esta opción más adelante.</string>
+    <string name="online_album_artwork_internet_archive_privacy_link">Abrir los términos y la política de privacidad de Internet Archive en el navegador</string>
+
+    <!-- Entry points in album artwork management, and where online artwork came from. -->
+    <string name="album_artwork_find_online">Buscar en línea</string>
+    <string name="album_artwork_info">Información de la imagen</string>
+    <string name="album_artwork_action_for_side">%1$s: %2$s</string>
+    <string name="album_artwork_source_online">Guardada en Sazanami desde una fuente en línea</string>
+    <string name="album_artwork_source_synthetic">Guardada en Sazanami desde resultados de prueba sintéticos</string>
+
+    <!-- Artwork info: only what was recorded when the image was saved. Never states an author, a license or a permission. -->
+    <string name="album_artwork_info_online">Guardada desde MusicBrainz y Cover Art Archive.</string>
+    <string name="album_artwork_info_synthetic">Guardada desde resultados de prueba sintéticos en una compilación de depuración. No procede de MusicBrainz ni de Cover Art Archive, y su edición y su imagen no existen allí.</string>
+    <string name="album_artwork_info_unreadable">Esta imagen se guardó desde una fuente en línea, pero no se puede leer la información registrada sobre ella. Se sigue mostrando, pero no se incluye en las copias de seguridad. Quítala o reemplázala por otra imagen.</string>
+    <string name="album_artwork_info_saved_as">Guardada como: %1$s</string>
+    <string name="album_artwork_info_types">Descrita como: %1$s</string>
+    <string name="album_artwork_info_types_none">Descrita como: no indicado</string>
+    <string name="album_artwork_info_comment">Comentario del catálogo: %1$s</string>
+    <string name="album_artwork_info_approved">La comunidad de MusicBrainz aceptó esta imagen para esta edición. Eso no equivale al permiso de quien tenga los derechos.</string>
+    <string name="album_artwork_info_rights">Sazanami no tiene información sobre su autor, licencia ni derechos de autor.</string>
+    <string name="album_artwork_info_downloaded">Imagen descargada: %1$s, %2$d × %3$d</string>
+    <string name="album_artwork_info_acquired">Descargada: %1$s</string>
+    <string name="album_artwork_info_copy_note">Sazanami guarda una copia redimensionada y recodificada.</string>
+    <string name="album_artwork_info_release">Identificador de la edición: %1$s</string>
+    <string name="album_artwork_info_image">Identificador de la imagen: %1$s</string>
+    <string name="album_artwork_info_open_release">Ver la edición en el navegador</string>
+    <string name="album_artwork_info_open_artwork">Ver las imágenes de la edición en el navegador</string>
+
+    <!-- Image types as the Cover Art Archive names them. A type that is not listed here is shown as stated. -->
+    <string name="album_artwork_type_front">Portada</string>
+    <string name="album_artwork_type_back">Contraportada</string>
+    <string name="album_artwork_type_booklet">Libreto</string>
+    <string name="album_artwork_type_medium">Disco u otro soporte</string>
+    <string name="album_artwork_type_tray">Bandeja</string>
+    <string name="album_artwork_type_obi">Obi</string>
+    <string name="album_artwork_type_spine">Lomo</string>
+    <string name="album_artwork_type_track">Pista</string>
+    <string name="album_artwork_type_liner">Funda interior</string>
+    <string name="album_artwork_type_sticker">Pegatina</string>
+    <string name="album_artwork_type_poster">Póster</string>
+    <string name="album_artwork_type_watermark">Marca de agua</string>
+    <string name="album_artwork_type_raw">Sin editar</string>
+    <string name="album_artwork_type_matrix">Matriz</string>
+    <string name="album_artwork_type_top">Parte superior</string>
+    <string name="album_artwork_type_bottom">Parte inferior</string>
+    <string name="album_artwork_type_panel">Panel</string>
+    <string name="album_artwork_type_other">Otro</string>
+
+    <!-- Search interface: releases. -->
+    <string name="online_album_artwork_title">Buscar portada del álbum</string>
+    <string name="online_album_artwork_close">Cerrar la búsqueda de portadas de álbumes</string>
+    <string name="online_album_artwork_for_front">Portada para</string>
+    <string name="online_album_artwork_for_back">Contraportada para</string>
+    <string name="online_album_artwork_field_title">Título del álbum</string>
+    <string name="online_album_artwork_field_artist">Artista (opcional)</string>
+    <string name="online_album_artwork_idle">Revisa el título del álbum y el artista, y luego busca. No se envía nada hasta que lo hagas.</string>
+    <string name="online_album_artwork_searching">Buscando ediciones…</string>
+    <string name="online_album_artwork_no_results">No se encontraron ediciones. Prueba con otra forma de escribirlo, un título más corto o sin artista.</string>
+    <string name="online_album_artwork_truncated">Solo se muestran las primeras ediciones. Edita el título o el artista para acotar la búsqueda.</string>
+    <string name="online_album_artwork_not_authorized">La búsqueda de portadas de álbumes está desactivada. Actívala en la configuración de Funciones en línea.</string>
+    <string name="online_album_artwork_provider_rejected">El servicio no pudo procesar esta solicitud. Edita la búsqueda y vuelve a intentarlo.</string>
+    <string name="online_album_artwork_problem_title">Escribe el título de un álbum para buscar.</string>
+    <string name="online_album_artwork_problem_too_long">El título del álbum o el artista es demasiado largo.</string>
+    <string name="online_album_artwork_problem_characters">El título del álbum o el artista contiene caracteres que no se pueden buscar.</string>
+    <string name="online_album_artwork_choose_release_hint">Elige la edición que corresponda a tu álbum para ver sus imágenes. No se busca nada hasta que lo hagas.</string>
+    <string name="online_album_artwork_release_attribution">Datos de ediciones: MusicBrainz</string>
+    <string name="online_album_artwork_release_edition">Edición: %1$s</string>
+    <string name="online_album_artwork_release_label">Sello: %1$s</string>
+    <string name="online_album_artwork_release_barcode">Código de barras: %1$s</string>
+    <string name="online_album_artwork_release_media_count">%1$d × %2$s</string>
+    <string name="online_album_artwork_release_no_details">No se indican más detalles de esta edición.</string>
+    <string name="online_album_artwork_country_worldwide">Todo el mundo</string>
+    <string name="online_album_artwork_country_europe">Europa</string>
+    <string name="online_album_artwork_status_official">Oficial</string>
+    <string name="online_album_artwork_status_promotion">Promocional</string>
+    <string name="online_album_artwork_status_bootleg">No autorizada</string>
+    <string name="online_album_artwork_status_pseudo">Ficha alternativa</string>
+
+    <!-- Search interface: artwork of the chosen release. -->
+    <string name="online_album_artwork_back_to_releases">Volver a las ediciones</string>
+    <string name="online_album_artwork_artwork_loading">Buscando imágenes…</string>
+    <string name="online_album_artwork_artwork_cancelled">Búsqueda de imágenes cancelada.</string>
+    <string name="online_album_artwork_choose_artwork_hint">Las imágenes no se muestran en esta lista. Solo se descarga una cuando la eliges.</string>
+    <string name="online_album_artwork_approval_note">Solo se ofrecen imágenes aceptadas por la comunidad de MusicBrainz. Eso no equivale al permiso de quien tenga los derechos.</string>
+    <string name="online_album_artwork_candidate">Imagen %1$d de %2$d</string>
+    <string name="online_album_artwork_candidate_size">Vista previa de hasta %1$d píxeles</string>
+    <string name="online_album_artwork_main_front">Portada principal de la edición</string>
+    <string name="online_album_artwork_main_back">Contraportada principal de la edición</string>
+    <string name="online_album_artwork_not_reported_front">No está descrita como portada</string>
+    <string name="online_album_artwork_not_reported_back">No está descrita como contraportada</string>
+    <string name="online_album_artwork_unavailable_release">Esta edición ya no está en MusicBrainz.</string>
+    <string name="online_album_artwork_unavailable_replaced">MusicBrainz respondió con otra edición, así que no se ofrecen sus imágenes. Vuelve a buscar y elige una edición.</string>
+    <string name="online_album_artwork_unavailable_withdrawn">Las imágenes de esta edición se retiraron.</string>
+    <string name="online_album_artwork_unavailable_none">No hay imágenes de esta edición. Puede que otra edición las tenga.</string>
+    <string name="online_album_artwork_unavailable_withheld">Esta edición tiene imágenes, pero no se puede ofrecer ninguna.</string>
+    <string name="online_album_artwork_artwork_truncated">Esta edición tiene más imágenes de las que se muestran.</string>
+    <string name="online_album_artwork_artwork_skipped">No se pudieron leer los datos de algunas imágenes, así que se omitieron.</string>
+
+    <!-- Search interface: preview. -->
+    <string name="online_album_artwork_back_to_artwork">Volver a las imágenes</string>
+    <string name="online_album_artwork_preview_description">Vista previa de la imagen elegida. %1$s</string>
+    <string name="online_album_artwork_preview_decoding">Preparando vista previa…</string>
+    <string name="online_album_artwork_preview_unreadable">Esta imagen no se puede mostrar en este dispositivo, así que no se puede guardar. Elige otra.</string>
+    <string name="online_album_artwork_preview_rejected">Esta imagen no se puede usar porque el archivo recibido no es una imagen válida.</string>
+    <string name="online_album_artwork_preview_not_found">Esta imagen ya no está disponible. Elige otra.</string>
+    <string name="online_album_artwork_preview_expired">Esta vista previa ya no está disponible y no se guardó nada de ella. Descárgala de nuevo para continuar.</string>
+    <string name="online_album_artwork_download_again">Descargar de nuevo</string>
+
+    <!-- Search interface: review and saving. -->
+    <string name="online_album_artwork_save_front">Guardar como portada</string>
+    <string name="online_album_artwork_save_back">Guardar como contraportada</string>
+    <string name="online_album_artwork_reviewing">Comprobando la portada actual…</string>
+    <string name="online_album_artwork_saved_front">Guardada. Ahora es la portada del álbum, también sin conexión.</string>
+    <string name="online_album_artwork_saved_back">Guardada. Ahora es la contraportada del álbum, también sin conexión.</string>
+    <string name="online_album_artwork_review_title_front">¿Guardar como portada?</string>
+    <string name="online_album_artwork_review_title_back">¿Guardar como contraportada?</string>
+    <string name="online_album_artwork_review_album">Álbum: %1$s</string>
+    <string name="online_album_artwork_review_confirm_each">Confirma cada punto para guardar:</string>
+    <string name="online_album_artwork_accept_replace_front">Eliminar la portada guardada en Sazanami para este álbum y usar esta imagen en su lugar</string>
+    <string name="online_album_artwork_accept_replace_back">Eliminar la contraportada guardada en Sazanami para este álbum y usar esta imagen en su lugar</string>
+    <string name="online_album_artwork_accept_occupant">Eliminar de forma permanente la imagen del otro álbum</string>
+    <string name="online_album_artwork_accept_side_front">Guardarla como portada aunque no esté descrita como tal</string>
+    <string name="online_album_artwork_accept_side_back">Guardarla como contraportada aunque no esté descrita como tal</string>
+    <string name="online_album_artwork_not_saved_source">Las imágenes de esta fuente no se pueden guardar en esta versión de Sazanami. No se guardó nada.</string>
+    <string name="online_album_artwork_not_saved_not_authorized">Se desactivó la búsqueda de portadas de álbumes. No se guardó nada.</string>
+    <string name="online_album_artwork_not_saved_preview">La vista previa ya no está disponible. No se guardó nada. Descárgala de nuevo para continuar.</string>
+    <string name="online_album_artwork_not_saved_altered">El archivo descargado ya no es la imagen que se comprobó. No se guardó nada. Descárgala de nuevo para continuar.</string>
+    <string name="online_album_artwork_not_saved_provenance">No se puede registrar de dónde procede esta imagen, así que no se guardó. Elige otra.</string>
+    <string name="online_album_artwork_not_saved_image">No se pudo procesar la imagen. No se guardó nada.</string>
+    <string name="online_album_artwork_not_saved_album">Este álbum cambió en tu biblioteca. No se guardó nada.</string>
+    <string name="online_album_artwork_not_saved_changed">La portada actual cambió después de que la revisaras. No se guardó nada. Vuelve a intentarlo para revisarla.</string>
+    <string name="online_album_artwork_not_saved_concurrent">Un cambio más reciente de esta portada ocupó su lugar. No se guardó nada.</string>
+    <string name="online_album_artwork_not_saved_restored">Se restauró una copia de seguridad mientras tanto. No se guardó nada.</string>
+    <string name="online_album_artwork_not_saved_stale">Esta revisión ya no es válida. No se guardó nada. Vuelve a intentarlo.</string>
+    <string name="online_album_artwork_not_saved_busy">Todavía se está guardando otra imagen. Vuelve a intentarlo en un momento.</string>
+    <string name="online_album_artwork_not_saved_cancelled">Se canceló el guardado. No se guardó nada.</string>
+    <string name="online_album_artwork_not_saved_storage">No se pudo guardar la portada. Vuelve a intentarlo.</string>
+    <plurals name="online_album_artwork_results">
+        <item quantity="one">Se encontró %1$d edición. Elige la que corresponda a la tuya.</item>
+        <item quantity="many">Se encontraron %1$d ediciones. Elige la que corresponda a la tuya.</item>
+        <item quantity="other">Se encontraron %1$d ediciones. Elige la que corresponda a la tuya.</item>
+    </plurals>
+    <plurals name="online_album_artwork_release_media">
+        <item quantity="one">%1$d disco u otro soporte</item>
+        <item quantity="many">%1$d discos u otros soportes</item>
+        <item quantity="other">%1$d discos u otros soportes</item>
+    </plurals>
+    <plurals name="online_album_artwork_release_tracks">
+        <item quantity="one">%1$d pista</item>
+        <item quantity="many">%1$d pistas</item>
+        <item quantity="other">%1$d pistas</item>
+    </plurals>
+    <plurals name="online_album_artwork_artwork_found">
+        <item quantity="one">%1$d imagen disponible.</item>
+        <item quantity="many">%1$d imágenes disponibles.</item>
+        <item quantity="other">%1$d imágenes disponibles.</item>
+    </plurals>
+    <plurals name="online_album_artwork_withheld_pending">
+        <item quantity="one">%1$d imagen no se ofrece porque la comunidad de MusicBrainz todavía la está revisando.</item>
+        <item quantity="many">%1$d imágenes no se ofrecen porque la comunidad de MusicBrainz todavía las está revisando.</item>
+        <item quantity="other">%1$d imágenes no se ofrecen porque la comunidad de MusicBrainz todavía las está revisando.</item>
+    </plurals>
+    <plurals name="online_album_artwork_withheld_unknown">
+        <item quantity="one">%1$d imagen no se ofrece porque no se indica si fue aceptada.</item>
+        <item quantity="many">%1$d imágenes no se ofrecen porque no se indica si fueron aceptadas.</item>
+        <item quantity="other">%1$d imágenes no se ofrecen porque no se indica si fueron aceptadas.</item>
+    </plurals>
+    <plurals name="online_album_artwork_withheld_size">
+        <item quantity="one">%1$d imagen no se ofrece porque no tiene una vista previa en un tamaño que Sazanami pueda usar.</item>
+        <item quantity="many">%1$d imágenes no se ofrecen porque no tienen una vista previa en un tamaño que Sazanami pueda usar.</item>
+        <item quantity="other">%1$d imágenes no se ofrecen porque no tienen una vista previa en un tamaño que Sazanami pueda usar.</item>
+    </plurals>
+</resources>

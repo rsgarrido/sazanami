@@ -1,0 +1,49 @@
+package io.github.rsgarrido.sazanami.online.albumartworkworkflow
+
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.BACK
+import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.FRONT
+import io.github.rsgarrido.sazanami.online.albumartwork.SyntheticOnlineAlbumArtworkSource
+import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkPreviewStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** The debug build's whole flow with its own synthetic source: search, release, preview, save. */
+class SyntheticOnlineAlbumArtworkFlowTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val source = SyntheticOnlineAlbumArtworkSource
+
+    @Test fun frontAndBackAreFoundAndSavedAsSyntheticArtwork() = albumArtworkWorkflowTest(folder.root, source) {
+        listOf(FRONT to 1, BACK to 2).forEach { (side, image) ->
+            list(side, source.releaseId(1))
+            show(source.imageId(1, image))
+            val confirming = review()
+            assertTrue(confirming.review.required.isEmpty())
+            assertEquals(OnlineAlbumArtworkSaveStatus.Saved(side), acceptAndConfirm(confirming))
+            host.close()
+            untilClosed()
+        }
+        val saved = repository.getAll()
+        assertEquals(setOf(FRONT, BACK), saved.map { it.side }.toSet())
+        saved.forEach { row ->
+            assertTrue(row.provenance!!.isSynthetic)
+            assertNull("No link can be made to a made-up release", row.provenance!!.catalogReference)
+        }
+        assertEquals("Exactly what was downloaded", 2, assets.files.size)
+        assertEquals(0, env.manager.staging().stagedCount)
+    }
+
+    @Test fun aDamagedDownloadIsRejectedAndNeverOfferedForSaving() = albumArtworkWorkflowTest(folder.root, source) {
+        list(BACK, source.releaseId(5))
+        host.selectArtwork(source.imageId(5, 2))
+        val rejected = until { it.session.selection?.preview is OnlineAlbumArtworkPreviewStatus.Rejected }
+        assertEquals(false, rejected.canReview)
+        host.review()
+        assertEquals(OnlineAlbumArtworkSaveStatus.Idle, current?.save)
+        assertTrue(repository.getAll().isEmpty())
+    }
+}

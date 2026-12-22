@@ -98,6 +98,7 @@ import io.github.rsgarrido.sazanami.data.backup.BackupRepository
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreCompletion
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreSummary
 import io.github.rsgarrido.sazanami.data.backup.BACKUP_RESTORE_LOG_TAG
+import io.github.rsgarrido.sazanami.online.OnlineAlbumArtworkSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineArtistPictureSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost
 import io.github.rsgarrido.sazanami.recovery.AndroidFileWriteRecovering
@@ -836,6 +837,18 @@ class MusicViewModel(
         folderArtwork = { artistKey ->
             ArtistFolderArtworkToken.read(appContext, libraryController.uiState.value.localArtistArtwork[artistKey])
         }
+    )
+
+    /**
+     * Online album artwork, composed here like [onlineArtistPictureSearch]; see
+     * [OnlineAlbumArtworkSearchHost]. Saved artwork is an ordinary album artwork assignment, so the
+     * library publishes it through its usual observation of assignments, and playback goes on.
+     */
+    internal val onlineAlbumArtworkSearch = OnlineAlbumArtworkSearchHost.forApplication(
+        context = appContext,
+        scope = viewModelScope,
+        library = libraryController::albumArtworkLibrary,
+        libraryChanges = libraryController.uiState.map { it.songs }.distinctUntilChanged { old, new -> old === new }
     )
     val librarySelectionUiState = librarySelectionController.uiState
 
@@ -1611,6 +1624,8 @@ class MusicViewModel(
             if (databaseCommitted) onlineLyricsSearch.close()
             // Restored artist pictures replace whatever an open picture search would replace.
             if (databaseCommitted) onlineArtistPictureSearch.close()
+            // Restored album artwork replaces whatever an open artwork search reviewed.
+            if (databaseCommitted) onlineAlbumArtworkSearch.close()
             val onlineReset = if (databaseCommitted) onlineRestoreReset.reset() else null
             if (onlineReset == OnlineRestoreResetOutcome.NOT_SAVED) {
                 Log.w(BACKUP_RESTORE_LOG_TAG, "Online features were turned off, but that could not be saved")

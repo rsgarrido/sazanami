@@ -40,8 +40,9 @@ class OnlineAlbumArtworkFeatureAvailabilityTest {
         assertTrue("No build may reach the real providers yet", current == null || current.isSynthetic)
     }
 
-    @Test fun noBuildListsTheCategoryInSettings() {
-        assertTrue(OnlineFeatureSettingsCatalog.available().none { it.feature == OnlineFeature.ALBUM_ARTWORK })
+    @Test fun theCategoryIsListedInSettingsExactlyWhereThereIsASource() {
+        val listed = OnlineFeatureSettingsCatalog.available().any { it.feature == OnlineFeature.ALBUM_ARTWORK }
+        assertEquals(OnlineAlbumArtworkFeatureAvailability.current.sourceOrNull != null, listed)
     }
 
     @Test fun withoutApprovalOnlyADeclaredSyntheticSourceIsAccepted() {

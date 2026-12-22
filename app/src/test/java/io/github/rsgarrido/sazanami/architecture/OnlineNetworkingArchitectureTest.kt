@@ -88,11 +88,11 @@ class OnlineNetworkingArchitectureTest {
             onlinePackage
         ),
         Rule(
-            // The user-initiated entry points: created when the user opens a lyrics search or an
-            // artist picture search.
+            // The user-initiated entry points: created when the user opens a lyrics, artist picture
+            // or album artwork search.
             "Only the explicit search composition points obtain the operation manager",
             Regex("""\bOnlineOperationManager\s*\.\s*getInstance\b"""),
-            only(LYRICS_SEARCH_HOST, ARTIST_PICTURE_SEARCH_HOST)
+            only(LYRICS_SEARCH_HOST, ARTIST_PICTURE_SEARCH_HOST, ALBUM_ARTWORK_SEARCH_HOST)
         ),
         Rule(
             // Each provider is described once, in a file reviewed against its published terms.
@@ -126,7 +126,11 @@ class OnlineNetworkingArchitectureTest {
         // info with the picture menu that opens the search; no networking (asserted below).
         ARTIST_PICTURE_SEARCH_SCREEN,
         ARTIST_PICTURE_SEARCH_PRESENTATION,
-        ARTIST_PICTURE_INFO
+        ARTIST_PICTURE_INFO,
+        // The explicitly opened album artwork search and its pure presentation rules. Artwork
+        // management opens it without depending on it, and artwork info reads local data only.
+        ALBUM_ARTWORK_SEARCH_SCREEN,
+        ALBUM_ARTWORK_SEARCH_PRESENTATION
     )
 
     @Test
@@ -202,13 +206,12 @@ class OnlineNetworkingArchitectureTest {
     }
 
     @Test
-    fun albumArtworkHasNoEntryPointYet() {
-        // The clients, the source, the session and the assigner exist, but nothing composes them and no
-        // setting lists the category, so no build can offer the feature or ask consent for it.
+    fun albumArtworkIsReachedOnlyThroughItsCompositionPointAndInterface() {
+        // The category is listed by the settings and granted there; its entry points are offered by the host.
         assertEquals(
             setOf(
                 MUSICBRAINZ_PROVIDER, COVER_ART_PROVIDER, ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_SEARCH_CONTROLLER,
-                ALBUM_ARTWORK_ASSIGNER
+                ALBUM_ARTWORK_ASSIGNER, ALBUM_ARTWORK_SEARCH_HOST, "ui/settings/OnlineSettingsController.kt"
             ),
             sources.filter { (_, s) -> Regex("""\bOnlineFeature\s*\.\s*ALBUM_ARTWORK\b""").containsMatchIn(s.code) }.keys
         )
@@ -224,28 +227,77 @@ class OnlineNetworkingArchitectureTest {
             assertFalse(releaseCalls.containsMatchIn(buildTypeSource(buildType, ARTIST_PICTURES_DEVELOPMENT_HOOK).code))
         }
         val coverArt = Regex("""\bCoverArt\w*|\bonline\.coverart\b""")
-        val featurePackages = listOf(ALBUM_ARTWORK_PACKAGE, ALBUM_ARTWORK_SEARCH_PACKAGE, ALBUM_ARTWORK_ASSIGNMENT_PACKAGE)
+        val featurePackages = listOf(
+            ALBUM_ARTWORK_PACKAGE, ALBUM_ARTWORK_SEARCH_PACKAGE, ALBUM_ARTWORK_ASSIGNMENT_PACKAGE, ALBUM_ARTWORK_WORKFLOW_PACKAGE
+        )
         assertEquals(
-            "Only album artwork discovery uses the Cover Art Archive",
-            emptySet<String>(),
+            "The host and the interface only pass on which image the user chose",
+            setOf(ALBUM_ARTWORK_SEARCH_HOST, ALBUM_ARTWORK_SEARCH_SCREEN),
             sources.filter { (path, s) ->
                 (featurePackages + COVER_ART_PACKAGE).none(path::startsWith) && coverArt.containsMatchIn(s.code)
             }.keys
         )
-        val feature = Regex("""\bOnlineAlbumArtwork\w*|\bMusicBrainzCoverArtSource\b|\bonline\.albumartwork(search|assignment)?\b""")
+        listOf(ALBUM_ARTWORK_SEARCH_HOST, ALBUM_ARTWORK_SEARCH_SCREEN).forEach { path ->
+            assertEquals(
+                setOf("CoverArtImageId"),
+                Regex("""\bCoverArt\w*""").findAll(source(path).code).map { it.value }.toSet()
+            )
+        }
+        val feature = Regex(
+            """\bOnlineAlbumArtwork\w*|\bMusicBrainzCoverArtSource\b|\bonline\.albumartwork(search|assignment|workflow)?\b"""
+        )
         assertEquals(
-            "Nothing outside its packages refers to online album artwork",
-            emptySet<String>(),
+            setOf(
+                ALBUM_ARTWORK_SEARCH_HOST, "viewmodel/MusicViewModel.kt", "ui/settings/OnlineSettingsController.kt",
+                ALBUM_ARTWORK_SEARCH_SCREEN, ALBUM_ARTWORK_SEARCH_PRESENTATION, ALBUM_ARTWORK_MANAGEMENT
+            ),
             sources.filter { (path, s) -> featurePackages.none(path::startsWith) && feature.containsMatchIn(s.code) }.keys
         )
-        val sessions = Regex("""(?<!class )\b(OnlineAlbumArtworkSearchController|OnlineAlbumArtworkAssigner)\s*\(""")
-        assertEquals("No session or assigner is composed yet", emptySet<String>(), sources.filter { (_, s) -> sessions.containsMatchIn(s.code) }.keys)
+        val sessions = Regex(
+            """(?<!class )\b(OnlineAlbumArtworkSearchController|OnlineAlbumArtworkAssigner|OnlineAlbumArtworkWorkflow)\s*\("""
+        )
+        assertEquals(setOf(ALBUM_ARTWORK_SEARCH_HOST), sources.filter { (_, s) -> sessions.containsMatchIn(s.code) }.keys)
+        assertEquals("One of each", 3, sessions.findAll(source(ALBUM_ARTWORK_SEARCH_HOST).code).count())
         mapOf("debug" to setOf(ALBUM_ARTWORK_DEVELOPMENT_HOOK), "release" to emptySet<String>(), "benchmark" to emptySet<String>())
             .forEach { (buildType, expected) ->
                 val users = buildTypeSources(buildType)
                     .filter { (_, s) -> coverArt.containsMatchIn(s.code) || releaseCalls.containsMatchIn(s.code) }
                 assertEquals("$buildType may use album artwork only in its hook", expected, users.keys)
             }
+    }
+
+    @Test
+    fun theAlbumArtworkCompositionPointCreatesOnlineInfrastructureOnlyOnExplicitOpen() {
+        val host = source(ALBUM_ARTWORK_SEARCH_HOST).code
+        assertTrue(Regex("""createWorkflow\s*=\s*\{[^}]*OnlineOperationManager\s*\.\s*getInstance""").containsMatchIn(host))
+        assertEquals(1, Regex("""\bOnlineOperationManager\s*\.\s*getInstance\b""").findAll(host).count())
+        assertTrue(Regex("""policy\s*=\s*\{\s*OnlineAccessPolicy\s*\.\s*getInstance""").containsMatchIn(host))
+        assertEquals("Only an explicit open creates it", 1, Regex("""\bcreateWorkflow\s*\(""").findAll(host).count())
+        assertEquals(
+            setOf("viewmodel/MusicViewModel.kt"),
+            sources.filter { (_, s) ->
+                Regex("""\bOnlineAlbumArtworkSearchHost\s*\.\s*forApplication\b""").containsMatchIn(s.code)
+            }.keys
+        )
+    }
+
+    @Test
+    fun theAlbumArtworkWorkflowOnlyKeepsTheSessionAndTheAssignerInStep() {
+        val workflow = sources.filterKeys { it.startsWith(ALBUM_ARTWORK_WORKFLOW_PACKAGE) }
+        assertTrue("Expected the workflow sources", ALBUM_ARTWORK_WORKFLOW in workflow)
+        // No request, authorization, staging or persistence of its own.
+        val bypass = Regex(
+            """\b(OnlineHttpTransport|OnlineHttpConnector|OnlineOperationManager|OnlineOperationScope|OnlineAccessPolicy|""" +
+                """OnlineDownloadStaging|MusicBrainzClient|CoverArtArchiveClient|OnlineAlbumArtworkSource|AlbumArtworkRepository|""" +
+                """AlbumArtworkChange|AlbumArtworkFileAssetStore|AppDatabase|\w+Dao|LibraryController|GlobalScope|getInstance|""" +
+                """contentResolver|Uri|ImageRequest|AsyncImage|coil3?|Log|println|printStackTrace)\b"""
+        )
+        assertEquals(emptySet<String>(), workflow.filter { (_, s) -> bypass.containsMatchIn(s.code) }.keys)
+        val code = source(ALBUM_ARTWORK_WORKFLOW).code
+        assertEquals(1, Regex("""\bassigner\s*\.\s*confirm\s*\(""").findAll(code).count())
+        assertEquals(1, Regex("""\bassigner\s*\.\s*review\s*\(""").findAll(code).count())
+        // The picture is read from the verified file, the same one the assigner stores.
+        assertTrue(Regex("""\bdecoder\s*\.\s*decode\s*\(\s*preview\s*\.\s*file\b""").containsMatchIn(code))
     }
 
     @Test
@@ -405,8 +457,9 @@ class OnlineNetworkingArchitectureTest {
         )
         val downloader = source(COVER_ART_DOWNLOAD).code
         assertTrue(Regex("""\bOnlineImageInspector\s*\.\s*inspect\s*\(""").containsMatchIn(downloader))
-        // The Internet Archive is named once, as an exact host.
+        // The Internet Archive is named once, as an exact host; its terms are opened only in the user's browser.
         val archive = sources.flatMap { (path, s) -> s.strings.filter { it.contains("archive.org") }.map { path to it } }
+            .filterNot { it == "ui/settings/SettingsExternalLinks.kt" to "https://archive.org/about/terms.php" }
         assertEquals(setOf(COVER_ART_PROVIDER to "coverartarchive.org", COVER_ART_PROVIDER to "archive.org"), archive.toSet())
         assertEquals(2, archive.size)
     }
@@ -453,11 +506,13 @@ class OnlineNetworkingArchitectureTest {
                 """SazanamiDatabase|BackupRepository|LibraryController|contentResolver|ContentResolver|Uri)\b"""
         )
         assertEquals(emptySet<String>(), pictureSources.filter { (_, source) -> outOfScope.containsMatchIn(source.code) }.keys)
-        // Only the importer writes to the visual asset store, through its file entry point.
+        // Of artist pictures, only the importer uses the visual asset store, through its file entry
+        // point. The two album artwork files are held to their own, narrower uses of it in
+        // albumArtworkReachesTheVisualAssetStoreOnlyThroughItsGuardedAssigner.
         val storeUsers = sources.filter { (path, source) ->
             path.startsWith("online/") && Regex("""\bVisualAssetStore\b""").containsMatchIn(source.code)
         }.keys
-        assertEquals(setOf(ARTIST_PICTURE_IMPORT), storeUsers)
+        assertEquals(setOf(ARTIST_PICTURE_IMPORT, ALBUM_ARTWORK_SEARCH_HOST, ALBUM_ARTWORK_IMAGE_DECODER), storeUsers)
         val importer = source(ARTIST_PICTURE_IMPORT).code
         assertTrue(Regex("""\bstore\s*\.\s*importFile\s*\(""").containsMatchIn(importer))
         assertFalse(Regex("""\.\s*import\s*\(""").containsMatchIn(importer))
@@ -474,6 +529,42 @@ class OnlineNetworkingArchitectureTest {
         // Every downloaded file is verified by its bytes before it can be imported.
         assertTrue(
             Regex("""\bArtistPictureImageInspector\s*\.\s*inspect\s*\(""").containsMatchIn(source(ARTIST_PICTURE_DOWNLOAD).code)
+        )
+    }
+
+    @Test
+    fun albumArtworkReachesTheVisualAssetStoreOnlyThroughItsGuardedAssigner() {
+        fun uses(path: String): List<String> {
+            val body = source(path).code.lines().filterNot { it.startsWith("import ") }.joinToString("\n")
+            return Regex("""\bVisualAssetStore\b(\s*\.\s*\w+)?""").findAll(body).map { it.value.filterNot(Char::isWhitespace) }.toList()
+        }
+        // The composition point creates the store once, only to hand its album artwork namespace to the assigner.
+        val host = source(ALBUM_ARTWORK_SEARCH_HOST).code
+        assertEquals(listOf("VisualAssetStore"), uses(ALBUM_ARTWORK_SEARCH_HOST))
+        assertTrue(
+            Regex("""\bassets\s*=\s*VisualAlbumArtworkAssetStore\s*\(\s*VisualAssetStore\s*\(\s*appContext\s*\)\s*\)""")
+                .containsMatchIn(host)
+        )
+        // The preview decoder only turns a bitmap in memory with the store's own orientation
+        // helpers, so that it looks like the stored copy will. It never has a store.
+        assertEquals(
+            setOf("VisualAssetStore.applyOrientation", "VisualAssetStore.readExifOrientation"),
+            uses(ALBUM_ARTWORK_IMAGE_DECODER).toSet()
+        )
+        // Neither stores or deletes anything, and no other online code is given the namespace.
+        val changes = Regex("""\.\s*(import|importFile|restoreVariants|delete)\s*\(""")
+        listOf(ALBUM_ARTWORK_SEARCH_HOST, ALBUM_ARTWORK_IMAGE_DECODER).forEach { path ->
+            assertFalse("$path must not change stored images", changes.containsMatchIn(source(path).code))
+        }
+        val onlineSources = sources.filterKeys { it.startsWith("online/") }
+        assertEquals(
+            setOf(ALBUM_ARTWORK_SEARCH_HOST),
+            onlineSources.filter { (_, s) -> Regex("""\bVisualAlbumArtworkAssetStore\b""").containsMatchIn(s.code) }.keys
+        )
+        // Online images are stored by the artist picture importer and the album artwork assigner alone.
+        assertEquals(
+            setOf(ARTIST_PICTURE_IMPORT, ALBUM_ARTWORK_ASSIGNER),
+            onlineSources.filter { (_, s) -> Regex("""\.\s*(importFile|restoreVariants)\s*\(""").containsMatchIn(s.code) }.keys
         )
     }
 
@@ -716,6 +807,10 @@ class OnlineNetworkingArchitectureTest {
             "data/SavedAlbumArtworkProvenance.kt",
             "data/backup/AlbumArtworkBackup.kt",
             "data/backup/AlbumArtworkRestore.kt",
+            // Artwork management and its info work without online access; the album page only opens them.
+            ALBUM_ARTWORK_MANAGEMENT,
+            "ui/library/AlbumArtworkInfo.kt",
+            "ui/library/AlbumDetailScreen.kt",
             "localonly/PlaybackFileTrackingMediaSourceFactory.kt",
             "localonly/LocalOnlyDataSource.kt"
         ).forEach { path ->
@@ -732,7 +827,9 @@ class OnlineNetworkingArchitectureTest {
             "recovery/FileWriteRecovery.kt",
             ARTIST_PICTURE_SEARCH_SCREEN,
             ARTIST_PICTURE_SEARCH_PRESENTATION,
-            ARTIST_PICTURE_INFO
+            ARTIST_PICTURE_INFO,
+            ALBUM_ARTWORK_SEARCH_SCREEN,
+            ALBUM_ARTWORK_SEARCH_PRESENTATION
         ).forEach { path ->
             assertFalse("$path must stay local", networking.containsMatchIn(source(path).code))
         }
@@ -897,6 +994,13 @@ class OnlineNetworkingArchitectureTest {
         const val ALBUM_ARTWORK_SEARCH_CONTROLLER = "online/albumartworksearch/OnlineAlbumArtworkSearchController.kt"
         const val ALBUM_ARTWORK_ASSIGNMENT_PACKAGE = "online/albumartworkassignment/"
         const val ALBUM_ARTWORK_ASSIGNER = "online/albumartworkassignment/OnlineAlbumArtworkAssigner.kt"
+        const val ALBUM_ARTWORK_WORKFLOW_PACKAGE = "online/albumartworkworkflow/"
+        const val ALBUM_ARTWORK_WORKFLOW = "online/albumartworkworkflow/OnlineAlbumArtworkWorkflow.kt"
+        const val ALBUM_ARTWORK_IMAGE_DECODER = "online/albumartworkworkflow/AndroidOnlineAlbumArtworkImageDecoder.kt"
+        const val ALBUM_ARTWORK_SEARCH_HOST = "online/OnlineAlbumArtworkSearchHost.kt"
+        const val ALBUM_ARTWORK_SEARCH_SCREEN = "ui/library/OnlineAlbumArtworkSearchScreen.kt"
+        const val ALBUM_ARTWORK_SEARCH_PRESENTATION = "ui/library/OnlineAlbumArtworkPresentation.kt"
+        const val ALBUM_ARTWORK_MANAGEMENT = "ui/library/AlbumArtworkManagementDialog.kt"
         const val ALBUM_ARTWORK_PROVENANCE = "data/SavedAlbumArtworkProvenance.kt"
         const val SYNTHETIC_ARTWORK_POLICY = "data/backup/SyntheticArtworkPolicy.kt"
         const val IMAGES_PACKAGE = "online/images/"

@@ -127,7 +127,8 @@ internal fun requireAlbumArtwork(operation: OnlineOperationScope) =
  * else may offer the category, compose a discovery session or show an entry point: consent can
  * authorize the feature only where this says it is available, never make it available.
  *
- * No setting or entry point reads it yet, so no build offers the feature to its user.
+ * The settings catalog and the search host (`OnlineAlbumArtworkSearchHost`) read it. While the real
+ * providers are not approved, only debug builds have a source, and it is synthetic.
  */
 internal sealed class OnlineAlbumArtworkFeatureAvailability {
     data object Unavailable : OnlineAlbumArtworkFeatureAvailability()

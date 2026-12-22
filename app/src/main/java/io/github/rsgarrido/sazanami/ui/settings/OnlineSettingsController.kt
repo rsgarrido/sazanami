@@ -10,6 +10,8 @@ import io.github.rsgarrido.sazanami.online.OnlineConsentUpdateResult
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineTemporaryData
 import io.github.rsgarrido.sazanami.online.OperationManagerTemporaryData
+import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkFeatureAvailability
+import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkSource
 import io.github.rsgarrido.sazanami.online.artistpictures.OnlineArtistPictureSource
 import io.github.rsgarrido.sazanami.online.artistpictures.OnlineArtistPicturesFeatureAvailability
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFeatureAvailability
@@ -62,14 +64,17 @@ internal object OnlineFeatureSettingsCatalog {
      * Add a category only together with its provider implementation and provider disclosure.
      * Until then nothing is listed, so settings never offer a switch that does nothing. Each
      * category is listed only where its availability ([OnlineLyricsFeatureAvailability],
-     * [OnlineArtistPicturesFeatureAvailability]) makes it exist in this build.
+     * [OnlineArtistPicturesFeatureAvailability], [OnlineAlbumArtworkFeatureAvailability]) makes it
+     * exist in this build.
      */
     fun available(
         lyrics: OnlineLyricsFeatureAvailability = OnlineLyricsFeatureAvailability.current,
-        artistPictures: OnlineArtistPicturesFeatureAvailability = OnlineArtistPicturesFeatureAvailability.current
+        artistPictures: OnlineArtistPicturesFeatureAvailability = OnlineArtistPicturesFeatureAvailability.current,
+        albumArtwork: OnlineAlbumArtworkFeatureAvailability = OnlineAlbumArtworkFeatureAvailability.current
     ): List<OnlineFeatureSetting> = listOfNotNull(
         lyrics.sourceOrNull?.let(::lyricsSetting),
-        artistPictures.sourceOrNull?.let(::artistPicturesSetting)
+        artistPictures.sourceOrNull?.let(::artistPicturesSetting),
+        albumArtwork.sourceOrNull?.let(::albumArtworkSetting)
     )
 
     private fun lyricsSetting(source: OnlineLyricsSource) = OnlineFeatureSetting(
@@ -86,6 +91,39 @@ internal object OnlineFeatureSettingsCatalog {
         summaryRes = R.string.online_settings_artist_pictures_summary,
         disclosure = OnlineArtistPicturesDisclosure.content,
         developmentNoticeRes = source.developmentNoticeRes
+    )
+
+    private fun albumArtworkSetting(source: OnlineAlbumArtworkSource) = OnlineFeatureSetting(
+        feature = OnlineFeature.ALBUM_ARTWORK,
+        titleRes = R.string.online_settings_album_artwork,
+        summaryRes = R.string.online_settings_album_artwork_summary,
+        disclosure = OnlineAlbumArtworkDisclosure.content,
+        developmentNoticeRes = source.developmentNoticeRes
+    )
+}
+
+/**
+ * The MusicBrainz, Cover Art Archive and Internet Archive album artwork disclosure. The category
+ * has never been grantable before this disclosure existed, so it applies to every grant; the
+ * general disclosure version is unaffected because what it describes has not changed.
+ */
+internal object OnlineAlbumArtworkDisclosure {
+    val content = OnlineFeatureDisclosure(
+        titleRes = R.string.online_album_artwork_disclosure_title,
+        points = listOf(
+            R.string.online_album_artwork_disclosure_providers,
+            R.string.online_album_artwork_disclosure_user_initiated,
+            R.string.online_album_artwork_disclosure_sent,
+            R.string.online_album_artwork_disclosure_connection,
+            R.string.online_album_artwork_disclosure_not_uploaded,
+            R.string.online_album_artwork_disclosure_provider_policies,
+            R.string.online_album_artwork_disclosure_rights,
+            R.string.online_album_artwork_disclosure_offline
+        ),
+        privacyPolicy = OnlineProviderPolicyLink(R.string.online_artist_pictures_musicbrainz_privacy_link, SettingsLinks.METABRAINZ_PRIVACY),
+        additionalPrivacyPolicies = listOf(
+            OnlineProviderPolicyLink(R.string.online_album_artwork_internet_archive_privacy_link, SettingsLinks.INTERNET_ARCHIVE_PRIVACY)
+        )
     )
 }
 
