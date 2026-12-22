@@ -1,6 +1,7 @@
 package io.github.rsgarrido.sazanami.ui.library
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asImageBitmap
@@ -34,7 +35,10 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentities
 import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
 import io.github.rsgarrido.sazanami.data.AlbumArtworkReviewState
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import io.github.rsgarrido.sazanami.data.AudioFileRevision
+import io.github.rsgarrido.sazanami.data.FrontArtworkEmbedResult
 import io.github.rsgarrido.sazanami.data.SavedAlbumArtworkProvenance
+import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.online.OnlineAuthorizationTicket
 import io.github.rsgarrido.sazanami.online.OnlineDownloadStaging
 import io.github.rsgarrido.sazanami.online.OnlineFeature
@@ -46,12 +50,21 @@ import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkPrevie
 import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkWithholding
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkAcknowledgement
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkReview
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingOutcome
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingProblem
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingReview
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingTrack
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkTrackObstacle
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkTrackResult
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkPreviewStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSearchState
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSearchTarget
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSelection
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseArtworkStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseSearchStatus
+import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkClosedEmbedding
+import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkEmbedStatus
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkImage
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkImageStatus
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkSaveStatus
@@ -131,7 +144,13 @@ class OnlineAlbumArtworkSearchScreenTest {
         onReview = { calls += "review" },
         onAcknowledge = { _, acknowledgement, accepted -> calls += "accept:$acknowledgement:$accepted" },
         onConfirm = { calls += "confirm" },
-        onDismissReview = { calls += "dismiss" }
+        onDismissReview = { calls += "dismiss" },
+        onReviewEmbedding = { calls += "reviewEmbedding" },
+        onChooseTracks = { _, chosen -> calls += "tracks:${chosen.size}" },
+        onAcknowledgeEmbedding = { _, acknowledgement, accepted -> calls += "acceptEmbedding:$acknowledgement:$accepted" },
+        onConfirmEmbedding = { calls += "confirmEmbedding" },
+        onCancelEmbedding = { calls += "stopEmbedding" },
+        onDismissEmbedding = { calls += "dismissEmbedding" }
     )
 
     private fun expectCalls(vararg expected: String) = compose.runOnIdle { assertEquals(expected.toList(), calls) }
@@ -369,5 +388,149 @@ class OnlineAlbumArtworkSearchScreenTest {
         assertTrue(review.required.isNotEmpty())
         compose.onNodeWithTag(OnlineAlbumArtworkConfirmTag).assertIsEnabled().performClick()
         expectCalls("confirm")
+    }
+
+    // --- Embedding in music files -------------------------------------------------------------------
+
+    private fun embeddingTrack(number: Int, hasFrontCover: Boolean = false, obstacle: OnlineAlbumArtworkTrackObstacle? = null): OnlineAlbumArtworkEmbeddingTrack {
+        val song = Song(
+            id = number.toLong(), title = "Synthetic track $number", artist = "Synthetic Artist", album = "Synthetic Tides",
+            trackNumber = number, duration = 1_000L, uri = Uri.parse("content://media/external_primary/audio/media/$number"),
+            filePath = "/storage/emulated/0/Music/Album/$number.flac", folderPath = "/storage/emulated/0/Music/Album", albumArtUri = null,
+            volumeName = "external_primary", displayName = "$number.flac", relativePath = "Music/Album/"
+        )
+        return OnlineAlbumArtworkEmbeddingTrack(song, AudioFileRevision(1L, 1L).takeIf { obstacle == null }, hasFrontCover, obstacle)
+    }
+
+    private fun withEmbedding(embed: OnlineAlbumArtworkEmbedStatus) = previewing().copy(embed = embed)
+
+    private fun showEmbeddingReview(
+        chosen: (OnlineAlbumArtworkEmbeddingReview) -> Set<String> = { it.choosable },
+        accepted: Set<OnlineAlbumArtworkEmbeddingAcknowledgement> = emptySet()
+    ) {
+        val tracks = listOf(
+            embeddingTrack(1, hasFrontCover = true), embeddingTrack(2),
+            embeddingTrack(3, obstacle = OnlineAlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT)
+        )
+        val review = OnlineAlbumArtworkEmbeddingReview(album, preview(image(2, "Back")), tracks)
+        compose.setContent {
+            MaterialTheme {
+                OnlineAlbumArtworkEmbeddingDialog(
+                    OnlineAlbumArtworkEmbedStatus.Confirming(review, chosen(review), accepted), "Synthetic Tides", "Synthetic Artist", actions
+                )
+            }
+        }
+    }
+
+    private fun inReview(tag: String): SemanticsNodeInteraction {
+        compose.onNodeWithTag(OnlineAlbumArtworkEmbedListTag).performScrollToNode(hasTestTag(tag))
+        return compose.onNodeWithTag(tag)
+    }
+
+    @Test fun embeddingIsOfferedApartFromSavingAndForFrontsOnly() {
+        show(previewing())
+        compose.onNodeWithTag(OnlineAlbumArtworkSaveTag).performScrollTo().assertIsEnabled()
+        compose.onNodeWithText(text(R.string.online_album_artwork_embed_action_note)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag(OnlineAlbumArtworkEmbedTag).performScrollTo().assertIsEnabled().performClick()
+        expectCalls("reviewEmbedding")
+    }
+
+    @Test fun embeddingIsNotOfferedForABackCover() {
+        show(previewing().copy(side = AlbumArtworkSide.BACK))
+        compose.onNodeWithTag(OnlineAlbumArtworkSaveTag).performScrollTo().assertIsEnabled()
+        compose.onAllNodesWithTag(OnlineAlbumArtworkEmbedTag).assertCountEquals(0)
+    }
+
+    @Test fun theReviewStatesWhatIsChangedAndEveryPointIsAccepted() {
+        showEmbeddingReview()
+        compose.onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.online_album_artwork_embed_chosen, 3, 2, 3))
+            .assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.online_album_artwork_embed_replacing, 1, 1))
+            .assertExists()
+        compose.onNodeWithTag(OnlineAlbumArtworkEmbedConfirmTag).assertIsNotEnabled()
+        OnlineAlbumArtworkEmbeddingAcknowledgement.entries.forEach { point ->
+            inReview(onlineAlbumArtworkEmbedAcceptTag(point)).assertIsOff()
+        }
+        compose.onNodeWithText(text(R.string.online_album_artwork_embed_accept_synthetic)).assertExists()
+        val synthetic = OnlineAlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES
+        inReview(onlineAlbumArtworkEmbedAcceptTag(synthetic)).performClick()
+        expectCalls("acceptEmbedding:$synthetic:true")
+    }
+
+    @Test fun tracksAreChosenOneByOneAndUnsupportedOnesCannotBe() {
+        showEmbeddingReview()
+        inReview(OnlineAlbumArtworkEmbedAllTag).assertIsOn()
+        inReview(onlineAlbumArtworkEmbedTrackTag(2)).assertIsOff().assertIsNotEnabled()
+        inReview(onlineAlbumArtworkEmbedTrackTag(0)).assertIsOn().performClick()
+        expectCalls("tracks:1")
+    }
+
+    @Test fun anAcceptedReviewIsConfirmedForTheChosenTracks() {
+        showEmbeddingReview(accepted = OnlineAlbumArtworkEmbeddingAcknowledgement.entries.toSet())
+        compose.onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.online_album_artwork_embed_confirm, 2, 2))
+            .assertIsDisplayed()
+        compose.onNodeWithTag(OnlineAlbumArtworkEmbedConfirmTag).assertIsEnabled().performClick()
+        expectCalls("confirmEmbedding")
+    }
+
+    @Test fun withoutAChosenTrackNothingCanBeConfirmed() {
+        showEmbeddingReview(chosen = { emptySet() }, accepted = OnlineAlbumArtworkEmbeddingAcknowledgement.entries.toSet())
+        compose.onNodeWithTag(OnlineAlbumArtworkEmbedConfirmTag).assertIsNotEnabled()
+    }
+
+    @Test fun whileFilesAreChangedOnlyStoppingIsOffered() {
+        show(withEmbedding(OnlineAlbumArtworkEmbedStatus.Embedding(1, 3)))
+        compose.onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.online_album_artwork_embed_progress, 3, 1, 3))
+            .performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithTag(OnlineAlbumArtworkSaveTag).assertCountEquals(0)
+        compose.onAllNodesWithTag(OnlineAlbumArtworkEmbedTag).assertCountEquals(0)
+        compose.onNodeWithTag(OnlineAlbumArtworkEmbedStopTag).performScrollTo().assertIsEnabled().performClick()
+        expectCalls("stopEmbedding")
+    }
+
+    @Test fun resultsLeftByAClosedSearchNameEveryTrackAndOfferNothingElse() {
+        val results = listOf(
+            OnlineAlbumArtworkTrackResult(embeddingTrack(1), FrontArtworkEmbedResult.WRITTEN),
+            OnlineAlbumArtworkTrackResult(embeddingTrack(2), FrontArtworkEmbedResult.RECOVERY_REQUIRED),
+            OnlineAlbumArtworkTrackResult(embeddingTrack(3), FrontArtworkEmbedResult.CANCELLED)
+        )
+        val outcome = OnlineAlbumArtworkEmbeddingOutcome.Finished(results, OnlineAlbumArtworkEmbeddingProblem.NOT_AUTHORIZED, libraryRefreshed = true)
+        compose.setContent {
+            MaterialTheme {
+                ClosedAlbumArtworkEmbeddingDialog(
+                    OnlineAlbumArtworkClosedEmbedding("Synthetic Tides", "Synthetic Artist", OnlineAlbumArtworkEmbedStatus.Finished(outcome)),
+                    onDone = { calls += "done" }
+                )
+            }
+        }
+        compose.onNodeWithTag(ClosedAlbumArtworkEmbeddingTag).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.online_album_artwork_embed_finished_not_authorized)).performScrollTo().assertIsDisplayed()
+        (1..3).forEach { compose.onNodeWithText("Synthetic track $it").performScrollTo().assertIsDisplayed() }
+        compose.onAllNodesWithTag(OnlineAlbumArtworkEmbedTag).assertCountEquals(0)
+        compose.onAllNodesWithTag(OnlineAlbumArtworkDownloadAgainTag).assertCountEquals(0)
+        compose.onNodeWithTag(ClosedAlbumArtworkEmbeddingDoneTag).performClick()
+        expectCalls("done")
+    }
+
+    @Test fun theResultsNameTheTracksThatNeedAttention() {
+        val results = listOf(
+            OnlineAlbumArtworkTrackResult(embeddingTrack(1), FrontArtworkEmbedResult.WRITTEN),
+            OnlineAlbumArtworkTrackResult(embeddingTrack(2), FrontArtworkEmbedResult.PLAYBACK_CONFLICT),
+            OnlineAlbumArtworkTrackResult(embeddingTrack(3), FrontArtworkEmbedResult.CANCELLED)
+        )
+        show(
+            withEmbedding(
+                OnlineAlbumArtworkEmbedStatus.Finished(
+                    OnlineAlbumArtworkEmbeddingOutcome.Finished(results, OnlineAlbumArtworkEmbeddingProblem.CANCELLED, libraryRefreshed = false)
+                )
+            )
+        )
+        compose.onNodeWithText(text(R.string.online_album_artwork_embed_finished_stopped)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.online_album_artwork_embed_result_written, 1)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Synthetic track 2").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Synthetic track 3").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.online_album_artwork_embed_library_pending)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.online_artist_picture_done)).performScrollTo().performClick()
+        expectCalls("close")
     }
 }

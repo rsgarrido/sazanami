@@ -43,6 +43,9 @@ internal enum class ArtworkWriteRefusal(
     /** The file could not be opened for writing. */
     PERMISSION_DENIED(true),
 
+    /** The caller's guard ended the write before it began. The metadata editors' saves have none. */
+    CANCELLED(true),
+
     /** Private work space, a kept copy or the journal could not be prepared, or the edit itself failed. */
     WRITE_FAILED(true)
 }
@@ -100,14 +103,37 @@ internal class ArtworkMetadataFileWriter(
         textEdits: Map<FieldKey, MetadataTextEdit>,
         change: FrontArtworkChange,
         textEditsMatch: (File) -> Boolean
+    ): ArtworkWriteResult = commitChange(
+        file, identity, textEdits, change, AudioFileRevision(file.length(), file.lastModified()), NotCancellable, textEditsMatch
+    )
+
+    /**
+     * Applies [change] alone to [file], if it is still the [reviewed] one. [guard] may end the
+     * write until its commit boundary; from there it is always settled (written, or restored, or
+     * kept for recovery).
+     */
+    fun writeReviewed(
+        file: File,
+        identity: EmbeddedLyricsTargetIdentity,
+        change: FrontArtworkChange,
+        reviewed: AudioFileRevision,
+        guard: EmbeddedLyricsWriteGuard
+    ): ArtworkWriteResult = commitChange(file, identity, emptyMap(), change, reviewed, guard) { true }
+
+    private fun commitChange(
+        file: File,
+        identity: EmbeddedLyricsTargetIdentity,
+        textEdits: Map<FieldKey, MetadataTextEdit>,
+        change: FrontArtworkChange,
+        expectedState: AudioFileRevision,
+        guard: EmbeddedLyricsWriteGuard,
+        textEditsMatch: (File) -> Boolean
     ): ArtworkWriteResult {
         val format = AudioContainerKind.forExtension(file.extension)
             ?: return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
         if (!layoutSupported(file, format)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
         val playbackKeys = PlaybackFileUsage.keys(identity.contentUri.ifBlank { null }, file)
         if (playback.isHeld(playbackKeys)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.PLAYBACK_CONFLICT)
-        val sizeBefore = file.length()
-        val modifiedBefore = file.lastModified()
         var refusal: FrontArtworkRefusal? = null
         var expectation: FrontArtworkExpectation? = null
 
@@ -144,12 +170,7 @@ internal class ArtworkMetadataFileWriter(
                 return textEditsMatch(target) && EmbeddedFrontArtworkEditor.verify(readTagOrNull(target), expected)
             }
         }
-        val guard = object : EmbeddedLyricsWriteGuard {
-            // The editor's save is not cancellable once started.
-            override fun isCurrent(): Boolean = true
-            override fun beginCommit(): Boolean = true
-        }
-        val stillExpected = { file.isFile && file.length() == sizeBefore && file.lastModified() == modifiedBefore }
+        val stillExpected = { expectedState.matches(file) }
         return when (val result = commit.commit(file, identity, JournaledWriteOperation.ARTWORK, guard, stillExpected, edit)) {
             JournaledCommitResult.Written,
             // The verified edit left every byte as it was: the file already holds it.
@@ -175,8 +196,7 @@ internal class ArtworkMetadataFileWriter(
                     } else {
                         ArtworkWriteRefusal.WRITE_FAILED
                     }
-                    // Never cancelled ([guard]); listed so every problem is mapped.
-                    JournaledCommitProblem.CANCELLED,
+                    JournaledCommitProblem.CANCELLED -> ArtworkWriteRefusal.CANCELLED
                     JournaledCommitProblem.WORK_FAILED,
                     JournaledCommitProblem.STAGING_FAILED -> ArtworkWriteRefusal.WRITE_FAILED
                 }
@@ -221,6 +241,12 @@ internal class ArtworkMetadataFileWriter(
         null
     } catch (_: LinkageError) {
         null
+    }
+
+    /** The metadata editors' saves are not cancellable once started. */
+    private object NotCancellable : EmbeddedLyricsWriteGuard {
+        override fun isCurrent(): Boolean = true
+        override fun beginCommit(): Boolean = true
     }
 
     internal companion object {

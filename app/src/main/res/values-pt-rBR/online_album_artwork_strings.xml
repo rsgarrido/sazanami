@@ -120,8 +120,8 @@
     <string name="online_album_artwork_download_again">Baixar de novo</string>
 
     <!-- Search interface: review and saving. -->
-    <string name="online_album_artwork_save_front">Salvar como capa</string>
-    <string name="online_album_artwork_save_back">Salvar como contracapa</string>
+    <string name="online_album_artwork_save_front">Salvar no Sazanami como capa</string>
+    <string name="online_album_artwork_save_back">Salvar no Sazanami como contracapa</string>
     <string name="online_album_artwork_reviewing">Verificando a capa atual…</string>
     <string name="online_album_artwork_saved_front">Salva. Agora esta é a capa do álbum, também off-line.</string>
     <string name="online_album_artwork_saved_back">Salva. Agora esta é a contracapa do álbum, também off-line.</string>
@@ -148,6 +148,85 @@
     <string name="online_album_artwork_not_saved_busy">Outra imagem ainda está sendo salva. Tente novamente em instantes.</string>
     <string name="online_album_artwork_not_saved_cancelled">O salvamento foi cancelado. Nada foi salvo.</string>
     <string name="online_album_artwork_not_saved_storage">Não foi possível salvar a capa. Tente novamente.</string>
+
+    <!-- Search interface: embedding in music files, which is separate from saving in Sazanami. -->
+    <string name="online_album_artwork_embed_action">Incorporar nos arquivos de música</string>
+    <string name="online_album_artwork_embed_action_note">Salvar mantém uma cópia no Sazanami e não altera seus arquivos de música. Incorporar grava a imagem nos arquivos de música que você escolher e não salva nada no Sazanami.</string>
+    <string name="online_album_artwork_embed_reviewing">Verificando os arquivos de música deste álbum…</string>
+    <string name="online_album_artwork_embed_title">Incorporar como capa?</string>
+    <string name="online_album_artwork_embed_body">Esta mesma imagem (%1$s, %2$d × %3$d) será gravada nos arquivos de música que você escolher. As contracapas, outras imagens, tags e o áudio deles são mantidos.</string>
+    <string name="online_album_artwork_embed_saved_note">As imagens salvas no Sazanami não mudam. Se este álbum tiver uma capa salva lá, o Sazanami continuará mostrando essa.</string>
+    <string name="online_album_artwork_embed_formats">Arquivos compatíveis: MP3, FLAC, M4A, MP4, WAV, AIFF e Ogg Vorbis. Um arquivo que não possa ser alterado com segurança fica como está.</string>
+    <string name="online_album_artwork_embed_one_by_one">Os arquivos são alterados um por vez. Se você parar, os que já foram alterados continuam alterados.</string>
+    <string name="online_album_artwork_embed_replacing_none">Nenhum dos arquivos escolhidos tem uma capa a ser substituída.</string>
+    <string name="online_album_artwork_embed_confirm_each">Confirme cada ponto para continuar:</string>
+    <string name="online_album_artwork_embed_accept_replace">Substituir as capas incorporadas nos arquivos escolhidos. O Sazanami não guarda uma cópia delas</string>
+    <string name="online_album_artwork_embed_accept_side">Incorporá-la como capa mesmo que não esteja descrita assim</string>
+    <string name="online_album_artwork_embed_accept_synthetic">Tornar esta imagem de teste sintética parte dos arquivos de música escolhidos. Nada neles indicará que ela é de teste, e o Sazanami não poderá identificá-la lá depois</string>
+    <string name="online_album_artwork_embed_tracks">Faixas</string>
+    <string name="online_album_artwork_embed_all_tracks">Todas as faixas que podem ser alteradas</string>
+    <string name="online_album_artwork_embed_track_front">%1$s · Tem capa</string>
+    <string name="online_album_artwork_embed_track_no_front">%1$s · Sem capa</string>
+    <string name="online_album_artwork_embed_track_unsupported">%1$s · Formato incompatível</string>
+    <string name="online_album_artwork_embed_track_missing">%1$s · Arquivo não encontrado</string>
+    <string name="online_album_artwork_embed_track_unreadable">%1$s · Não é possível ler o arquivo</string>
+    <string name="online_album_artwork_embed_track_recovery">%1$s · É preciso resolver antes uma gravação interrompida</string>
+    <string name="online_album_artwork_embed_awaiting_access">Aguardando permissão para alterar os arquivos…</string>
+    <string name="online_album_artwork_embed_stop">Parar</string>
+    <string name="online_album_artwork_embed_stopping">Parando. Antes, o arquivo atual é concluído com segurança…</string>
+    <string name="online_album_artwork_embed_closed_title">Resultados da incorporação</string>
+    <string name="online_album_artwork_embed_finished">Concluído. O resultado de cada arquivo está listado abaixo.</string>
+    <string name="online_album_artwork_embed_finished_stopped">Parado. Os arquivos que já foram alterados continuam alterados.</string>
+    <string name="online_album_artwork_embed_finished_not_authorized">A busca de capas de álbuns foi desativada, então os arquivos restantes não foram processados. Os que já foram alterados continuam alterados.</string>
+    <string name="online_album_artwork_embed_finished_early">Algo deu errado, então os arquivos restantes não foram processados. Os que já foram alterados continuam alterados.</string>
+    <string name="online_album_artwork_embed_library_pending">A biblioteca ainda não terminou de reler os arquivos alterados. Use Buscar músicas na biblioteca se a nova capa não aparecer.</string>
+    <string name="online_album_artwork_embed_result_written">Incorporada e verificada: %1$d</string>
+    <string name="online_album_artwork_embed_result_unchanged">Já tinham esta imagem: %1$d</string>
+    <string name="online_album_artwork_embed_result_missing">Arquivo não encontrado: %1$d</string>
+    <string name="online_album_artwork_embed_result_changed">Mudaram desde a revisão, sem alteração: %1$d</string>
+    <string name="online_album_artwork_embed_result_unsupported">Formato ou estrutura incompatível, sem alteração: %1$d</string>
+    <string name="online_album_artwork_embed_result_ambiguous">Não é possível distinguir a capa de outras imagens, sem alteração: %1$d</string>
+    <string name="online_album_artwork_embed_result_not_verified">Não foi possível verificar a alteração, sem alteração: %1$d</string>
+    <string name="online_album_artwork_embed_result_in_use">Em uso pela reprodução, sem alteração: %1$d</string>
+    <string name="online_album_artwork_embed_result_permission">Sem permissão de gravação, sem alteração: %1$d</string>
+    <string name="online_album_artwork_embed_result_recovery_pending">Gravação interrompida a resolver antes, sem alteração: %1$d</string>
+    <string name="online_album_artwork_embed_result_cancelled">Não processados: %1$d</string>
+    <string name="online_album_artwork_embed_result_write_failed">Não foi possível preparar a alteração, sem alteração: %1$d</string>
+    <string name="online_album_artwork_embed_result_restored">Falha, original restaurado e verificado: %1$d</string>
+    <string name="online_album_artwork_embed_result_recovery_required">Falha e possível dano, uma cópia do original foi mantida para recuperação: %1$d</string>
+    <string name="online_album_artwork_embed_problem_source">Imagens desta fonte não podem ser incorporadas nesta versão do Sazanami. Nenhum arquivo de música foi alterado.</string>
+    <string name="online_album_artwork_embed_problem_not_authorized">A busca de capas de álbuns foi desativada. Nenhum arquivo de música foi alterado.</string>
+    <string name="online_album_artwork_embed_problem_preview">A prévia não está mais disponível. Nenhum arquivo de música foi alterado. Baixe-a de novo para continuar.</string>
+    <string name="online_album_artwork_embed_problem_altered">O arquivo baixado não é mais a imagem que foi verificada. Nenhum arquivo de música foi alterado. Baixe-a de novo para continuar.</string>
+    <string name="online_album_artwork_embed_problem_format">Só é possível incorporar imagens JPEG e PNG, e esta nunca é convertida. Nenhum arquivo de música foi alterado. Escolha outra.</string>
+    <string name="online_album_artwork_embed_problem_album">As faixas deste álbum mudaram na sua biblioteca. Nenhum arquivo de música foi alterado. Tente de novo para revisá-las.</string>
+    <string name="online_album_artwork_embed_problem_no_tracks">Nenhuma faixa que possa ser alterada foi escolhida. Nenhum arquivo de música foi alterado.</string>
+    <string name="online_album_artwork_embed_problem_access">A permissão para alterar os arquivos não foi concedida. Nenhum arquivo de música foi alterado.</string>
+    <string name="online_album_artwork_embed_problem_stale">Esta revisão não é mais atual. Nenhum arquivo de música foi alterado. Tente de novo.</string>
+    <string name="online_album_artwork_embed_problem_busy">Arquivos de música ainda estão sendo alterados. Tente de novo em instantes.</string>
+    <string name="online_album_artwork_embed_problem_cancelled">Parado. Nenhum arquivo de música foi alterado.</string>
+    <string name="online_album_artwork_embed_problem_failed">Algo deu errado. Nenhum arquivo de música foi alterado. Tente de novo.</string>
+    <plurals name="online_album_artwork_embed_chosen">
+        <item quantity="one">%1$d de %2$d faixa escolhida</item>
+        <item quantity="many">%1$d de %2$d faixas escolhidas</item>
+        <item quantity="other">%1$d de %2$d faixas escolhidas</item>
+    </plurals>
+    <plurals name="online_album_artwork_embed_replacing">
+        <item quantity="one">%1$d arquivo escolhido tem uma capa, que será substituída.</item>
+        <item quantity="many">%1$d arquivos escolhidos têm uma capa, que será substituída.</item>
+        <item quantity="other">%1$d arquivos escolhidos têm uma capa, que será substituída.</item>
+    </plurals>
+    <plurals name="online_album_artwork_embed_confirm">
+        <item quantity="one">Alterar %1$d arquivo</item>
+        <item quantity="many">Alterar %1$d arquivos</item>
+        <item quantity="other">Alterar %1$d arquivos</item>
+    </plurals>
+    <plurals name="online_album_artwork_embed_progress">
+        <item quantity="one">Incorporando: %1$d de %2$d arquivo concluído</item>
+        <item quantity="many">Incorporando: %1$d de %2$d arquivos concluídos</item>
+        <item quantity="other">Incorporando: %1$d de %2$d arquivos concluídos</item>
+    </plurals>
+
     <plurals name="online_album_artwork_results">
         <item quantity="one">%1$d edição encontrada. Escolha a que corresponde à sua.</item>
         <item quantity="many">%1$d edições encontradas. Escolha a que corresponde à sua.</item>

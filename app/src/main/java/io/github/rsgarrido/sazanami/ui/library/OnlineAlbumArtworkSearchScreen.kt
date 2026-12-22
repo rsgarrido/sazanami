@@ -1,5 +1,11 @@
 package io.github.rsgarrido.sazanami.ui.library
 
+import android.app.Activity
+import android.os.Build
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -52,8 +59,10 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -89,10 +98,17 @@ import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkCandid
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkAcknowledgement
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkReview
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.isReportedAs
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingOutcome
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingReview
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingTrack
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkPreviewStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSelection
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseArtworkStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseSearchStatus
+import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkClosedEmbedding
+import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkEmbedStatus
+import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkFileAccess
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkImageStatus
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkSaveStatus
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkWorkflowState
@@ -118,6 +134,18 @@ internal const val OnlineAlbumArtworkDownloadAgainTag = "online_album_artwork_do
 internal const val OnlineAlbumArtworkSyntheticNoticeTag = "online_album_artwork_synthetic_notice"
 internal const val OnlineAlbumArtworkReviewTag = "online_album_artwork_review"
 internal const val OnlineAlbumArtworkConfirmTag = "online_album_artwork_confirm"
+internal const val OnlineAlbumArtworkEmbedTag = "online_album_artwork_embed"
+internal const val OnlineAlbumArtworkEmbedStatusTag = "online_album_artwork_embed_status"
+internal const val OnlineAlbumArtworkEmbedStopTag = "online_album_artwork_embed_stop"
+internal const val OnlineAlbumArtworkEmbedReviewTag = "online_album_artwork_embed_review"
+internal const val OnlineAlbumArtworkEmbedListTag = "online_album_artwork_embed_list"
+internal const val OnlineAlbumArtworkEmbedAllTag = "online_album_artwork_embed_all"
+internal const val OnlineAlbumArtworkEmbedConfirmTag = "online_album_artwork_embed_confirm"
+internal const val ClosedAlbumArtworkEmbeddingTag = "closed_album_artwork_embedding"
+internal const val ClosedAlbumArtworkEmbeddingDoneTag = "closed_album_artwork_embedding_done"
+internal fun onlineAlbumArtworkEmbedTrackTag(index: Int) = "online_album_artwork_embed_track_$index"
+internal fun onlineAlbumArtworkEmbedAcceptTag(acknowledgement: OnlineAlbumArtworkEmbeddingAcknowledgement) =
+    "online_album_artwork_embed_accept_${acknowledgement.name.lowercase()}"
 internal fun onlineAlbumArtworkReleaseTag(index: Int) = "online_album_artwork_release_$index"
 internal fun onlineAlbumArtworkCandidateTag(index: Int) = "online_album_artwork_candidate_$index"
 internal fun onlineAlbumArtworkAcceptTag(acknowledgement: OnlineAlbumArtworkAcknowledgement) =
@@ -140,7 +168,7 @@ internal fun rememberOnlineAlbumArtworkSearchAction(): ((AlbumArtworkIdentity, A
     return action.takeIf { available }
 }
 
-/** What the interface can ask for; every action is checked again by the session and the assigner. */
+/** What the interface can ask for; every action is checked again by the session, the assigner and the embedder. */
 internal class OnlineAlbumArtworkSearchActions(
     val onClose: () -> Unit,
     val onSearch: (title: String, artist: String?) -> Unit,
@@ -152,8 +180,49 @@ internal class OnlineAlbumArtworkSearchActions(
     val onReview: () -> Unit,
     val onAcknowledge: (OnlineAlbumArtworkReview, OnlineAlbumArtworkAcknowledgement, Boolean) -> Unit,
     val onConfirm: (OnlineAlbumArtworkReview) -> Unit,
-    val onDismissReview: (OnlineAlbumArtworkReview) -> Unit
+    val onDismissReview: (OnlineAlbumArtworkReview) -> Unit,
+    val onReviewEmbedding: () -> Unit = {},
+    val onChooseTracks: (OnlineAlbumArtworkEmbeddingReview, Set<String>) -> Unit = { _, _ -> },
+    val onAcknowledgeEmbedding: (OnlineAlbumArtworkEmbeddingReview, OnlineAlbumArtworkEmbeddingAcknowledgement, Boolean) -> Unit =
+        { _, _, _ -> },
+    val onConfirmEmbedding: (OnlineAlbumArtworkEmbeddingReview) -> Unit = {},
+    val onCancelEmbedding: () -> Unit = {},
+    val onDismissEmbedding: (OnlineAlbumArtworkEmbeddingReview) -> Unit = {}
 )
+
+private const val NO_FILE_ACCESS_REQUEST = -1L
+
+/**
+ * Makes sure the app may write the files a confirmed embedding needs, and reports the answer to
+ * [host]. Android asks the user for all of them at once, naming the files; before Android 11 the
+ * app's storage access covers them, as for tag edits. Registered while the search is hidden too,
+ * so that an answer delivered after recreation is still received; the host ignores any answer
+ * that is no longer awaited.
+ */
+@Composable
+private fun rememberMusicFileAccessRequest(host: OnlineAlbumArtworkSearchHost): (OnlineAlbumArtworkFileAccess) -> Unit {
+    val context = LocalContext.current
+    var requested by rememberSaveable { mutableLongStateOf(NO_FILE_ACCESS_REQUEST) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val id = requested
+        requested = NO_FILE_ACCESS_REQUEST
+        if (id != NO_FILE_ACCESS_REQUEST) host.onFileAccess(id, result.resultCode == Activity.RESULT_OK)
+    }
+    return { access ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val request = MediaStore.createWriteRequest(context.contentResolver, access.songs.map { it.uri }.distinct())
+                requested = access.id
+                launcher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+            } catch (_: Exception) {
+                requested = NO_FILE_ACCESS_REQUEST
+                host.onFileAccess(access.id, granted = false)
+            }
+        } else {
+            host.onFileAccess(access.id, granted = true)
+        }
+    }
+}
 
 /**
  * Shows the search while the host has it open for the album with [ownerKey]. Composed by artwork
@@ -170,6 +239,8 @@ internal fun OnlineAlbumArtworkSearchDialogHost(ownerKey: String?, albumTitle: S
     DisposableEffect(host, context) {
         onDispose { if (context.findActivity()?.isChangingConfigurations != true) host.close() }
     }
+    val requestFileAccess = rememberMusicFileAccessRequest(host)
+    val currentRequestFileAccess by rememberUpdatedState(requestFileAccess)
     val open by host.state.collectAsStateWithLifecycle()
     val state = open?.takeIf { it.target.album.ownerKey == ownerKey } ?: return
     val actions = remember(host) {
@@ -184,7 +255,13 @@ internal fun OnlineAlbumArtworkSearchDialogHost(ownerKey: String?, albumTitle: S
             onReview = host::review,
             onAcknowledge = host::acknowledge,
             onConfirm = host::confirm,
-            onDismissReview = host::dismissReview
+            onDismissReview = host::dismissReview,
+            onReviewEmbedding = host::reviewEmbedding,
+            onChooseTracks = host::chooseTracks,
+            onAcknowledgeEmbedding = host::acknowledgeEmbedding,
+            onConfirmEmbedding = { review -> host.confirmEmbedding(review)?.let { currentRequestFileAccess(it) } },
+            onCancelEmbedding = host::cancelEmbedding,
+            onDismissEmbedding = host::dismissEmbedding
         )
     }
     OnlineAlbumArtworkSearchDialog(state, albumTitle, albumArtist, source.developmentNoticeRes, actions)
@@ -222,6 +299,9 @@ internal fun OnlineAlbumArtworkSearchDialog(
     (state.save as? OnlineAlbumArtworkSaveStatus.Confirming)?.let { confirming ->
         OnlineAlbumArtworkReviewDialog(confirming, albumTitle, albumArtist, actions)
     }
+    (state.embed as? OnlineAlbumArtworkEmbedStatus.Confirming)?.let { confirming ->
+        OnlineAlbumArtworkEmbeddingDialog(confirming, albumTitle, albumArtist, actions)
+    }
 }
 
 @Composable
@@ -257,7 +337,8 @@ internal fun OnlineAlbumArtworkSearchContent(
     var title by rememberSaveable(state.target.sessionId) { mutableStateOf(suggested.title) }
     var artist by rememberSaveable(state.target.sessionId) { mutableStateOf(suggested.artist.orEmpty()) }
     Column(Modifier.fillMaxSize()) {
-        SearchHeader(state.side, albumTitle, albumArtist, actions.onClose)
+        // While music files are being changed the screen stays, to show what became of each; see Stop.
+        SearchHeader(state.side, albumTitle, albumArtist, canClose = !state.isEmbedding, actions.onClose)
         HorizontalDivider()
         val releases: @Composable (Modifier) -> Unit = { modifier ->
             ReleasesPane(state, title, { title = it }, artist, { artist = it }, developmentNoticeRes, actions, modifier)
@@ -298,7 +379,7 @@ internal fun OnlineAlbumArtworkSearchContent(
 
 /** Always on screen, so it is clear for which album and which side an image is being chosen. */
 @Composable
-private fun SearchHeader(side: AlbumArtworkSide, albumTitle: String, albumArtist: String, onClose: () -> Unit) {
+private fun SearchHeader(side: AlbumArtworkSide, albumTitle: String, albumArtist: String, canClose: Boolean, onClose: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -318,7 +399,7 @@ private fun SearchHeader(side: AlbumArtworkSide, albumTitle: String, albumArtist
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onClose) {
+        IconButton(onClick = onClose, enabled = canClose) {
             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.online_album_artwork_close))
         }
     }
@@ -393,7 +474,7 @@ private fun ReleasesPane(
     val keyboard = LocalSoftwareKeyboardController.current
     val search = state.session.search
     val searching = search is OnlineReleaseSearchStatus.Searching
-    val canSearch = title.isNotBlank() && !searching && !state.isSaving
+    val canSearch = title.isNotBlank() && !searching && !state.isBusy
     val submit = {
         if (canSearch) {
             keyboard?.hide()
@@ -414,7 +495,7 @@ private fun ReleasesPane(
                     onValueChange = onTitleChange,
                     label = { Text(stringResource(R.string.online_album_artwork_field_title)) },
                     singleLine = true,
-                    enabled = !searching && !state.isSaving,
+                    enabled = !searching && !state.isBusy,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth().testTag(OnlineAlbumArtworkTitleFieldTag)
                 )
@@ -423,7 +504,7 @@ private fun ReleasesPane(
                     onValueChange = onArtistChange,
                     label = { Text(stringResource(R.string.online_album_artwork_field_artist)) },
                     singleLine = true,
-                    enabled = !searching && !state.isSaving,
+                    enabled = !searching && !state.isBusy,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submit() }),
                     modifier = Modifier.fillMaxWidth().testTag(OnlineAlbumArtworkArtistFieldTag)
@@ -452,7 +533,7 @@ private fun ReleasesPane(
                 color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth()
                     .testTag(onlineAlbumArtworkReleaseTag(index))
-                    .selectable(selected = selected, enabled = !state.isSaving, role = Role.Button) {
+                    .selectable(selected = selected, enabled = !state.isBusy, role = Role.Button) {
                         actions.onSelectRelease(candidate.release.id)
                     }
             ) {
@@ -523,7 +604,7 @@ private fun ArtworkPane(
     ) {
         if (showBack) {
             item(key = "back") {
-                BackButton(R.string.online_album_artwork_back_to_releases, enabled = !state.isSaving, actions.onBackToReleases)
+                BackButton(R.string.online_album_artwork_back_to_releases, enabled = !state.isBusy, actions.onBackToReleases)
             }
         }
         if (developmentNoticeRes != null) item(key = "notice") { DevelopmentNotice(developmentNoticeRes) }
@@ -623,7 +704,7 @@ private fun PreviewPane(
             .testTag(OnlineAlbumArtworkPreviewPaneTag),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (!saved) BackButton(R.string.online_album_artwork_back_to_artwork, enabled = !state.isSaving, actions.onBackToArtwork)
+        if (!saved) BackButton(R.string.online_album_artwork_back_to_artwork, enabled = !state.isBusy, actions.onBackToArtwork)
         if (developmentNoticeRes != null) DevelopmentNotice(developmentNoticeRes)
         (state.image as? OnlineAlbumArtworkImageStatus.Shown)?.image?.let { image ->
             val aspect = image.width.toFloat() / image.height.coerceAtLeast(1)
@@ -660,8 +741,89 @@ private fun PreviewPane(
             busy = state.isSaving || save is OnlineAlbumArtworkSaveStatus.Reviewing,
             tag = OnlineAlbumArtworkSaveStatusTag
         )
+        EmbedStatus(state.embed)
         PreviewButtons(state, selection, actions)
+        if (state.canReviewEmbedding) Note(stringResource(R.string.online_album_artwork_embed_action_note))
     }
+}
+
+/** What is happening to the album's music files and, once finished, what became of each. */
+@Composable
+private fun EmbedStatus(embed: OnlineAlbumArtworkEmbedStatus, nameAll: Boolean = false) {
+    val progress = albumArtworkEmbedProgress(embed)
+    if (progress != null) {
+        Row(
+            Modifier.fillMaxWidth().testTag(OnlineAlbumArtworkEmbedStatusTag).semantics { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                pluralStringResource(R.plurals.online_album_artwork_embed_progress, progress.total, progress.done, progress.total),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    } else {
+        StatusMessage(albumArtworkEmbedMessage(embed), busy = albumArtworkEmbedIsBusy(embed), tag = OnlineAlbumArtworkEmbedStatusTag)
+    }
+    (embed as? OnlineAlbumArtworkEmbedStatus.Finished)?.let { EmbedResults(it.outcome, nameAll) }
+}
+
+@Composable
+private fun EmbedResults(outcome: OnlineAlbumArtworkEmbeddingOutcome.Finished, nameAll: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        albumArtworkEmbedResultLines(outcome, nameAll).forEach { line ->
+            Column {
+                Text(
+                    stringResource(line.res, line.count),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (line.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                )
+                line.titles.forEach { Note(it) }
+            }
+        }
+        if (!outcome.libraryRefreshed) Note(stringResource(R.string.online_album_artwork_embed_library_pending))
+    }
+}
+
+/**
+ * Shows what became of music files when the search ended before it could, such as when online
+ * access was turned off meanwhile. Composed once at the app root: it needs neither the search nor
+ * online access, and wherever the user is by then, a file may need attention.
+ */
+@Composable
+internal fun ClosedAlbumArtworkEmbeddingHost() {
+    val host = LocalOnlineAlbumArtworkSearch.current ?: return
+    val closed by host.closedEmbedding.collectAsStateWithLifecycle()
+    closed?.let { ClosedAlbumArtworkEmbeddingDialog(it, onDone = { host.dismissClosedEmbedding(it) }) }
+}
+
+/** Every track by name, under its result. Closes only on purpose: the results are not kept anywhere else. */
+@Composable
+internal fun ClosedAlbumArtworkEmbeddingDialog(closed: OnlineAlbumArtworkClosedEmbedding, onDone: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDone,
+        properties = DialogProperties(dismissOnClickOutside = false),
+        modifier = Modifier.testTag(ClosedAlbumArtworkEmbeddingTag),
+        title = { Text(stringResource(R.string.online_album_artwork_embed_closed_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    stringResource(
+                        R.string.online_album_artwork_review_album,
+                        stringResource(R.string.album_artwork_occupant_album_by, closed.albumTitle, closed.albumArtist)
+                    )
+                )
+                EmbedStatus(closed.status, nameAll = true)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDone, modifier = Modifier.testTag(ClosedAlbumArtworkEmbeddingDoneTag)) {
+                Text(stringResource(R.string.online_artist_picture_done))
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -673,8 +835,14 @@ private fun PreviewButtons(
 ) {
     // Wraps under large text instead of squeezing the labels.
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (state.save is OnlineAlbumArtworkSaveStatus.Saved) {
+        if (state.save is OnlineAlbumArtworkSaveStatus.Saved || state.embed is OnlineAlbumArtworkEmbedStatus.Finished) {
             Button(onClick = actions.onClose) { Text(stringResource(R.string.online_artist_picture_done)) }
+        } else if (state.embed is OnlineAlbumArtworkEmbedStatus.Embedding) {
+            OutlinedButton(
+                onClick = actions.onCancelEmbedding,
+                enabled = !state.embed.stopping,
+                modifier = Modifier.testTag(OnlineAlbumArtworkEmbedStopTag)
+            ) { Text(stringResource(R.string.online_album_artwork_embed_stop)) }
         } else {
             Button(
                 onClick = actions.onReview,
@@ -687,6 +855,13 @@ private fun PreviewButtons(
                         else R.string.online_album_artwork_save_back
                     )
                 )
+            }
+            if (state.side == AlbumArtworkSide.FRONT) {
+                OutlinedButton(
+                    onClick = actions.onReviewEmbedding,
+                    enabled = state.canReviewEmbedding,
+                    modifier = Modifier.testTag(OnlineAlbumArtworkEmbedTag)
+                ) { Text(stringResource(R.string.online_album_artwork_embed_action)) }
             }
         }
         if (state.canDownloadAgain) {
@@ -742,18 +917,11 @@ internal fun OnlineAlbumArtworkReviewDialog(
                 }
                 OnlineAlbumArtworkAcknowledgement.entries.filter { it in review.required }.forEach { acknowledgement ->
                     val accepted = acknowledgement in confirming.accepted
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .testTag(onlineAlbumArtworkAcceptTag(acknowledgement))
-                            .toggleable(value = accepted, role = Role.Checkbox) {
-                                actions.onAcknowledge(review, acknowledgement, it)
-                            }
-                    ) {
-                        Checkbox(checked = accepted, onCheckedChange = null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(stringResource(albumArtworkAcknowledgementRes(acknowledgement, review.side)))
-                    }
+                    CheckboxRow(
+                        checked = accepted,
+                        onCheckedChange = { actions.onAcknowledge(review, acknowledgement, it) },
+                        modifier = Modifier.testTag(onlineAlbumArtworkAcceptTag(acknowledgement))
+                    ) { Text(stringResource(albumArtworkAcknowledgementRes(acknowledgement, review.side))) }
                 }
             }
         },
@@ -768,6 +936,137 @@ internal fun OnlineAlbumArtworkReviewDialog(
             TextButton(onClick = { actions.onDismissReview(review) }) { Text(stringResource(R.string.album_artwork_cancel)) }
         }
     )
+}
+
+@Composable
+private fun CheckboxRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    label: @Composable () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        Spacer(Modifier.width(12.dp))
+        label()
+    }
+}
+
+/**
+ * The explicit decision to change music files: which ones, what is replaced in them, and what has
+ * to be accepted first. Nothing is written until it is confirmed.
+ */
+@Composable
+internal fun OnlineAlbumArtworkEmbeddingDialog(
+    confirming: OnlineAlbumArtworkEmbedStatus.Confirming,
+    albumTitle: String,
+    albumArtist: String,
+    actions: OnlineAlbumArtworkSearchActions
+) {
+    val review = confirming.review
+    val chosen = confirming.chosen
+    val replacing = review.replacing(chosen)
+    AlertDialog(
+        onDismissRequest = { actions.onDismissEmbedding(review) },
+        modifier = Modifier.testTag(OnlineAlbumArtworkEmbedReviewTag),
+        title = { Text(stringResource(R.string.online_album_artwork_embed_title)) },
+        text = {
+            LazyColumn(Modifier.testTag(OnlineAlbumArtworkEmbedListTag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "summary") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(
+                                R.string.online_album_artwork_review_album,
+                                stringResource(R.string.album_artwork_occupant_album_by, albumTitle, albumArtist)
+                            )
+                        )
+                        val image = review.preview.image
+                        Text(
+                            stringResource(
+                                R.string.online_album_artwork_embed_body,
+                                albumArtworkFormatName(image.format.mediaType),
+                                image.width,
+                                image.height
+                            )
+                        )
+                        Text(
+                            pluralStringResource(
+                                R.plurals.online_album_artwork_embed_chosen, review.tracks.size, chosen.size, review.tracks.size
+                            ),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            if (replacing > 0) pluralStringResource(R.plurals.online_album_artwork_embed_replacing, replacing, replacing)
+                            else stringResource(R.string.online_album_artwork_embed_replacing_none)
+                        )
+                        Note(stringResource(R.string.online_album_artwork_embed_formats))
+                        Note(stringResource(R.string.online_album_artwork_embed_one_by_one))
+                        Note(stringResource(R.string.online_album_artwork_embed_saved_note))
+                    }
+                }
+                val required = OnlineAlbumArtworkEmbeddingAcknowledgement.entries.filter { it in confirming.required }
+                if (required.isNotEmpty()) {
+                    item(key = "confirm_each") {
+                        Text(stringResource(R.string.online_album_artwork_embed_confirm_each), style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                items(required, key = { "accept_${it.name}" }) { acknowledgement ->
+                    CheckboxRow(
+                        checked = acknowledgement in confirming.accepted,
+                        onCheckedChange = { actions.onAcknowledgeEmbedding(review, acknowledgement, it) },
+                        modifier = Modifier.testTag(onlineAlbumArtworkEmbedAcceptTag(acknowledgement))
+                    ) { Text(stringResource(albumArtworkEmbeddingAcknowledgementRes(acknowledgement))) }
+                }
+                item(key = "tracks") {
+                    Text(
+                        stringResource(R.string.online_album_artwork_embed_tracks),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+                if (review.choosable.size > 1) {
+                    item(key = "all") {
+                        CheckboxRow(
+                            checked = chosen.size == review.choosable.size,
+                            onCheckedChange = { all -> actions.onChooseTracks(review, if (all) review.choosable else emptySet()) },
+                            modifier = Modifier.testTag(OnlineAlbumArtworkEmbedAllTag)
+                        ) { Text(stringResource(R.string.online_album_artwork_embed_all_tracks)) }
+                    }
+                }
+                itemsIndexed(review.tracks, key = { _, track -> "track_${track.key}" }) { index, track ->
+                    CheckboxRow(
+                        checked = track.key in chosen,
+                        onCheckedChange = { actions.onChooseTracks(review, if (it) chosen + track.key else chosen - track.key) },
+                        modifier = Modifier.testTag(onlineAlbumArtworkEmbedTrackTag(index)),
+                        enabled = track.canBeChosen
+                    ) { EmbeddingTrackLabel(track) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { actions.onConfirmEmbedding(review) },
+                enabled = confirming.canConfirm,
+                modifier = Modifier.testTag(OnlineAlbumArtworkEmbedConfirmTag)
+            ) { Text(pluralStringResource(R.plurals.online_album_artwork_embed_confirm, chosen.size, chosen.size)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { actions.onDismissEmbedding(review) }) { Text(stringResource(R.string.album_artwork_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun EmbeddingTrackLabel(track: OnlineAlbumArtworkEmbeddingTrack) {
+    Column {
+        Text(track.song.title)
+        Note(stringResource(albumArtworkEmbeddingTrackRes(track), track.format.ifEmpty { "?" }))
+    }
 }
 
 /** Which other album's artwork is kept in this place, when that is recorded. */

@@ -7,7 +7,9 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.song
 import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
 import io.github.rsgarrido.sazanami.data.AlbumArtworkRepository
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import io.github.rsgarrido.sazanami.data.AlbumArtworkTracks
 import io.github.rsgarrido.sazanami.data.FakeAlbumArtworkStorage
+import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetReplacementCoordinator
 import io.github.rsgarrido.sazanami.online.OnlineAlbumArtworkSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment
@@ -25,6 +27,8 @@ import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkSource
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.FakeAlbumArtworkFileAssets
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.HookedAlbumArtworkTransactions
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkAssigner
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.FakeFrontArtworkFiles
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbedder
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSearchController
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseArtworkStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseSearchStatus
@@ -45,8 +49,9 @@ import org.mockito.Mockito.mock
 
 /**
  * The composed feature as the interface drives it, through [host]: the real session, workflow,
- * assigner, operation manager, staging and repository. Only the source, the image decoder, the
- * asset store and the database are fakes; no request ever leaves the machine.
+ * assigner, embedder, operation manager, staging and repository. Only the source, the image
+ * decoder, the asset store, the music files and the database are fakes; no request ever leaves
+ * the machine.
  */
 internal class AlbumArtworkWorkflowFixture(
     val env: OnlineClientTestEnvironment,
@@ -59,11 +64,15 @@ internal class AlbumArtworkWorkflowFixture(
     val album = ALBUM
     @Volatile var library: Collection<AlbumArtworkIdentity> = listOf(album)
     val libraryChanges = MutableStateFlow(0)
+    val files = FakeFrontArtworkFiles()
     @Volatile var created = 0
     @Volatile private var workflow: OnlineAlbumArtworkWorkflow? = null
 
     /** The state as the last action left it; the host passes it on a moment later. */
     val current: OnlineAlbumArtworkWorkflowState? get() = workflow?.state?.value
+
+    /** Results left by a search that ended, as the last step left them. */
+    val closedEmbedding: OnlineAlbumArtworkClosedEmbedding? get() = workflow?.closedEmbedding?.value
 
     /** Whether this "device" can display what was downloaded. */
     @Volatile var decodes = true
@@ -81,6 +90,12 @@ internal class AlbumArtworkWorkflowFixture(
                 assigner = OnlineAlbumArtworkAssigner(
                     env.manager, session, availability, repository, assets, { library }, scope,
                     VisualAssetReplacementCoordinator(), clock = { NOW }, ioDispatcher = Dispatchers.IO
+                ),
+                embedder = OnlineAlbumArtworkEmbedder(
+                    env.manager, session, availability, files,
+                    tracks = { key -> AlbumArtworkTracks(album, SONGS).takeIf { key == album.ownerKey } },
+                    afterWrites = { true },
+                    scope = scope, allowsSynthetic = true, ioDispatcher = Dispatchers.IO
                 ),
                 decoder = { file, _ ->
                     if (decodes && file.isFile) OnlineAlbumArtworkImage(mock(ImageBitmap::class.java), 1_200, 1_200) else null
@@ -142,7 +157,8 @@ internal class AlbumArtworkWorkflowFixture(
     companion object {
         const val FOLDER = "Music/Artist/Album"
         val EDITION: MusicBrainzId = MusicBrainzId.parse("00000000-0000-4000-9000-000000000001")!!
-        val ALBUM: AlbumArtworkIdentity by lazy { identityOf(listOf(song(1, FOLDER), song(2, FOLDER))) }
+        val SONGS: List<Song> by lazy { listOf(song(1, FOLDER), song(2, FOLDER)) }
+        val ALBUM: AlbumArtworkIdentity by lazy { identityOf(SONGS) }
         val FRONT_IMAGE = imageId(1)
         val BACK_IMAGE = imageId(2)
 

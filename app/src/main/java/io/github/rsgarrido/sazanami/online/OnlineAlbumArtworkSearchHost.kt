@@ -5,6 +5,8 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkCompatibility
 import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
 import io.github.rsgarrido.sazanami.data.AlbumArtworkRepository
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import io.github.rsgarrido.sazanami.data.AlbumArtworkTracks
+import io.github.rsgarrido.sazanami.data.FrontArtworkFiles
 import io.github.rsgarrido.sazanami.data.VisualAlbumArtworkAssetStore
 import io.github.rsgarrido.sazanami.data.local.DatabaseProvider
 import io.github.rsgarrido.sazanami.data.visual.VisualAssetStore
@@ -13,8 +15,14 @@ import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkSource
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkAcknowledgement
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkAssigner
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkReview
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbedder
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingReview
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkFileChanges
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSearchController
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.AndroidOnlineAlbumArtworkImageDecoder
+import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkClosedEmbedding
+import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkFileAccess
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkWorkflow
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkWorkflowState
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
@@ -48,14 +56,18 @@ import kotlinx.coroutines.withContext
  * [OnlineAlbumArtworkFeatureAvailability] allows the feature:
  *
  * - Reading [entryAvailable] creates the consent policy (local storage only) the first time
- *   artwork management observes it; the operation manager, the session and the assigner are
- *   created only when the user explicitly opens a search. Opening a search sends nothing.
+ *   artwork management observes it; the operation manager, the session, the assigner and the
+ *   embedder are created only when the user explicitly opens a search. Opening a search sends nothing.
  * - Closing the interface ends its session: its steps are cancelled and its results, preview and
- *   review discarded, as is a save not yet past its commit boundary.
+ *   review discarded, as is a save not yet past its commit boundary. Changing music files stops
+ *   before the next one.
  * - It closes by itself when the album artwork authorization ends (settings, backup restore), and
  *   when the library no longer has the album it was opened for.
+ * - What became of music files stays available in [closedEmbedding] when the search ends first:
+ *   local results in memory only, which give no access to the search or its preview.
  * - Saved artwork is the album's artwork from then on, offline, whatever happens to online access
  *   afterwards; the library shows it through its usual observation of the stored assignments.
+ * - Embedding in music files is a separate, explicit action that leaves saved artwork alone.
  *
  * Every action is delegated: nothing here adds a separate authorization or persistence path.
  */
@@ -85,6 +97,12 @@ internal class OnlineAlbumArtworkSearchHost(
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<OnlineAlbumArtworkWorkflowState?> = workflow
         .flatMapLatest { it?.state ?: flowOf(null) }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Results of changing music files that a search which ended left behind; null when there are none. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val closedEmbedding: StateFlow<OnlineAlbumArtworkClosedEmbedding?> = workflow
+        .flatMapLatest { it?.closedEmbedding ?: flowOf(null) }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
     /**
@@ -119,10 +137,12 @@ internal class OnlineAlbumArtworkSearchHost(
         }
     }
 
-    /** Ends the session and hides the interface. */
-    fun close(): Unit = synchronized(lock) {
+    /** Ends the session and hides the interface, as the user asked. */
+    fun close(): Unit = end(byUser = true)
+
+    private fun end(byUser: Boolean): Unit = synchronized(lock) {
         openSession = null
-        workflow.value?.close()
+        workflow.value?.close(byUser)
         watch?.cancel()
         watch = null
     }
@@ -139,7 +159,7 @@ internal class OnlineAlbumArtworkSearchHost(
             endSession(session)
         }
 
-    private fun endSession(session: Any): Unit = synchronized(lock) { if (openSession === session) close() }
+    private fun endSession(session: Any): Unit = synchronized(lock) { if (openSession === session) end(byUser = false) }
 
     /** The same rule the assigner applies before it saves. */
     private fun isInLibrary(album: AlbumArtworkIdentity): Boolean =
@@ -185,15 +205,57 @@ internal class OnlineAlbumArtworkSearchHost(
         workflow.value?.dismiss(review)
     }
 
+    fun reviewEmbedding() {
+        workflow.value?.reviewEmbedding()
+    }
+
+    fun chooseTracks(review: OnlineAlbumArtworkEmbeddingReview, chosen: Set<String>) {
+        workflow.value?.chooseTracks(review, chosen)
+    }
+
+    fun acknowledgeEmbedding(
+        review: OnlineAlbumArtworkEmbeddingReview,
+        acknowledgement: OnlineAlbumArtworkEmbeddingAcknowledgement,
+        accepted: Boolean
+    ) {
+        workflow.value?.acknowledgeEmbedding(review, acknowledgement, accepted)
+    }
+
+    /** The files the interface must obtain write access to before anything is written; see [onFileAccess]. */
+    fun confirmEmbedding(review: OnlineAlbumArtworkEmbeddingReview): OnlineAlbumArtworkFileAccess? =
+        workflow.value?.confirmEmbedding(review)
+
+    fun onFileAccess(id: Long, granted: Boolean) {
+        workflow.value?.onFileAccess(id, granted)
+    }
+
+    fun cancelEmbedding() {
+        workflow.value?.cancelEmbedding()
+    }
+
+    fun dismissEmbedding(review: OnlineAlbumArtworkEmbeddingReview) {
+        workflow.value?.dismissEmbedding(review)
+    }
+
+    fun dismissClosedEmbedding(closed: OnlineAlbumArtworkClosedEmbedding) {
+        workflow.value?.dismissClosedEmbedding(closed)
+    }
+
     companion object {
         private const val STOP_TIMEOUT_MILLIS = 5_000L
 
-        /** [library] and [libraryChanges] are the music library's own; see the constructor. */
+        /**
+         * [library], [libraryChanges] and [tracks] are the music library's own; see the
+         * constructor and [OnlineAlbumArtworkEmbedder], which is given [files] and [afterWrites].
+         */
         fun forApplication(
             context: Context,
             scope: CoroutineScope,
             library: () -> Collection<AlbumArtworkIdentity>,
             libraryChanges: Flow<*>,
+            tracks: (String) -> AlbumArtworkTracks?,
+            files: FrontArtworkFiles,
+            afterWrites: suspend (OnlineAlbumArtworkFileChanges) -> Boolean,
             availability: OnlineAlbumArtworkFeatureAvailability = OnlineAlbumArtworkFeatureAvailability.current
         ): OnlineAlbumArtworkSearchHost {
             val appContext = context.applicationContext
@@ -204,6 +266,8 @@ internal class OnlineAlbumArtworkSearchHost(
                     // The one place this feature obtains the operation manager: an explicit open.
                     val manager = OnlineOperationManager.getInstance(appContext)
                     val session = OnlineAlbumArtworkSearchController(manager, source, scope)
+                    // Same owner (the ViewModel's job), off the main thread.
+                    val background = CoroutineScope(scope.coroutineContext + Dispatchers.Default)
                     OnlineAlbumArtworkWorkflow(
                         session = session,
                         assigner = OnlineAlbumArtworkAssigner(
@@ -213,8 +277,16 @@ internal class OnlineAlbumArtworkSearchHost(
                             repository = AlbumArtworkRepository(DatabaseProvider.getDatabase(appContext)),
                             assets = VisualAlbumArtworkAssetStore(VisualAssetStore(appContext)),
                             library = library,
-                            // Same owner (the ViewModel's job), off the main thread.
-                            scope = CoroutineScope(scope.coroutineContext + Dispatchers.Default)
+                            scope = background
+                        ),
+                        embedder = OnlineAlbumArtworkEmbedder(
+                            manager = manager,
+                            session = session,
+                            availability = availability,
+                            files = files,
+                            tracks = tracks,
+                            afterWrites = afterWrites,
+                            scope = background
                         ),
                         decoder = AndroidOnlineAlbumArtworkImageDecoder,
                         scope = scope

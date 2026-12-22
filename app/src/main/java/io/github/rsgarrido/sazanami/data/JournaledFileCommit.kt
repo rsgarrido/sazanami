@@ -204,6 +204,7 @@ internal class JournaledFileCommit(
             keepWork = true
             hooks.afterJournal(file)
             val opened = try {
+                hooks.beforeOpen(file)
                 RandomAccessFile(file, "rw")
             } catch (failure: Exception) {
                 // Opening for writing changes nothing; the original is untouched.

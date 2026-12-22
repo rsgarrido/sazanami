@@ -12,7 +12,7 @@
     <string name="album_artwork_manage">Gerenciar capas</string>
     <string name="album_artwork_manage_title">Capas do álbum</string>
     <string name="album_artwork_manage_close">Fechar capas do álbum</string>
-    <string name="album_artwork_manage_notice">As imagens que você escolher aqui são salvas dentro do Sazanami. Seus arquivos de música, as capas incorporadas neles e as imagens das pastas dos seus álbuns nunca são alterados.</string>
+    <string name="album_artwork_manage_notice">As imagens que você salvar aqui ficam dentro do Sazanami. Salvar uma imagem nunca altera seus arquivos de música, as capas incorporadas neles nem as imagens das pastas dos seus álbuns.</string>
     <string name="album_artwork_side_front_title">Capa</string>
     <string name="album_artwork_side_back_title">Contracapa</string>
     <string name="album_artwork_view_front">Ver capa</string>

@@ -104,6 +104,7 @@ import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost
 import io.github.rsgarrido.sazanami.recovery.AndroidFileWriteRecovering
 import io.github.rsgarrido.sazanami.recovery.FileWriteRecoveryController
 import io.github.rsgarrido.sazanami.recovery.fileWriteWorkRoot
+import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkFileChanges
 import io.github.rsgarrido.sazanami.online.OnlineRestoreReset
 import io.github.rsgarrido.sazanami.online.OnlineRestoreResetOutcome
 import io.github.rsgarrido.sazanami.data.local.AppDatabase
@@ -843,13 +844,32 @@ class MusicViewModel(
      * Online album artwork, composed here like [onlineArtistPictureSearch]; see
      * [OnlineAlbumArtworkSearchHost]. Saved artwork is an ordinary album artwork assignment, so the
      * library publishes it through its usual observation of assignments, and playback goes on.
+     * Embedding it in music files is separate, and goes through the tag editor's own writes.
      */
     internal val onlineAlbumArtworkSearch = OnlineAlbumArtworkSearchHost.forApplication(
         context = appContext,
         scope = viewModelScope,
         library = libraryController::albumArtworkLibrary,
-        libraryChanges = libraryController.uiState.map { it.songs }.distinctUntilChanged { old, new -> old === new }
+        libraryChanges = libraryController.uiState.map { it.songs }.distinctUntilChanged { old, new -> old === new },
+        tracks = libraryController::albumArtworkTracks,
+        files = tagEditorRepository.frontArtworkFiles(),
+        afterWrites = ::publishEmbeddedArtwork
     )
+
+    /**
+     * After music files were given a new front cover, or restored: MediaStore scans them, then the
+     * library reads them again with their artwork, as after a batch edit. A file left for recovery
+     * is not published; it is offered for recovery at once and rescanned when that is settled.
+     */
+    private suspend fun publishEmbeddedArtwork(changes: OnlineAlbumArtworkFileChanges): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+            if (changes.needsRecovery) fileWriteRecovery.refresh()
+            if (changes.settled.isEmpty()) return@withContext true
+            val scanned = scanBatchMetadataFiles(appContext, changes.settled)
+            val refreshed = refreshBatchMetadataLibrary(changes.settled)
+            scanned.status == BatchPostWriteStageStatus.SUCCESS && refreshed.status == BatchPostWriteStageStatus.SUCCESS
+        }
+
     val librarySelectionUiState = librarySelectionController.uiState
 
     private val playbackQueueUiController = PlaybackQueueUiController(

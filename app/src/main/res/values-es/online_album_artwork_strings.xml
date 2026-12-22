@@ -120,8 +120,8 @@
     <string name="online_album_artwork_download_again">Descargar de nuevo</string>
 
     <!-- Search interface: review and saving. -->
-    <string name="online_album_artwork_save_front">Guardar como portada</string>
-    <string name="online_album_artwork_save_back">Guardar como contraportada</string>
+    <string name="online_album_artwork_save_front">Guardar en Sazanami como portada</string>
+    <string name="online_album_artwork_save_back">Guardar en Sazanami como contraportada</string>
     <string name="online_album_artwork_reviewing">Comprobando la portada actual…</string>
     <string name="online_album_artwork_saved_front">Guardada. Ahora es la portada del álbum, también sin conexión.</string>
     <string name="online_album_artwork_saved_back">Guardada. Ahora es la contraportada del álbum, también sin conexión.</string>
@@ -148,6 +148,85 @@
     <string name="online_album_artwork_not_saved_busy">Todavía se está guardando otra imagen. Vuelve a intentarlo en un momento.</string>
     <string name="online_album_artwork_not_saved_cancelled">Se canceló el guardado. No se guardó nada.</string>
     <string name="online_album_artwork_not_saved_storage">No se pudo guardar la portada. Vuelve a intentarlo.</string>
+
+    <!-- Search interface: embedding in music files, which is separate from saving in Sazanami. -->
+    <string name="online_album_artwork_embed_action">Incrustar en los archivos de música</string>
+    <string name="online_album_artwork_embed_action_note">Guardar conserva una copia en Sazanami y no toca tus archivos de música. Incrustar escribe la imagen en los archivos de música que elijas y no guarda nada en Sazanami.</string>
+    <string name="online_album_artwork_embed_reviewing">Revisando los archivos de música de este álbum…</string>
+    <string name="online_album_artwork_embed_title">¿Incrustar como portada?</string>
+    <string name="online_album_artwork_embed_body">Esta misma imagen (%1$s, %2$d × %3$d) se escribirá en los archivos de música que elijas. Se conservan sus contraportadas, otras imágenes, etiquetas y audio.</string>
+    <string name="online_album_artwork_embed_saved_note">Las imágenes guardadas en Sazanami no cambian. Si este álbum tiene una portada guardada ahí, Sazanami seguirá mostrando esa.</string>
+    <string name="online_album_artwork_embed_formats">Archivos compatibles: MP3, FLAC, M4A, MP4, WAV, AIFF y Ogg Vorbis. Un archivo que no se pueda modificar de forma segura se deja como está.</string>
+    <string name="online_album_artwork_embed_one_by_one">Los archivos se modifican de uno en uno. Si detienes el proceso, los que ya se modificaron se quedan así.</string>
+    <string name="online_album_artwork_embed_replacing_none">Ninguno de los archivos elegidos tiene una portada que reemplazar.</string>
+    <string name="online_album_artwork_embed_confirm_each">Confirma cada punto para continuar:</string>
+    <string name="online_album_artwork_embed_accept_replace">Reemplazar las portadas incrustadas en los archivos elegidos. Sazanami no guarda una copia de ellas</string>
+    <string name="online_album_artwork_embed_accept_side">Incrustarla como portada aunque no esté descrita como tal</string>
+    <string name="online_album_artwork_embed_accept_synthetic">Hacer que esta imagen de prueba sintética forme parte de los archivos de música elegidos. Nada en ellos indicará que es de prueba, y Sazanami no podrá identificarla ahí después</string>
+    <string name="online_album_artwork_embed_tracks">Pistas</string>
+    <string name="online_album_artwork_embed_all_tracks">Todas las pistas que se pueden modificar</string>
+    <string name="online_album_artwork_embed_track_front">%1$s · Tiene portada</string>
+    <string name="online_album_artwork_embed_track_no_front">%1$s · Sin portada</string>
+    <string name="online_album_artwork_embed_track_unsupported">%1$s · Formato no compatible</string>
+    <string name="online_album_artwork_embed_track_missing">%1$s · No se encuentra el archivo</string>
+    <string name="online_album_artwork_embed_track_unreadable">%1$s · No se puede leer el archivo</string>
+    <string name="online_album_artwork_embed_track_recovery">%1$s · Primero hay que resolver una escritura interrumpida</string>
+    <string name="online_album_artwork_embed_awaiting_access">Esperando permiso para modificar los archivos…</string>
+    <string name="online_album_artwork_embed_stop">Detener</string>
+    <string name="online_album_artwork_embed_stopping">Deteniendo. Primero se termina el archivo en curso de forma segura…</string>
+    <string name="online_album_artwork_embed_closed_title">Resultados de la incrustación</string>
+    <string name="online_album_artwork_embed_finished">Terminado. Abajo aparece el resultado de cada archivo.</string>
+    <string name="online_album_artwork_embed_finished_stopped">Detenido. Los archivos que ya se modificaron se quedan así.</string>
+    <string name="online_album_artwork_embed_finished_not_authorized">Se desactivó la búsqueda de portadas de álbumes, así que no se procesaron los archivos restantes. Los que ya se modificaron se quedan así.</string>
+    <string name="online_album_artwork_embed_finished_early">Algo salió mal, así que no se procesaron los archivos restantes. Los que ya se modificaron se quedan así.</string>
+    <string name="online_album_artwork_embed_library_pending">La biblioteca no ha terminado de volver a leer los archivos modificados. Usa Actualizar biblioteca si no aparece la nueva portada.</string>
+    <string name="online_album_artwork_embed_result_written">Incrustada y verificada: %1$d</string>
+    <string name="online_album_artwork_embed_result_unchanged">Ya tenían esta imagen: %1$d</string>
+    <string name="online_album_artwork_embed_result_missing">Archivo no encontrado: %1$d</string>
+    <string name="online_album_artwork_embed_result_changed">Cambiaron desde la revisión, sin modificar: %1$d</string>
+    <string name="online_album_artwork_embed_result_unsupported">Formato o estructura no compatible, sin modificar: %1$d</string>
+    <string name="online_album_artwork_embed_result_ambiguous">La portada no se distingue de otras imágenes, sin modificar: %1$d</string>
+    <string name="online_album_artwork_embed_result_not_verified">No se pudo verificar el cambio, sin modificar: %1$d</string>
+    <string name="online_album_artwork_embed_result_in_use">En uso por la reproducción, sin modificar: %1$d</string>
+    <string name="online_album_artwork_embed_result_permission">Sin permiso de escritura, sin modificar: %1$d</string>
+    <string name="online_album_artwork_embed_result_recovery_pending">Escritura interrumpida por resolver primero, sin modificar: %1$d</string>
+    <string name="online_album_artwork_embed_result_cancelled">Sin procesar: %1$d</string>
+    <string name="online_album_artwork_embed_result_write_failed">No se pudo preparar el cambio, sin modificar: %1$d</string>
+    <string name="online_album_artwork_embed_result_restored">Error, original restaurado y verificado: %1$d</string>
+    <string name="online_album_artwork_embed_result_recovery_required">Error y posible daño, se conservó una copia del original para recuperarlo: %1$d</string>
+    <string name="online_album_artwork_embed_problem_source">Las imágenes de esta fuente no se pueden incrustar en esta versión de Sazanami. No se modificó ningún archivo de música.</string>
+    <string name="online_album_artwork_embed_problem_not_authorized">Se desactivó la búsqueda de portadas de álbumes. No se modificó ningún archivo de música.</string>
+    <string name="online_album_artwork_embed_problem_preview">La vista previa ya no está disponible. No se modificó ningún archivo de música. Descárgala de nuevo para continuar.</string>
+    <string name="online_album_artwork_embed_problem_altered">El archivo descargado ya no es la imagen que se comprobó. No se modificó ningún archivo de música. Descárgala de nuevo para continuar.</string>
+    <string name="online_album_artwork_embed_problem_format">Solo se pueden incrustar imágenes JPEG y PNG, y esta nunca se convierte. No se modificó ningún archivo de música. Elige otra.</string>
+    <string name="online_album_artwork_embed_problem_album">Las pistas de este álbum cambiaron en tu biblioteca. No se modificó ningún archivo de música. Inténtalo de nuevo para revisarlas.</string>
+    <string name="online_album_artwork_embed_problem_no_tracks">No se eligió ninguna pista que se pueda modificar. No se modificó ningún archivo de música.</string>
+    <string name="online_album_artwork_embed_problem_access">No se dio permiso para modificar los archivos. No se modificó ningún archivo de música.</string>
+    <string name="online_album_artwork_embed_problem_stale">Esta revisión ya no es vigente. No se modificó ningún archivo de música. Inténtalo de nuevo.</string>
+    <string name="online_album_artwork_embed_problem_busy">Todavía se están modificando archivos de música. Inténtalo de nuevo en un momento.</string>
+    <string name="online_album_artwork_embed_problem_cancelled">Detenido. No se modificó ningún archivo de música.</string>
+    <string name="online_album_artwork_embed_problem_failed">Algo salió mal. No se modificó ningún archivo de música. Inténtalo de nuevo.</string>
+    <plurals name="online_album_artwork_embed_chosen">
+        <item quantity="one">%1$d de %2$d pista elegida</item>
+        <item quantity="many">%1$d de %2$d pistas elegidas</item>
+        <item quantity="other">%1$d de %2$d pistas elegidas</item>
+    </plurals>
+    <plurals name="online_album_artwork_embed_replacing">
+        <item quantity="one">%1$d archivo elegido tiene una portada, que se reemplazará.</item>
+        <item quantity="many">%1$d archivos elegidos tienen una portada, que se reemplazará.</item>
+        <item quantity="other">%1$d archivos elegidos tienen una portada, que se reemplazará.</item>
+    </plurals>
+    <plurals name="online_album_artwork_embed_confirm">
+        <item quantity="one">Modificar %1$d archivo</item>
+        <item quantity="many">Modificar %1$d archivos</item>
+        <item quantity="other">Modificar %1$d archivos</item>
+    </plurals>
+    <plurals name="online_album_artwork_embed_progress">
+        <item quantity="one">Incrustando: %1$d de %2$d archivo listo</item>
+        <item quantity="many">Incrustando: %1$d de %2$d archivos listos</item>
+        <item quantity="other">Incrustando: %1$d de %2$d archivos listos</item>
+    </plurals>
+
     <plurals name="online_album_artwork_results">
         <item quantity="one">Se encontró %1$d edición. Elige la que corresponda a la tuya.</item>
         <item quantity="many">Se encontraron %1$d ediciones. Elige la que corresponda a la tuya.</item>

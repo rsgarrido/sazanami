@@ -211,7 +211,7 @@ class OnlineNetworkingArchitectureTest {
         assertEquals(
             setOf(
                 MUSICBRAINZ_PROVIDER, COVER_ART_PROVIDER, ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_SEARCH_CONTROLLER,
-                ALBUM_ARTWORK_ASSIGNER, ALBUM_ARTWORK_SEARCH_HOST, "ui/settings/OnlineSettingsController.kt"
+                ALBUM_ARTWORK_ASSIGNER, ALBUM_ARTWORK_EMBEDDER, ALBUM_ARTWORK_SEARCH_HOST, "ui/settings/OnlineSettingsController.kt"
             ),
             sources.filter { (_, s) -> Regex("""\bOnlineFeature\s*\.\s*ALBUM_ARTWORK\b""").containsMatchIn(s.code) }.keys
         )
@@ -228,7 +228,8 @@ class OnlineNetworkingArchitectureTest {
         }
         val coverArt = Regex("""\bCoverArt\w*|\bonline\.coverart\b""")
         val featurePackages = listOf(
-            ALBUM_ARTWORK_PACKAGE, ALBUM_ARTWORK_SEARCH_PACKAGE, ALBUM_ARTWORK_ASSIGNMENT_PACKAGE, ALBUM_ARTWORK_WORKFLOW_PACKAGE
+            ALBUM_ARTWORK_PACKAGE, ALBUM_ARTWORK_SEARCH_PACKAGE, ALBUM_ARTWORK_ASSIGNMENT_PACKAGE, ALBUM_ARTWORK_EMBEDDING_PACKAGE,
+            ALBUM_ARTWORK_WORKFLOW_PACKAGE
         )
         assertEquals(
             "The host and the interface only pass on which image the user chose",
@@ -244,7 +245,7 @@ class OnlineNetworkingArchitectureTest {
             )
         }
         val feature = Regex(
-            """\bOnlineAlbumArtwork\w*|\bMusicBrainzCoverArtSource\b|\bonline\.albumartwork(search|assignment|workflow)?\b"""
+            """\bOnlineAlbumArtwork\w*|\bMusicBrainzCoverArtSource\b|\bonline\.albumartwork(search|assignment|embedding|workflow)?\b"""
         )
         assertEquals(
             setOf(
@@ -254,10 +255,11 @@ class OnlineNetworkingArchitectureTest {
             sources.filter { (path, s) -> featurePackages.none(path::startsWith) && feature.containsMatchIn(s.code) }.keys
         )
         val sessions = Regex(
-            """(?<!class )\b(OnlineAlbumArtworkSearchController|OnlineAlbumArtworkAssigner|OnlineAlbumArtworkWorkflow)\s*\("""
+            """(?<!class )\b(OnlineAlbumArtworkSearchController|OnlineAlbumArtworkAssigner|OnlineAlbumArtworkEmbedder|""" +
+                """OnlineAlbumArtworkWorkflow)\s*\("""
         )
         assertEquals(setOf(ALBUM_ARTWORK_SEARCH_HOST), sources.filter { (_, s) -> sessions.containsMatchIn(s.code) }.keys)
-        assertEquals("One of each", 3, sessions.findAll(source(ALBUM_ARTWORK_SEARCH_HOST).code).count())
+        assertEquals("One of each", 4, sessions.findAll(source(ALBUM_ARTWORK_SEARCH_HOST).code).count())
         mapOf("debug" to setOf(ALBUM_ARTWORK_DEVELOPMENT_HOOK), "release" to emptySet<String>(), "benchmark" to emptySet<String>())
             .forEach { (buildType, expected) ->
                 val users = buildTypeSources(buildType)
@@ -296,7 +298,9 @@ class OnlineNetworkingArchitectureTest {
         val code = source(ALBUM_ARTWORK_WORKFLOW).code
         assertEquals(1, Regex("""\bassigner\s*\.\s*confirm\s*\(""").findAll(code).count())
         assertEquals(1, Regex("""\bassigner\s*\.\s*review\s*\(""").findAll(code).count())
-        // The picture is read from the verified file, the same one the assigner stores.
+        assertEquals(1, Regex("""\bembedder\s*\.\s*confirm\s*\(""").findAll(code).count())
+        assertEquals(1, Regex("""\bembedder\s*\.\s*review\s*\(""").findAll(code).count())
+        // The picture is read from the verified file, the same one that is stored or embedded.
         assertTrue(Regex("""\bdecoder\s*\.\s*decode\s*\(\s*preview\s*\.\s*file\b""").containsMatchIn(code))
     }
 
@@ -435,6 +439,41 @@ class OnlineNetworkingArchitectureTest {
         )
         // Only the source this build offers: the fail-closed availability decides, not the preview.
         assertTrue(Regex("""\bavailability\s*\.\s*sourceOrNull\b""").containsMatchIn(assigner))
+    }
+
+    @Test
+    fun onlineAlbumArtworkIsEmbeddedOnlyFromClaimedPreviewsThroughTheJournaledWriter() {
+        val embeddingSources = sources.filterKeys { it.startsWith(ALBUM_ARTWORK_EMBEDDING_PACKAGE) }
+        assertTrue("Expected the album artwork embedder", ALBUM_ARTWORK_EMBEDDER in embeddingSources)
+        // No saved artwork or provenance, no database, backup, tag or file writing of its own; no
+        // provider, request, download or staging of its own.
+        val outOfScope = Regex(
+            """\b(AlbumArtworkRepository|AlbumArtworkAssignment|AlbumArtworkChange|AlbumArtworkFileAssetStore|""" +
+                """SavedAlbumArtworkProvenance\w*|VisualAsset\w*|AppDatabase|\w+Dao|Backup\w*|LibraryController|""" +
+                """JournaledFileCommit|ArtworkMetadataFileWriter|TagEditorRepository|MetadataTagIO|jaudiotagger|""" +
+                """RandomAccessFile|FileOutputStream|contentResolver|ContentResolver|Uri|URL|BitmapFactory|getInstance|""" +
+                """OnlineHttpTransport|OnlineHttpConnector|OnlineAccessPolicy|OnlineDownloadStaging|MusicBrainzClient|""" +
+                """CoverArtArchiveClient|CoverArtDownloader|OnlineAlbumArtworkPreviews|OnlineAlbumArtworkDiscoverer|""" +
+                """MusicBrainzCoverArtSource|OnlineAlbumArtworkDevelopment|GlobalScope|Log|println)\b|""" +
+                """\.\s*(request|stage|stageLocal|stageImage|fetchBytes|selectArtwork|selectRelease|search|writeBytes)\s*\("""
+        )
+        assertEquals(emptySet<String>(), embeddingSources.filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys)
+        val embedder = source(ALBUM_ARTWORK_EMBEDDER).code
+        assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*ALBUM_ARTWORK\b""").findAll(embedder).count())
+        assertEquals(1, Regex("""\bsession\s*\.\s*claimPreview\s*\(""").findAll(embedder).count())
+        assertEquals(1, Regex("""\bfiles\s*\.\s*embed\s*\(""").findAll(embedder).count())
+        // Only the source this build offers, and made-up images in debug builds alone.
+        assertTrue(Regex("""\bavailability\s*\.\s*sourceOrNull\b""").containsMatchIn(embedder))
+        assertTrue(Regex("""\ballowsSynthetic\s*:\s*Boolean\s*=\s*BuildConfig\s*\.\s*DEBUG\b""").containsMatchIn(embedder))
+        assertFalse(
+            "The host leaves that default alone",
+            Regex("""\ballowsSynthetic\b""").containsMatchIn(source(ALBUM_ARTWORK_SEARCH_HOST).code)
+        )
+        // The metadata editors' repository is the only implementation: there is no second tag writer.
+        assertEquals(
+            setOf("data/TagEditorRepository.kt"),
+            sources.filter { (_, s) -> Regex("""\bobject\s*:\s*FrontArtworkFiles\b|\)\s*:\s*FrontArtworkFiles\s*\{""").containsMatchIn(s.code) }.keys
+        )
     }
 
     @Test
@@ -793,6 +832,7 @@ class OnlineNetworkingArchitectureTest {
             "data/JournaledFileCommit.kt",
             "data/EmbeddedLyricsFileWriter.kt",
             "data/ArtworkMetadataFileWriter.kt",
+            "data/FrontArtworkFiles.kt",
             "data/EmbeddedLyricsRecovery.kt",
             "data/TagEditorRepository.kt",
             "recovery/FileWriteRecovery.kt",
@@ -994,6 +1034,8 @@ class OnlineNetworkingArchitectureTest {
         const val ALBUM_ARTWORK_SEARCH_CONTROLLER = "online/albumartworksearch/OnlineAlbumArtworkSearchController.kt"
         const val ALBUM_ARTWORK_ASSIGNMENT_PACKAGE = "online/albumartworkassignment/"
         const val ALBUM_ARTWORK_ASSIGNER = "online/albumartworkassignment/OnlineAlbumArtworkAssigner.kt"
+        const val ALBUM_ARTWORK_EMBEDDING_PACKAGE = "online/albumartworkembedding/"
+        const val ALBUM_ARTWORK_EMBEDDER = "online/albumartworkembedding/OnlineAlbumArtworkEmbedder.kt"
         const val ALBUM_ARTWORK_WORKFLOW_PACKAGE = "online/albumartworkworkflow/"
         const val ALBUM_ARTWORK_WORKFLOW = "online/albumartworkworkflow/OnlineAlbumArtworkWorkflow.kt"
         const val ALBUM_ARTWORK_IMAGE_DECODER = "online/albumartworkworkflow/AndroidOnlineAlbumArtworkImageDecoder.kt"

@@ -12,7 +12,7 @@
     <string name="album_artwork_manage">Manage artwork</string>
     <string name="album_artwork_manage_title">Album artwork</string>
     <string name="album_artwork_manage_close">Close album artwork</string>
-    <string name="album_artwork_manage_notice">Images you choose here are saved within Sazanami. Your music files, their embedded artwork and the images in your album folders are never changed.</string>
+    <string name="album_artwork_manage_notice">Images you save here are kept within Sazanami. Saving one never changes your music files, their embedded artwork or the images in your album folders.</string>
     <string name="album_artwork_side_front_title">Front cover</string>
     <string name="album_artwork_side_back_title">Back cover</string>
     <string name="album_artwork_view_front">View front cover</string>

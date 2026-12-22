@@ -147,6 +147,28 @@ internal object EmbeddedFrontArtworkEditor {
         else -> applyWhole(tag, change)
     }
 
+    /** The pictures replacing the front cover of [tag] would remove: its current front cover. */
+    fun currentFront(tag: Tag): List<EmbeddedPictureEntry> {
+        val pictures = EmbeddedPictureInventory.list(tag)
+        val anyImage = FrontArtworkChange.Replace(FrontArtworkImageData(ByteArray(0), "", 0, 0))
+        return when (val plan = planFrontArtworkRemoval(EmbeddedPictureInventory.formatOf(tag), pictures, anyImage)) {
+            is FrontArtworkRemovalPlan.Remove -> pictures.filterIndexed { index, _ -> index in plan.indices }
+            is FrontArtworkRemovalPlan.Refuse -> emptyList()
+        }
+    }
+
+    /**
+     * True when the only front cover of [tag] is already exactly [artwork], placed and typed as a
+     * replacement would place and type it, so that replacing it would change nothing.
+     */
+    fun alreadyHolds(tag: Tag, artwork: FrontArtworkImageData): Boolean {
+        val front = currentFront(tag).singleOrNull() ?: return false
+        val typed = front.pictureType == EmbeddedPictureTypes.FRONT_COVER ||
+            EmbeddedPictureInventory.formatOf(tag) == EmbeddedPictureContainer.MP4
+        return typed && front.readable && !front.isLinked && front.contentSha256 == artwork.sha256 &&
+            EmbeddedPictureInventory.list(tag).firstOrNull()?.signature == front.signature
+    }
+
     /** True when the written [tag] holds exactly what [expectation] describes. */
     fun verify(tag: Tag?, expectation: FrontArtworkExpectation): Boolean {
         val pictures = tag?.let(EmbeddedPictureInventory::list).orEmpty()

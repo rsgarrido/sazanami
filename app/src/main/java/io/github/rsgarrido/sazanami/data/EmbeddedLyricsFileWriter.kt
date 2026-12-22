@@ -67,6 +67,8 @@ internal interface EmbeddedLyricsWriteHooks {
     fun beforePreCommitCheck(original: File) {}
     /** After the journal is durable, before the original is opened for writing. */
     fun afterJournal(original: File) {}
+    /** Opening the original for writing; throwing is what a refused open does. */
+    fun beforeOpen(original: File) {}
     fun afterFirstCommitChunk(original: File) {}
     fun afterCommit(original: File) {}
     fun beforeRestore(original: File) {}

@@ -12,7 +12,7 @@
     <string name="album_artwork_manage">Administrar portadas</string>
     <string name="album_artwork_manage_title">Portadas del álbum</string>
     <string name="album_artwork_manage_close">Cerrar portadas del álbum</string>
-    <string name="album_artwork_manage_notice">Las imágenes que elijas aquí se guardan dentro de Sazanami. Tus archivos de música, sus portadas incrustadas y las imágenes de las carpetas de tus álbumes nunca se modifican.</string>
+    <string name="album_artwork_manage_notice">Las imágenes que guardes aquí se conservan dentro de Sazanami. Guardar una nunca modifica tus archivos de música, sus portadas incrustadas ni las imágenes de las carpetas de tus álbumes.</string>
     <string name="album_artwork_side_front_title">Portada</string>
     <string name="album_artwork_side_back_title">Contraportada</string>
     <string name="album_artwork_view_front">Ver portada</string>

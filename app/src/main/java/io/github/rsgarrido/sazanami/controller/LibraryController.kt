@@ -26,7 +26,9 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkSideResolver
 import io.github.rsgarrido.sazanami.data.ManagedAlbumArtworkUris
 import io.github.rsgarrido.sazanami.data.ResolvedAlbumArtworkSides
 import io.github.rsgarrido.sazanami.data.ResolvedLibraryAlbum
+import io.github.rsgarrido.sazanami.data.AlbumArtworkTracks
 import io.github.rsgarrido.sazanami.data.albumArtworkIdentities
+import io.github.rsgarrido.sazanami.data.albumArtworkTracksByOwner
 import io.github.rsgarrido.sazanami.data.appliedAlbumArtworkAssignments
 import io.github.rsgarrido.sazanami.data.managedFrontArtworkByMembership
 import io.github.rsgarrido.sazanami.data.resolveLibraryAlbums
@@ -202,6 +204,7 @@ class LibraryController(
 
     /** Album artwork identities of the library songs they were computed from (by reference). */
     @Volatile private var albumArtworkIdentityIndex: Pair<List<Song>, Map<String, AlbumArtworkIdentity>>? = null
+    @Volatile private var albumArtworkTracksIndex: Pair<List<Song>, Map<String, AlbumArtworkTracks>>? = null
 
     private val _albumArtworkRevision = MutableStateFlow(0)
 
@@ -651,6 +654,17 @@ class LibraryController(
      * choosing artwork for is still there. Off the main thread; quick while the library is unchanged.
      */
     internal fun albumArtworkLibrary(): Collection<AlbumArtworkIdentity> = currentAlbumArtworkIdentities().values
+
+    /**
+     * The album with [ownerKey] as the library has it now, with its songs, or null if it is gone.
+     * Off the main thread; quick while the library is unchanged.
+     */
+    internal fun albumArtworkTracks(ownerKey: String): AlbumArtworkTracks? {
+        val songs = _uiState.value.songs
+        val index = albumArtworkTracksIndex?.takeIf { (indexed, _) -> indexed === songs }?.second
+            ?: albumArtworkTracksByOwner(resolveLibraryAlbums(songs)).also { albumArtworkTracksIndex = songs to it }
+        return index[ownerKey]
+    }
 
     /** Whether the library still has the album [target] names, with the same artwork owner key. */
     private fun isAlbumArtworkTargetCurrent(target: AlbumArtworkTarget): Boolean =
