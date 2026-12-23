@@ -337,9 +337,10 @@ class EmbeddedLyricsFileWriterTest {
             assertEquals(name, EmbeddedLyricsWriteProblem.UNSUPPORTED_FORMAT, problem)
             assertArrayEquals(before, file.readBytes())
         }
-        assertNull(EmbeddedLyricsFileFormat.forExtension("m4b"))
+        assertNull(EmbeddedLyricsFileFormat.forExtension("m4p"))
         assertNull(EmbeddedLyricsFileFormat.forExtension("opus"))
         assertEquals(EmbeddedLyricsFileFormat.MP4, EmbeddedLyricsFileFormat.forExtension("M4A"))
+        assertEquals(EmbeddedLyricsFileFormat.MP4, EmbeddedLyricsFileFormat.forExtension("m4b"))
     }
 
     @Test fun mismatchedDamagedAndMissingFilesAreRefused() {
@@ -530,8 +531,8 @@ class EmbeddedLyricsFileWriterTest {
     }
 
     @Test fun aWriteThatMustShortenTheFileIsRestoredWhenTruncationIsRefused() {
-        // Without free space, lyrics a few bytes shorter make the existing tag writer shorten the file.
-        val file = LyricsAudioFixtures.m4a(music, lyrics = listOf("Synthetic words"))
+        // Without free space, and with nothing after the movie, lyrics a few bytes shorter shorten the file.
+        val file = LyricsAudioFixtures.m4a(music, lyrics = listOf("Synthetic words"), movieLast = true)
         val before = file.readBytes()
         val refused = TruncationRefused()
 

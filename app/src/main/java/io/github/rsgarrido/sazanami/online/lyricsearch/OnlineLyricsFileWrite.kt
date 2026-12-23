@@ -47,6 +47,8 @@ enum class OnlineLyricsFileWriteProblem {
     /** The user declined or cancelled the system's permission request. */
     PERMISSION_DENIED,
     UNSUPPORTED_FORMAT,
+    /** The file is certainly another format than its extension names. */
+    EXTENSION_MISMATCH,
     UNREADABLE_METADATA,
     /** An embedded picture, or a part of the tag that could hold one, can't be read and could be lost. */
     UNREADABLE_PICTURE,
@@ -64,6 +66,7 @@ enum class OnlineLyricsFileWriteProblem {
     internal companion object {
         fun of(problem: EmbeddedLyricsWriteProblem): OnlineLyricsFileWriteProblem = when (problem) {
             EmbeddedLyricsWriteProblem.UNSUPPORTED_FORMAT -> UNSUPPORTED_FORMAT
+            EmbeddedLyricsWriteProblem.EXTENSION_MISMATCH -> EXTENSION_MISMATCH
             EmbeddedLyricsWriteProblem.UNREADABLE_METADATA -> UNREADABLE_METADATA
             EmbeddedLyricsWriteProblem.UNREADABLE_PICTURE -> UNREADABLE_PICTURE
             EmbeddedLyricsWriteProblem.UNSUPPORTED_EXISTING_LYRICS -> UNSUPPORTED_EXISTING_LYRICS

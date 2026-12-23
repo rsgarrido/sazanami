@@ -5,21 +5,24 @@ import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.audio.exceptions.CannotReadException
 import org.jaudiotagger.audio.exceptions.NoReadPermissionsException
 import org.jaudiotagger.audio.mp4.Mp4TagReader
-import org.jaudiotagger.audio.mp4.Mp4TagWriter
 import org.jaudiotagger.tag.Tag
 import org.jaudiotagger.tag.TagException
 import org.jaudiotagger.tag.aiff.AiffTag
 import org.jaudiotagger.tag.id3.ID3v22Tag
 import org.jaudiotagger.tag.id3.ID3v23Tag
 import org.jaudiotagger.tag.id3.ID3v24Tag
+import org.jaudiotagger.tag.mp4.Mp4Tag
+import org.jaudiotagger.tag.mp4.field.Mp4TagTextField
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.util.logging.Level
 import java.util.logging.Logger
 
 /**
- * Reads and writes tags while avoiding MP4 audio-header parsing for metadata-only operations.
+ * Reads tags while avoiding MP4 audio-header parsing for metadata-only operations. The tag library
+ * only ever reads music files: no tag is written with it, as it does not keep all that a file holds.
  */
 internal object MetadataTagIO {
     private val logger = Logger.getLogger(MetadataTagIO::class.java.name)
@@ -92,60 +95,48 @@ internal object MetadataTagIO {
     /** The largest tag an ID3v2 header can describe. */
     private const val MAX_ID3_CHUNK_BYTES = 0x0fffffffL + ID3_HEADER_BYTES
 
-    fun openForWrite(file: File): MetadataTagWriteTarget {
-        if (file.isMp4FamilyMetadataFile()) {
-            val tag = readMp4Tag(file)
-            return MetadataTagWriteTarget(tag) {
-                try {
-                    Mp4TagWriter(file.toString()).write(tag, file.toPath())
-                } catch (exception: Exception) {
-                    logger.log(
-                        Level.WARNING,
-                        "Could not write MP4 metadata to ${file.absolutePath}",
-                        exception
-                    )
-                    throw MetadataTagIOException(
-                        "Could not save this file's metadata.",
-                        exception
-                    )
-                }
-            }
-        }
-
+    /** The tag of [file], or a new one for a file that has none: what an edit starts from. */
+    fun tagOrNew(file: File): Tag {
+        if (file.isMp4FamilyMetadataFile()) return readMp4Tag(file)
         val audioFile = try {
             AudioFileIO.read(file)
         } catch (failure: CannotReadException) {
-            return MetadataTagWriteTarget(tagAroundUndefinedBlocks(file, file.extension, failure)) {
-                throw AudioContainerMismatchException("The tag library cannot write this file")
-            }
+            return tagAroundUndefinedBlocks(file, file.extension, failure)
         }
         // Completes the tag the next call returns.
         tagOf(audioFile)
-        return MetadataTagWriteTarget(audioFile.tagOrCreateAndSetDefault) {
-            AudioFileIO.write(audioFile)
-        }
+        return audioFile.tagOrCreateAndSetDefault
     }
 
     private fun readMp4Tag(file: File): Tag = try {
-        Mp4TagReader().read(file.toPath())
+        Mp4TagReader().read(file.toPath()).also { addFurtherTexts(it, file) }
     } catch (exception: Exception) {
         logger.log(
             Level.WARNING,
             "Could not read MP4 metadata from ${file.absolutePath}",
             exception
         )
+        // Not a failure of the storage: the library cannot make anything of an item, and never will.
+        if (exception is RuntimeException) throw AudioContainerMismatchException("MP4 items the tag reader cannot read")
         throw MetadataTagIOException(
             "Could not read this file's metadata.",
             exception
         )
     }
-}
 
-internal class MetadataTagWriteTarget(
-    val tag: Tag,
-    private val writeAction: () -> Unit
-) {
-    fun write() = writeAction()
+    /** The library keeps one value of an item with several; the others are listed here as fields of their own. */
+    private fun addFurtherTexts(tag: Mp4Tag, file: File) {
+        val texts = try {
+            AudioContainerLayout.mp4FurtherTexts(file)
+        } catch (failure: IOException) {
+            // The library made something of it; writing refuses what cannot be followed.
+            logger.log(Level.FINE, "Could not follow the MP4 items of ${file.absolutePath}", failure)
+            return
+        }
+        texts.forEach { (item, value) ->
+            if (tag.getFields(item).any { it is Mp4TagTextField }) tag.addField(Mp4TagTextField(item, value))
+        }
+    }
 }
 
 private class MetadataTagIOException(

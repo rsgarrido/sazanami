@@ -76,10 +76,10 @@ class VorbisPreservationWriteTest {
 
     /** The comment header of [file], as its container holds it. */
     private fun storedHeader(file: File): ByteArray =
-        if (file.extension == "ogg") packets(file)[1].bytes.drop(7).toByteArray() else blocks(file).single { it.type == 4 }.body
+        if (file.extension != "flac") packets(file)[1].bytes.drop(7).toByteArray() else blocks(file).single { it.type == 4 }.body
 
     private fun assertComments(file: File, expected: List<ByteArray>) = assertArrayEquals(
-        "${file.name}: comments", header(expected, if (file.extension == "ogg") OGG_TRAILING else ByteArray(0)), storedHeader(file)
+        "${file.name}: comments", header(expected, if (file.extension != "flac") OGG_TRAILING else ByteArray(0)), storedHeader(file)
     )
 
     // --- FLAC files -----------------------------------------------------------------------------------
@@ -319,6 +319,65 @@ class VorbisPreservationWriteTest {
                     assertEquals("Not retried", BatchTargetStatus.UNSUPPORTED, refused.failureKind.toTargetStatus())
                 }
             }
+        }
+    }
+
+    // --- Fields under another name --------------------------------------------------------------------
+
+    private fun withComments(name: String, comments: List<ByteArray>) = listOf(
+        flac("$name.flac", listOf(infoAndSeekTable[0], Block(4, header(comments)))), ogg("$name.ogg", comments), ogg("$name.oga", comments)
+    )
+
+    @Test fun aFieldStoredUnderAnotherNameIsShownEditedAndCleared() {
+        val only = utf8("YEAR=2010", "TITLE=Same", "ALBUM ARTIST=Old band")
+        withComments("only", only).forEach { file ->
+            val shown = repository().readTags(song(file))
+            assertEquals(file.name, "2010", shown.year)
+            assertEquals(file.name, "Old band", shown.albumArtist)
+            assertEquals(file.name, TagEditorOutcome.SAVED, single(file) { copy(year = "2011", albumArtist = "New band") })
+            assertComments(file, utf8("DATE=2011", "TITLE=Same", "ALBUMARTIST=New band"))
+        }
+        val cleared = mapOf(FieldKey.YEAR to MetadataTextEdit(emptyList()), FieldKey.ALBUM_ARTIST to MetadataTextEdit(emptyList()))
+        withComments("cleared", only).forEach { file ->
+            assertWritten(file, cleared)
+            assertComments(file, utf8("TITLE=Same"))
+        }
+    }
+
+    @Test fun aCopyUnderAnotherNameFollowsItsFieldAndAnotherStatementIsKept() {
+        val year = mapOf(FieldKey.YEAR to edit("2011"))
+        withComments("copy", utf8("DATE=2010-05-01", "YEAR=2010", "NOTE=a")).forEach { file ->
+            assertWritten(file, year)
+            assertComments(file, utf8("DATE=2011", "NOTE=a"))
+        }
+        val differs = utf8("DATE=2010-05-01", "YEAR=1969", "NOTE=a")
+        withComments("differs", differs).forEach { file ->
+            assertWritten(file, year)
+            assertComments(file, utf8("DATE=2011", "YEAR=1969", "NOTE=a"))
+            assertWritten(file, mapOf(FieldKey.YEAR to MetadataTextEdit(emptyList())))
+            assertComments(file, utf8("NOTE=a"))
+        }
+        // Neither is touched by another edit.
+        withComments("other", differs).forEach { file ->
+            assertWritten(file, mapOf(FieldKey.ALBUM to edit("Added")))
+            assertComments(file, differs + utf8("ALBUM=Added"))
+        }
+    }
+
+    @Test fun losingAnotherStatementUnderAnotherNameIsNoticed() {
+        fun file(name: String, vararg comments: String) = flac("$name.flac", listOf(infoAndSeekTable[0], Block(4, header(utf8(*comments)))))
+        val original = file("before", "DATE=2010", "YEAR=1969")
+        fun preserved(after: File) = VorbisPreservation.preserved(original, after, AudioContainerKind.FLAC, setOf(FieldKey.YEAR))
+        assertTrue(preserved(file("kept", "DATE=2011", "YEAR=1969")))
+        assertFalse(preserved(file("lost", "DATE=2011")))
+        assertTrue(preserved(file("cleared")))
+        assertFalse("It would be shown in place of the cleared one", preserved(file("left", "YEAR=1969")))
+    }
+
+    @Test fun replayGainIsReadFromAFlacFileWithAnUndefinedBlock() {
+        listOf(true, false).forEach { undefined ->
+            val gain = repository().readReplayGainTags(song(flac("gain-$undefined.flac", allBlocks(undefined = undefined))))
+            assertEquals(-6.5f, requireNotNull(gain.trackGainDb), 0.001f)
         }
     }
 

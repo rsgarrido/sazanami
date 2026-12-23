@@ -2,7 +2,9 @@ package io.github.rsgarrido.sazanami.data
 
 data class TagEditorResult(
     val outcome: TagEditorOutcome,
-    val extension: String? = null
+    val extension: String? = null,
+    /** For [TagEditorOutcome.EXTENSION_MISMATCH], the name of the format the file really has. */
+    val container: String? = null
 ) {
     val wasSuccessful: Boolean get() = outcome.successful
 }
@@ -14,6 +16,9 @@ enum class TagEditorOutcome(val successful: Boolean = false) {
     FILE_MISSING,
     EXTENSION_MISSING,
     UNSUPPORTED_FORMAT,
+
+    /** The file is certainly another format than its extension names; nothing was written, nor is it renamed. */
+    EXTENSION_MISMATCH,
     INVALID_BPM,
     ARTWORK_UNREADABLE,
     ARTWORK_PREPARATION_FAILED,

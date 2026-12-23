@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import io.github.rsgarrido.sazanami.data.EmbeddedArtworkFixtures.BACK
 import io.github.rsgarrido.sazanami.data.EmbeddedArtworkFixtures.FRONT
-import io.github.rsgarrido.sazanami.data.EmbeddedArtworkFixtures.REPLACEMENT
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -119,14 +118,6 @@ class JournaledTextWriteTest {
         assertArrayEquals("${file.name}: byte for byte as it was", before, file.readBytes())
         assertEquals("${file.name}: never opened for writing", modified, file.lastModified())
         assertTrue("${file.name}: nothing is left behind", work.list()!!.isEmpty())
-    }
-
-    /** Both editors refuse [file] because the edited copy could not be verified. */
-    private fun assertNotVerified(file: File) = assertUntouched(file) {
-        assertEquals(file.name, TagEditorOutcome.ARTWORK_NOT_VERIFIED, saveSingle(file).outcome)
-        val patched = saveBatch(file)
-        assertFalse(file.name, patched.wasSuccessful)
-        assertEquals("${file.name}: not retried", BatchTargetStatus.UNSUPPORTED, patched.failureKind.toTargetStatus())
     }
 
     /** Both editors refuse [file] before copying it, because its layout cannot be followed. */
@@ -278,7 +269,7 @@ class JournaledTextWriteTest {
 
     @Test fun aStagedCopyThatLostSomethingIsNeverCommitted() {
         fun edited(change: (AbstractID3v2Tag) -> Unit): (File) -> Unit = { staged ->
-            val target = MetadataTagIO.openForWrite(staged)
+            val target = LibraryTagWriter(staged)
             change(target.tag as AbstractID3v2Tag)
             target.write()
         }
@@ -469,32 +460,13 @@ class JournaledTextWriteTest {
         assertEquals(listOf("New album"), albums())
     }
 
-    @Test fun mp4ItemsTheTagWriterWouldConvertOrDropAreRefused() {
-        val binary = LyricsAudioFixtures.mp4Freeform("Encoding Params", 0, "vers".toByteArray() + byteArrayOf(0, 0, 0, 1))
-        val several = LyricsAudioFixtures.mp4Item("\u00a9wrt", "First composer", "Second composer")
-        assertNotVerified(LyricsAudioFixtures.m4a(music, "binary.m4a", extraItems = listOf(binary)))
-        assertNotVerified(LyricsAudioFixtures.m4a(music, "several.m4a", extraItems = listOf(several)))
-    }
-
-    @Test fun textSavedWithACoverIsHeldToTheSameChecks() {
-        val binary = LyricsAudioFixtures.mp4Freeform("Encoding Params", 0, "vers".toByteArray() + byteArrayOf(0, 0, 0, 1))
-        val file = LyricsAudioFixtures.m4a(music, "binary-cover.m4a", extraItems = listOf(binary))
-        assertWriteRefused(file, ArtworkWriteRefusal.VERIFICATION_FAILED) {
-            writer().write(
-                file, identity, titleEdit, FrontArtworkChange.Replace(FrontArtworkImageData(REPLACEMENT, "image/jpeg", 1, 1))
-            ) { true }
-        }
-    }
-
     // --- What the tag reader cannot show ------------------------------------------------------------------
 
-    private fun preserved(before: File, after: File, vararg edited: String) = UneditedMetadataCheck.preserved(
-        before, after, AudioContainerKind.forExtension(before.extension)!!, emptySet(), edited.toSet()
-    )
+    private fun preserved(before: File, after: File, vararg edited: FieldKey) = Mp4Preservation.preserved(before, after, edited.toSet())
 
     @Test fun lostChaptersAndChangedFreeformTypesAreNoticed() {
-        val text = LyricsAudioFixtures.mp4Freeform("CUSTOM", 1, "Kept".toByteArray())
-        val number = LyricsAudioFixtures.mp4Freeform("CUSTOM", 0, "Kept".toByteArray())
+        val text = LyricsAudioFixtures.mp4Freeform("LABEL", 1, "Kept".toByteArray())
+        val number = LyricsAudioFixtures.mp4Freeform("LABEL", 0, "Kept".toByteArray())
         val chapters = LyricsAudioFixtures.mp4Chapters("Intro")
         val original = LyricsAudioFixtures.m4a(music, "a.m4a", extraItems = listOf(number), userData = chapters)
 
@@ -504,7 +476,7 @@ class JournaledTextWriteTest {
         assertFalse(preserved(original, LyricsAudioFixtures.m4a(music, "d.m4a", extraItems = listOf(number))))
         val retyped = LyricsAudioFixtures.m4a(music, "e.m4a", extraItems = listOf(text), userData = chapters)
         assertFalse(preserved(original, retyped))
-        assertTrue("Only an edited item may change", preserved(original, retyped, "----:com.apple.iTunes:CUSTOM"))
+        assertTrue("Only an edited item may change", preserved(original, retyped, FieldKey.RECORD_LABEL))
     }
 
     // --- Batches of real files ------------------------------------------------------------------------------

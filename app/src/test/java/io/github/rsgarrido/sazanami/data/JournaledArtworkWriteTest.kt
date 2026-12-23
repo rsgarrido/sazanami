@@ -138,7 +138,7 @@ class JournaledArtworkWriteTest {
         // The tag writer (simulated) drops the back cover and the disc picture from the copy.
         val dropsPictures = object : EmbeddedLyricsWriteHooks {
             override fun afterStagedWrite(staged: File) {
-                val target = MetadataTagIO.openForWrite(staged)
+                val target = LibraryTagWriter(staged)
                 val tag = target.tag as AbstractID3v2Tag
                 tag.setFrame("APIC", listOf(EmbeddedPictureInventory.id3PictureFrames(tag).first()))
                 target.write()

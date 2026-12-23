@@ -210,6 +210,7 @@
     <string name="metadata_artwork_format_unsupported">Não é possível alterar a capa com segurança neste arquivo, então nada foi salvo. Talvez ainda seja possível editar as tags de texto.</string>
     <string name="metadata_text_layout_unsupported">O Sazanami não consegue confirmar que o áudio e as outras tags deste arquivo permaneceriam inalterados, então nada foi salvo. O arquivo de música não foi alterado.</string>
     <string name="metadata_value_not_storable">As tags deste arquivo não conseguem armazenar um destes valores exatamente como foi digitado, então nada foi salvo. O arquivo de música não foi alterado.</string>
+    <string name="metadata_extension_mismatch">Este arquivo tem a extensão .%1$s, mas o conteúdo é %2$s, então nada foi salvo. O arquivo de música não foi alterado nem renomeado.</string>
     <string name="metadata_artwork_in_use">Esta música está tocando, pausada ou carregada para reprodução, então nada foi salvo. Pare a reprodução ou toque outra música e tente novamente.</string>
     <string name="metadata_artwork_not_verified">Não foi possível verificar a alteração em uma cópia privada do arquivo, então nada foi salvo. O arquivo de música não foi alterado.</string>
     <string name="metadata_artwork_not_saved">Não foi possível preparar a alteração, então nada foi salvo. O arquivo de música não foi alterado. Tente novamente.</string>

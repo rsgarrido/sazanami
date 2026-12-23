@@ -109,6 +109,11 @@ enum class ExplicitPatchFailureKind {
      */
     TEXT_UNSUPPORTED,
     /**
+     * The file is certainly another format than its extension names. Nothing was written, and a retry
+     * would be refused the same way.
+     */
+    EXTENSION_MISMATCH,
+    /**
      * This file's tags cannot hold one of the values exactly. Nothing was written, and a retry
      * would be refused the same way.
      */
@@ -313,6 +318,7 @@ internal fun ExplicitPatchFailureKind?.toTargetStatus(): BatchTargetStatus = whe
     ExplicitPatchFailureKind.ARTWORK_UNSAFE,
     ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED,
     ExplicitPatchFailureKind.TEXT_UNSUPPORTED,
+    ExplicitPatchFailureKind.EXTENSION_MISMATCH,
     ExplicitPatchFailureKind.VALUE_UNSUPPORTED -> BatchTargetStatus.UNSUPPORTED
     ExplicitPatchFailureKind.PLAYBACK_CONFLICT -> BatchTargetStatus.IN_USE
     ExplicitPatchFailureKind.RESTORED -> BatchTargetStatus.RESTORED

@@ -18,7 +18,8 @@ internal object VorbisPreservation {
 
     /**
      * Whether [staged] holds what [original] does with nothing changed but the comments of
-     * [editedKeys], one lyrics comment if [lyrics], and one picture, with others removed, if [pictures].
+     * [editedKeys] and those that repeated them under another name ([VorbisFields]), one lyrics
+     * comment if [lyrics], and one picture, with others removed, if [pictures].
      */
     fun preserved(
         original: File,
@@ -31,7 +32,7 @@ internal object VorbisPreservation {
         commentsPreserved(
             AudioContainerLayout.vorbisComments(original, kind),
             AudioContainerLayout.vorbisComments(staged, kind),
-            VorbisFields.names(editedKeys),
+            editedKeys,
             // FLAC keeps its pictures in blocks; comments of these names are like any other there.
             pictures && kind == AudioContainerKind.OGG_VORBIS,
             lyrics
@@ -47,7 +48,7 @@ internal object VorbisPreservation {
     private fun commentsPreserved(
         before: StoredVorbisComments?,
         after: StoredVorbisComments?,
-        edited: Set<String>,
+        editedKeys: Set<FieldKey>,
         pictures: Boolean,
         lyrics: Boolean
     ): Boolean {
@@ -56,6 +57,15 @@ internal object VorbisPreservation {
         if (before == null && (after.comments.isEmpty() || after.trailing.isNotEmpty())) return false
         if (before != null && (after.vendor != before.vendor || after.trailing != before.trailing)) return false
         val stored = before?.comments.orEmpty()
+        fun values(comments: List<StoredVorbisComment>, name: String) = comments.filter { it.name == name }.map { it.value }
+        // An edited field's other name goes with it where it is cleared or the two said the same.
+        val alternatives = editedKeys.filter { key ->
+            val other = VorbisFields.alternative(key) ?: return@filter false
+            val name = VorbisFields.name(key)
+            values(after.comments, name).isEmpty() || VorbisFields.repeats(key, values(stored, name), values(stored, other))
+        }.let { VorbisFields.alternatives(it.toSet()) }
+        if (after.comments.any { it.name in alternatives }) return false
+        val edited = VorbisFields.names(editedKeys) + alternatives
         val partly = (if (lyrics) LYRICS else emptySet()) +
             if (pictures) LEGACY_PICTURE + EmbeddedFrontArtworkEditor.VORBIS_PICTURE else emptySet()
         fun untouched(comments: List<StoredVorbisComment>) = comments.filter { it.name !in edited && it.name !in partly }

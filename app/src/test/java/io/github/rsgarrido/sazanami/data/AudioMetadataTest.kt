@@ -2,10 +2,6 @@ package io.github.rsgarrido.sazanami.data
 
 import android.net.Uri
 import org.jaudiotagger.tag.FieldKey
-import org.jaudiotagger.tag.Tag
-import org.jaudiotagger.tag.flac.FlacTag
-import org.jaudiotagger.tag.mp4.Mp4Tag
-import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -195,50 +191,11 @@ class AudioMetadataTest {
     }
 
     @Test
-    fun `writable extensions match formats backed by configured jaudiotagger writers`() {
+    fun `writable extensions match containers whose preservation can be verified`() {
         assertEquals(
-            setOf("mp3", "flac", "m4a", "mp4", "ogg", "wav", "aif", "aiff"),
+            setOf("mp3", "flac", "m4a", "mp4", "m4b", "ogg", "oga", "wav", "aif", "aiff", "aifc"),
             metadataWritableExtensions
         )
-    }
-
-    @Test
-    fun `single field FLAC mutation preserves ReplayGain comment`() {
-        val tag = FlacTag()
-        tag.setField(tag.createField("REPLAYGAIN_TRACK_GAIN", "-7.25 dB"))
-        tag.setField(tag.createField("REPLAYGAIN_TRACK_PEAK", "0.9123"))
-
-        applyMetadataTextEdits(
-            tag,
-            mapOf(FieldKey.GENRE to MetadataTextEdit(listOf("Jazz")))
-        )
-
-        assertEquals("Jazz", tag.getFirst(FieldKey.GENRE))
-        assertEquals("-7.25 dB", tag.getFirst("REPLAYGAIN_TRACK_GAIN"))
-        assertEquals("0.9123", tag.getFirst("REPLAYGAIN_TRACK_PEAK"))
-    }
-
-    @Test
-    fun `field patches preserve unrelated metadata in each tag family edited in memory`() {
-        val tags: List<Tag> = listOf(
-            FlacTag(),
-            Mp4Tag(),
-            VorbisCommentTag.createNewTag() // OGG Vorbis
-        )
-
-        tags.forEach { tag ->
-            tag.setField(FieldKey.TITLE, "Keep title")
-            tag.setField(FieldKey.COMMENT, "Keep comment")
-
-            applyMetadataTextEdits(
-                tag,
-                mapOf(FieldKey.GENRE to MetadataTextEdit(listOf("Jazz")))
-            )
-
-            assertEquals("Jazz", tag.getFirst(FieldKey.GENRE))
-            assertEquals("Keep title", tag.getFirst(FieldKey.TITLE))
-            assertEquals("Keep comment", tag.getFirst(FieldKey.COMMENT))
-        }
     }
 
     private fun song(title: String, artist: String, album: String) = Song(

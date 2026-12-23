@@ -22,7 +22,7 @@ import org.jaudiotagger.tag.wav.WavTag
 
 /**
  * Containers lyrics can be written into. Each one is supported on its own evidence: its tag
- * representation, the existing writer ([MetadataTagIO]) and a structural check of what must stay
+ * representation, a writer that keeps the rest of the tag and a structural check of what must stay
  * intact ([AudioContainerLayout]). Formats the tag editor writes are not supported here merely
  * because a generic lyrics field exists:
  *
@@ -31,7 +31,7 @@ import org.jaudiotagger.tag.wav.WavTag
  * - WAV: lyrics live only in an ID3 chunk, and the shared save option also rewrites (or creates)
  *   the RIFF INFO chunk, so the change would not be lyrics-only.
  * - AIFF: lyrics live in an ID3 chunk the writer may relocate; there is no chunk-level check yet.
- * - M4B/M4P: audiobook and protected media are left alone.
+ * - M4P: protected media is left alone.
  */
 internal enum class EmbeddedLyricsFileFormat(
     val extensions: Set<String>,
@@ -39,7 +39,7 @@ internal enum class EmbeddedLyricsFileFormat(
 ) {
     MP3(setOf("mp3"), EmbeddedLyricsRepresentation.ID3_USLT),
     FLAC(setOf("flac"), EmbeddedLyricsRepresentation.VORBIS_COMMENT),
-    MP4(setOf("m4a", "mp4"), EmbeddedLyricsRepresentation.MP4_ATOM);
+    MP4(setOf("m4a", "mp4", "m4b"), EmbeddedLyricsRepresentation.MP4_ATOM);
 
     companion object {
         fun forExtension(extension: String): EmbeddedLyricsFileFormat? {
@@ -53,6 +53,8 @@ internal enum class EmbeddedLyricsFileFormat(
 enum class EmbeddedLyricsWriteProblem {
     /** The container, tag version or extension is not supported for lyrics writing. */
     UNSUPPORTED_FORMAT,
+    /** The file is certainly not the container its extension names ([DetectedAudioContainer]). */
+    EXTENSION_MISMATCH,
     /** Tags are damaged, truncated or not what the extension names. */
     UNREADABLE_METADATA,
     /**
@@ -177,24 +179,6 @@ internal object EmbeddedLyricsFields {
             0 -> ready(EmbeddedLyricsField.Mp4Lyrics(false), null)
             1 -> ready(EmbeddedLyricsField.Mp4Lyrics(true), fields.single().content.orEmpty())
             else -> rejected(EmbeddedLyricsWriteProblem.AMBIGUOUS_EXISTING_LYRICS)
-        }
-    }
-
-    /**
-     * Applies the lyrics-only change to an MP4 tag opened for writing: the field's text is set or
-     * the field is created. Nothing else in the tag is touched. Fails if the tag no longer matches
-     * the plan. ID3 tags and Vorbis comments are edited as stored instead ([id3Change],
-     * [VorbisCommentEdit]).
-     */
-    fun apply(tag: Tag, field: EmbeddedLyricsField, text: String) {
-        when (field) {
-            is EmbeddedLyricsField.Id3Uslt -> error("ID3 lyrics are edited in the stored tag")
-            is EmbeddedLyricsField.VorbisComment -> error("Vorbis comments are edited as stored")
-            is EmbeddedLyricsField.Mp4Lyrics -> {
-                val mp4 = tag as Mp4Tag
-                check(mp4.getFields(FieldKey.LYRICS).size == if (field.replacesExisting) 1 else 0) { "Lyrics changed after planning" }
-                mp4.setField(FieldKey.LYRICS, text)
-            }
         }
     }
 

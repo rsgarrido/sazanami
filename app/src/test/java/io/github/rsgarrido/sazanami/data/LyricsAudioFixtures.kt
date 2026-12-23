@@ -265,7 +265,7 @@ internal object LyricsAudioFixtures {
      * outside the media data). [covers] are the `covr` images, in order (none: no `covr` item).
      * [secondListCovers] adds a second `udta/meta/ilst` holding only those images. [extraItems]
      * ([mp4Item], [mp4Freeform]) follow the other items, and [userData] ([mp4Chapters]) the
-     * metadata box.
+     * metadata box. With [movieLast], `moov` follows `mdat`.
      */
     fun m4a(
         directory: File,
@@ -277,7 +277,8 @@ internal object LyricsAudioFixtures {
         covers: List<ByteArray> = listOf(ARTWORK),
         secondListCovers: List<ByteArray> = emptyList(),
         extraItems: List<ByteArray> = emptyList(),
-        userData: ByteArray = byteArrayOf()
+        userData: ByteArray = byteArrayOf(),
+        movieLast: Boolean = false
     ): File {
         val ftyp = box("ftyp", "M4A ".ascii() + int(0) + "M4A ".ascii() + "mp42".ascii() + "isom".ascii())
         val items = mutableListOf(textItem("\u00a9nam", "Synthetic wave 波"), textItem("\u00a9ART", "Synthetic Artist"))
@@ -303,8 +304,9 @@ internal object LyricsAudioFixtures {
             val trak = box("trak", box("mdia", box("minf", box("stbl", stsc + stsz + stco))))
             return box("moov", mvhd + trak + udta)
         }
-        val mdatDataStart = ftyp.size + moov(0).size + 8
-        val bytes = ftyp + moov(mdatDataStart) + box("mdat", audio)
+        val mdatDataStart = ftyp.size + 8 + if (movieLast) 0 else moov(0).size
+        val media = box("mdat", audio)
+        val bytes = if (movieLast) ftyp + media + moov(mdatDataStart) else ftyp + moov(mdatDataStart) + media
         return File(directory, name).apply { writeBytes(bytes) }
     }
 

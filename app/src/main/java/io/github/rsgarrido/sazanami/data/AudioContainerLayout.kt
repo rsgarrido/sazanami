@@ -18,12 +18,12 @@ internal data class FileRegion(val start: Long, val length: Long)
 internal enum class AudioContainerKind(val extensions: Set<String>) {
     MP3(setOf("mp3")),
     FLAC(setOf("flac")),
-    MP4(setOf("m4a", "mp4")),
+    MP4(setOf("m4a", "mp4", "m4b")),
     WAV(setOf("wav")),
-    AIFF(setOf("aif", "aiff")),
+    AIFF(setOf("aif", "aiff", "aifc")),
 
-    /** Ogg holding a single Vorbis stream; Opus, FLAC or several streams in `.ogg` are refused. */
-    OGG_VORBIS(setOf("ogg"));
+    /** Ogg holding a single Vorbis stream; Opus, FLAC or several streams in `.ogg` or `.oga` are refused. */
+    OGG_VORBIS(setOf("ogg", "oga"));
 
     companion object {
         fun forExtension(extension: String): AudioContainerKind? {
@@ -49,20 +49,26 @@ internal val EmbeddedLyricsFileFormat.container: AudioContainerKind
  */
 internal data class AudioTagContents(val pictures: Int = 0, val id3Tags: Int = 0, val id3Bytes: Long = 0)
 
-/** A Vorbis comment: its name in capitals (empty if it has none), and a digest of all its bytes, the name's included. */
-internal data class StoredVorbisComment(val name: String, val digest: String)
+/**
+ * A Vorbis comment: its name in capitals (empty if it has none), and a digest of all its bytes, the
+ * name's included. [value] is its text, only for the fields that have an alternative name ([VorbisFields]).
+ */
+internal data class StoredVorbisComment(val name: String, val digest: String, val value: String = "")
 
 /** A file's Vorbis comments as stored, in order; the raw vendor string before them, and the raw bytes after them. */
 internal class StoredVorbisComments(val vendor: String, val comments: List<StoredVorbisComment>, val trailing: String)
 
 /**
- * An MP4 file's metadata as stored.
- *
- * @property items per item, named as the tag reader names it (freeform items by `mean` and `name`),
- * the type, locale and digest of each value, in order.
- * @property other every other box holding metadata (such as chapters), by path and digest.
+ * An item of an MP4 item list: its name as the tag reader has it (a freeform item's includes its domain
+ * and its own name), a digest of all its bytes, and for a cover item one of each image, in order.
  */
-internal class StoredMp4Metadata(val items: Map<String, List<String>>, val other: List<String>)
+internal class StoredMp4Item(val name: String, val digest: String, val covers: List<String>)
+
+/**
+ * An MP4 movie's metadata as stored: the items of its item list, and by path and digest every other box
+ * that holds metadata (such as chapters, or space that is not empty), and any bytes after them, in order.
+ */
+internal class StoredMp4Metadata(val items: List<StoredMp4Item>, val other: List<String>)
 
 /**
  * The parts of an audio file a metadata-only edit must leave byte-for-byte intact, located from
@@ -74,14 +80,20 @@ internal class StoredMp4Metadata(val items: Map<String, List<String>>, val other
  *   Vorbis comments, pictures and zero-filled padding, whatever its type (stream info, seek table,
  *   cue sheet, application, and types that are not defined). An ID3v2 tag directly before the
  *   stream is preserved as it is. Several comment blocks (which applies is not certain) are refused.
- * - MP4: the contents of every top-level `mdat` box, in order, and the movie's structure: every
- *   box of `moov` outside its metadata (`udta`, `meta`, `free`, `skip`), in order, by digest. Chunk
- *   offset tables (`stco`, `co64`) are compared as (media data box, offset within it), because
- *   the tag writer must rewrite their absolute values when the metadata before `mdat` changes
- *   size; every chunk must start inside media data. With the sample-to-chunk and sample size
- *   tables identical too, each sample is then found at the same place within identical media
- *   data, so the container still locates exactly the same samples. Sample tables that record
- *   other absolute positions (`saio`) are not handled and are refused.
+ * - MP4: the contents of every top-level `mdat` box; every other top-level box but the movie and
+ *   empty space, by digest; the order of all of them; and the movie's structure: every box of `moov`
+ *   outside its metadata (`udta`, `meta`, `free`, `skip`, which [mp4Metadata] lists), in order, by
+ *   digest. Chunk offset tables (`stco`, `co64`) are compared as (media data box, offset within it),
+ *   because their absolute values must change when the metadata before `mdat` changes size; every
+ *   chunk must start inside media data. With the sample-to-chunk and sample size tables identical
+ *   too, each sample is then found at the same place within identical media data, so the container
+ *   still locates exactly the same samples. Boxes that record other absolute positions (`saio`,
+ *   `iloc`) are refused, as is protected media.
+ *   A fragmented file is accepted only where nothing in it records a position from the start of the
+ *   file: its one movie comes first, no fragment gives a base offset, and there is no fragment index at
+ *   its end (`mfra`). Fragments then locate their samples from their own start, and segment indexes
+ *   (`sidx`) from their own end, so with every box after the movie identical, and at the same distance
+ *   from its end, each sample is found where it was.
  * - WAV (RIFF): the `data` chunk, and every other chunk, with its pad byte, except the metadata
  *   that is edited (one `LIST`/`INFO`, one `id3 `/`ID3 `). A `LIST` of another kind (such as
  *   `adtl` cue labels) is preserved. All chunks, the edited ones included, keep their order;
@@ -103,8 +115,6 @@ internal class StoredMp4Metadata(val items: Map<String, List<String>>, val other
  */
 internal class AudioContainerLayout(
     val payload: List<FileRegion>,
-    /** Non-audio structures that must survive unchanged, by kind. */
-    val preserved: List<Pair<String, FileRegion>> = emptyList(),
     /** Position-independent fingerprints of structures that must survive unchanged and in order. */
     val structure: List<String> = emptyList(),
     /**
@@ -264,15 +274,11 @@ internal class AudioContainerLayout(
         fun contentPreserved(before: File, after: File, format: EmbeddedLyricsFileFormat): Boolean =
             contentPreserved(before, after, format.container)
 
-        /**
-         * Whether [after] carries exactly [before]'s audio and preserved structures. Those of an MP4
-         * file outside its movie may be reordered by the tag writer, but none is changed, added or dropped.
-         */
+        /** Whether [after] carries exactly [before]'s audio and preserved structures. */
         fun contentPreserved(before: File, after: File, kind: AudioContainerKind): Boolean {
             val first = read(before, kind)
             val second = read(after, kind)
             if (first.payload.size != second.payload.size) return false
-            if (first.preserved.size != second.preserved.size) return false
             if (first.structure != second.structure) return false
             if (second.chunkOrder.take(first.chunkOrder.size) != first.chunkOrder) return false
             RandomAccessFile(before, "r").use { a ->
@@ -280,10 +286,21 @@ internal class AudioContainerLayout(
                     first.payload.zip(second.payload).forEach { (x, y) ->
                         if (x.length != y.length || !sameBytes(a, x.start, b, y.start, x.length)) return false
                     }
-                    val kept = first.preserved.map { (kind, region) -> kind + ":" + digest(a, region) }.sorted()
-                    val found = second.preserved.map { (kind, region) -> kind + ":" + digest(b, region) }.sorted()
-                    return kept == found
                 }
+            }
+            return true
+        }
+
+        /**
+         * Fails for a file whose audio or tag cannot be followed, which another attempt would not
+         * change, unlike a failure of the storage: what every write needs, whatever it edits.
+         */
+        fun requireFollowable(file: File, kind: AudioContainerKind) {
+            read(file, kind)
+            when (kind) {
+                AudioContainerKind.FLAC, AudioContainerKind.OGG_VORBIS -> vorbisComments(file, kind)
+                AudioContainerKind.MP4 -> mp4Metadata(file)
+                AudioContainerKind.MP3, AudioContainerKind.WAV, AudioContainerKind.AIFF -> Unit
             }
         }
 
@@ -311,10 +328,10 @@ internal class AudioContainerLayout(
             if (end - start >= 128 && input.ascii(end - 128, 3) == "TAG") end -= 128
             if (start + 4 > end) throw AudioContainerMismatchException("No MPEG audio")
             input.seek(start)
-            val first = input.readUnsignedByte()
-            val second = input.readUnsignedByte()
-            // MPEG frame sync where the tag says audio starts; anything else is not handled safely.
-            if (first != 0xff || second and 0xe0 != 0xe0) throw AudioContainerMismatchException("No MPEG frame at audio start")
+            // An MPEG frame where the tag says audio starts; anything else (AAC, for one) is not handled safely.
+            if (!DetectedAudioContainer.isMpegAudioFrame(input.readByte(), input.readByte())) {
+                throw AudioContainerMismatchException("No MPEG frame at audio start")
+            }
             return AudioContainerLayout(listOf(FileRegion(start, end - start)), id3Bytes = id3Bytes)
         }
 
@@ -385,49 +402,109 @@ internal class AudioContainerLayout(
         }
 
         private fun mp4(input: RandomAccessFile): AudioContainerLayout {
-            val length = input.length()
-            var position = 0L
-            var boxes = 0
-            var moov: FileRegion? = null
+            var movie: FileRegion? = null
+            var movieEnd = 0L
+            var first = true
+            var fragments = 0
+            var indexes = 0
             val payload = mutableListOf<FileRegion>()
-            val preserved = mutableListOf<Pair<String, FileRegion>>()
-            while (position < length) {
-                if (++boxes > MAX_STRUCTURES || position + 8 > length) throw AudioContainerMismatchException("Truncated MP4 box")
-                input.seek(position)
-                var size = input.readInt().toLong() and 0xffffffffL
-                val type = input.ascii(position + 4, 4)
-                var header = 8L
-                if (size == 1L) {
-                    input.seek(position + 8)
-                    size = input.readLong()
-                    header = 16L
-                } else if (size == 0L) {
-                    size = length - position
-                }
-                if (size < header || position + size > length) throw AudioContainerMismatchException("Invalid MP4 box size")
-                if (boxes == 1 && type != "ftyp") throw AudioContainerMismatchException("Not an MP4 file")
+            val structure = mutableListOf<String>()
+            val positions = mutableListOf<String>()
+            val end = mp4Boxes(input, FileRegion(0, input.length())) { type, body, whole ->
+                if (first && type != "ftyp") throw AudioContainerMismatchException("Not an MP4 file")
+                first = false
+                if (movie != null) positions += "mp4-at:" + (whole.start - movieEnd)
                 when (type) {
                     "moov" -> {
-                        if (moov != null) throw AudioContainerMismatchException("Several MP4 movies")
-                        moov = FileRegion(position + header, size - header)
+                        if (movie != null) throw AudioContainerMismatchException("Several MP4 movies")
+                        movie = body
+                        movieEnd = whole.start + whole.length
+                        structure += "mp4-moov"
                     }
-                    "mdat" -> payload += FileRegion(position + header, size - header)
-                    // Fragmented files keep samples outside mdat-only layouts; not handled here.
-                    "moof", "mvex", "sidx" -> throw AudioContainerMismatchException("Fragmented MP4")
-                    // Space and metadata the tag writer may add, drop or resize.
-                    "free", "skip", "udta", "meta", "wide" -> Unit
-                    else -> preserved += "mp4-$type" to FileRegion(position, size)
+                    "mdat" -> {
+                        payload += body
+                        structure += "mp4-mdat"
+                    }
+                    "moof", "sidx", "ssix" -> {
+                        if (movie == null) throw AudioContainerMismatchException("MP4 fragments before their movie")
+                        if (type == "moof") {
+                            requireRelativeFragment(input, body)
+                            fragments++
+                        } else {
+                            indexes++
+                        }
+                        structure += "mp4-$type:" + digest(input, whole)
+                    }
+                    // Positions of fragments from the start of the file.
+                    "mfra" -> throw AudioContainerMismatchException("MP4 fragment index")
+                    else -> {
+                        if (type == "meta") refuseItemLocations(input, body)
+                        if (!isMp4Space(input, type, body)) structure += "mp4-$type:" + digest(input, whole)
+                    }
                 }
-                position += size
             }
-            val movie = moov
-            if (movie == null || payload.isEmpty()) throw AudioContainerMismatchException("MP4 without movie or media data")
-            val structure = mutableListOf<String>()
-            mp4Structure(input, movie, "moov", payload, structure, depth = 0)
+            val found = movie
+            if (end != input.length()) throw AudioContainerMismatchException("Truncated MP4 box")
+            if (found == null || payload.isEmpty()) throw AudioContainerMismatchException("MP4 without movie or media data")
+            if (fragments > 0) {
+                if (payload.any { it.start < movieEnd }) throw AudioContainerMismatchException("MP4 media data before the movie of its fragments")
+                structure += positions
+            } else if (indexes > 0) {
+                throw AudioContainerMismatchException("MP4 segment index without fragments")
+            }
+            mp4Structure(input, found, "moov", payload, structure, depth = 0)
             if (structure.none { it.startsWith("moov/trak/mdia/minf/stbl/chunks:") }) {
                 throw AudioContainerMismatchException("MP4 without a chunk offset table")
             }
-            return AudioContainerLayout(payload, preserved, structure, pictureBlocks = mp4Covers(input, movie, MP4_COVER_PATH))
+            return AudioContainerLayout(payload, structure, pictureBlocks = mp4Covers(input, found, MP4_COVER_PATH))
+        }
+
+        /** Whether a box is only room for others; one that holds something is kept like any other. */
+        private fun isMp4Space(input: RandomAccessFile, type: String, body: FileRegion): Boolean =
+            (type == "free" || type == "skip") && (body.length == 0L || afterZeros(input, body.start) >= body.start + body.length)
+
+        /**
+         * Fails unless every sample of the movie fragment [body] is located from the fragment's own
+         * position: no base offset, which counts from the start of the file, and no positions of
+         * auxiliary (encryption) data.
+         */
+        private fun requireRelativeFragment(input: RandomAccessFile, body: FileRegion) {
+            var runs = 0
+            val end = mp4Boxes(input, body) { type, track, _ ->
+                if (type in MP4_PROTECTION) throw AudioContainerMismatchException("Protected MP4 fragment")
+                if (type == "traf") {
+                    var headers = 0
+                    mp4Boxes(input, track) { inner, content, _ ->
+                        if (inner in MP4_PROTECTION) throw AudioContainerMismatchException("Protected MP4 fragment")
+                        if (inner == "trun") runs++
+                        if (inner == "tfhd") {
+                            headers++
+                            if (content.length < 8) throw AudioContainerMismatchException("Truncated MP4 fragment")
+                            input.seek(content.start)
+                            if (input.readInt() and MP4_BASE_OFFSET != 0) throw AudioContainerMismatchException("MP4 fragment with a base offset")
+                        }
+                    }
+                    if (headers != 1) throw AudioContainerMismatchException("MP4 fragment without one header")
+                }
+            }
+            if (end != body.start + body.length || runs == 0) throw AudioContainerMismatchException("MP4 fragment without samples")
+        }
+
+        /** Boxes that locate or describe encryption, in the movie or in a fragment. */
+        private val MP4_PROTECTION = setOf("saio", "saiz", "senc", "pssh", "sinf")
+
+        /** Sample descriptions of protected media: FairPlay's, and those of common encryption. */
+        private val MP4_PROTECTED_SAMPLES = setOf("drms", "drmi", "drmt", "enca", "encv", "enct", "encs", "encm")
+
+        /** The flag of a track fragment header that says it has a base offset. */
+        private const val MP4_BASE_OFFSET = 1
+
+        /** Metadata may describe items by their position in the file, which a change of size would leave behind. */
+        private fun refuseItemLocations(input: RandomAccessFile, metadata: FileRegion) {
+            if (metadata.length < 4) throw AudioContainerMismatchException("Truncated MP4 metadata")
+            mp4Boxes(input, FileRegion(metadata.start + 4, metadata.length - 4)) { type, _, _ ->
+                if (type == "iloc") throw AudioContainerMismatchException("MP4 item positions")
+            }
         }
 
         private val MP4_COVER_PATH = listOf("udta", "meta", "ilst", "covr", "data")
@@ -469,23 +546,8 @@ internal class AudioContainerLayout(
             depth: Int
         ) {
             if (depth > 8) throw AudioContainerMismatchException("MP4 nested too deeply")
-            var position = region.start
-            val end = region.start + region.length
-            while (position < end) {
-                if (structure.size > MAX_STRUCTURES || position + 8 > end) throw AudioContainerMismatchException("Truncated MP4 box")
-                input.seek(position)
-                var size = input.readInt().toLong() and 0xffffffffL
-                val type = input.ascii(position + 4, 4)
-                var header = 8L
-                if (size == 1L) {
-                    input.seek(position + 8)
-                    size = input.readLong()
-                    header = 16L
-                } else if (size == 0L) {
-                    size = end - position
-                }
-                if (size < header || position + size > end) throw AudioContainerMismatchException("Invalid MP4 box size")
-                val body = FileRegion(position + header, size - header)
+            val end = mp4Boxes(input, region) { type, body, _ ->
+                if (structure.size > MAX_STRUCTURES) throw AudioContainerMismatchException("Too many MP4 boxes")
                 val name = "$path/$type"
                 when (type) {
                     in MP4_METADATA -> Unit
@@ -495,11 +557,18 @@ internal class AudioContainerLayout(
                         structure += "$name:end"
                     }
                     "stco", "co64" -> structure += "$path/chunks:" + chunkOffsets(input, body, wide = type == "co64", mdat)
-                    "saio" -> throw AudioContainerMismatchException("Unsupported MP4 auxiliary offsets")
+                    in MP4_PROTECTION -> throw AudioContainerMismatchException("Protected MP4 media")
+                    "stsd" -> {
+                        if (body.length < 8) throw AudioContainerMismatchException("Truncated MP4 sample description")
+                        mp4Boxes(input, FileRegion(body.start + 8, body.length - 8)) { sample, _, _ ->
+                            if (sample in MP4_PROTECTED_SAMPLES) throw AudioContainerMismatchException("Protected MP4 media")
+                        }
+                        structure += "$name:" + digest(input, body)
+                    }
                     else -> structure += "$name:" + digest(input, body)
                 }
-                position += size
             }
+            if (end != region.start + region.length) throw AudioContainerMismatchException("Truncated MP4 box")
         }
 
         /**
@@ -796,7 +865,8 @@ internal class AudioContainerLayout(
                 val comment = next(StoredVorbisHeader.MAX_COMMENT_BYTES)
                 val separator = comment.indexOf('='.code.toByte())
                 val name = if (separator < 0) "" else String(comment, 0, separator, Charsets.UTF_8).uppercase(java.util.Locale.ROOT)
-                comments += StoredVorbisComment(name, hex(MessageDigest.getInstance("SHA-256").digest(comment)))
+                val value = if (name in VorbisFields.COMPARED) String(comment, separator + 1, comment.size - separator - 1, Charsets.UTF_8) else ""
+                comments += StoredVorbisComment(name, hex(MessageDigest.getInstance("SHA-256").digest(comment)), value)
             }
             val trailing = ByteArray(header.remaining()).also { header.get(it) }
             if (kind == AudioContainerKind.OGG_VORBIS && (trailing.isEmpty() || trailing[0].toInt() and 1 == 0)) {
@@ -833,100 +903,162 @@ internal class AudioContainerLayout(
         }
 
         /**
-         * The metadata an MP4 file stores, read from its boxes rather than through the tag reader,
-         * which skips some items, keeps only the first value of others and takes any freeform
-         * value for text.
+         * The metadata of an MP4 file's movie, read from its boxes rather than through the tag reader,
+         * which skips some items, and takes any freeform value for text. Metadata that cannot be
+         * followed is an error, as are several item lists: which of them applies is not certain.
          */
         fun mp4Metadata(file: File): StoredMp4Metadata = RandomAccessFile(file, "r").use { input ->
-            val items = LinkedHashMap<String, MutableList<String>>()
+            val lists = mutableListOf<List<StoredMp4Item>>()
             val other = mutableListOf<String>()
-            collectMp4Metadata(input, FileRegion(0, input.length()), "", items, other, depth = 0)
-            StoredMp4Metadata(items, other)
+            mp4Boxes(input, FileRegion(0, input.length())) { type, body, _ ->
+                if (type == "moov") collectMp4Metadata(input, body, "moov", lists, other, depth = 0)
+            }
+            if (lists.size > 1) throw AudioContainerMismatchException("Several MP4 item lists")
+            StoredMp4Metadata(lists.singleOrNull().orEmpty(), other)
         }
 
         private fun collectMp4Metadata(
             input: RandomAccessFile,
             region: FileRegion,
             path: String,
-            items: MutableMap<String, MutableList<String>>,
+            lists: MutableList<List<StoredMp4Item>>,
             other: MutableList<String>,
             depth: Int
         ) {
             if (depth > 8) throw AudioContainerMismatchException("MP4 nested too deeply")
-            mp4Boxes(input, region) { type, body ->
+            // The movie's user data and metadata are listed box by box, and any other whole.
+            val metadata = path.startsWith("moov/udta") || path.startsWith("moov/meta")
+            val end = mp4Boxes(input, region) { type, body, whole ->
                 val name = "$path/$type"
-                fun descend(into: FileRegion) = collectMp4Metadata(input, into, name, items, other, depth + 1)
+                if (type == "meta") refuseItemLocations(input, body)
                 when {
-                    name == "/moov" || name == "/moov/udta" -> descend(body)
-                    path.startsWith("/moov") && type in MP4_CONTAINERS -> descend(body)
-                    // The movie's metadata box: a version and flags, then its children.
-                    name == "/moov/meta" || name == "/moov/udta/meta" -> {
-                        if (body.length < 4) throw AudioContainerMismatchException("Truncated MP4 metadata")
-                        descend(FileRegion(body.start + 4, body.length - 4))
+                    name == "moov/udta" || path.startsWith("moov") && !metadata && type in MP4_CONTAINERS ->
+                        collectMp4Metadata(input, body, name, lists, other, depth + 1)
+                    name == "moov/meta" || name == "moov/udta/meta" -> {
+                        input.seek(body.start)
+                        if (input.readInt() != 0) throw AudioContainerMismatchException("Unsupported MP4 metadata")
+                        val inside = FileRegion(body.start + 4, body.length - 4)
+                        var keyed = false
+                        mp4Boxes(input, inside) { child, _, _ -> if (child == "keys") keyed = true }
+                        // Items named by a table of keys are not an iTunes item list, and are kept whole.
+                        if (keyed) other += "$name:" + digest(input, whole)
+                        else collectMp4Metadata(input, inside, name, lists, other, depth + 1)
                     }
-                    path.endsWith("/meta") && type == "ilst" -> mp4Boxes(input, body) { id, item ->
-                        if (item.length > 0) {
-                            val (key, value) = mp4Item(input, id, item)
-                            items.getOrPut(key) { mutableListOf() } += value
+                    type == "ilst" && path.endsWith("/meta") -> lists.add(mp4Items(input, body))
+                    isMp4Space(input, type, body) -> Unit
+                    metadata || type in MP4_METADATA -> other += "$name:" + digest(input, whole)
+                }
+            }
+            val left = region.start + region.length - end
+            if (left > 0) other += "$path/end:" + digest(input, FileRegion(end, left))
+        }
+
+        private fun mp4Items(input: RandomAccessFile, list: FileRegion): List<StoredMp4Item> {
+            val items = mutableListOf<StoredMp4Item>()
+            val end = mp4Boxes(input, list) { type, body, whole ->
+                items += StoredMp4Item(
+                    name = if (type == MP4_FREEFORM) type + mp4FreeformName(input, body) else type,
+                    digest = digest(input, whole),
+                    covers = if (type == "covr") mp4CoverDigests(input, body) else emptyList()
+                )
+            }
+            if (end != list.start + list.length) throw AudioContainerMismatchException("Data after the MP4 items")
+            return items
+        }
+
+        /** The domain and the name of the freeform item [item]; nothing for one that cannot be followed. */
+        private fun mp4FreeformName(input: RandomAccessFile, item: FileRegion): String {
+            val name = StringBuilder()
+            return try {
+                mp4Boxes(input, item) { type, body, _ ->
+                    if ((type == "mean" || type == "name") && body.length >= 4) {
+                        name.append(':').append(String(readBytes(input, FileRegion(body.start + 4, body.length - 4)), Charsets.UTF_8))
+                    }
+                }
+                name.toString()
+            } catch (_: AudioContainerMismatchException) {
+                ""
+            }
+        }
+
+        /** Each image of the cover item [item], with what follows it there; the item as it is if it starts with something else. */
+        private fun mp4CoverDigests(input: RandomAccessFile, item: FileRegion): List<String> {
+            val starts = mutableListOf<Long>()
+            var leading = false
+            mp4Boxes(input, item) { type, _, whole ->
+                if (type == "data") starts += whole.start else if (starts.isEmpty()) leading = true
+            }
+            if (leading || starts.isEmpty()) return listOf("item:" + digest(input, item))
+            return starts.mapIndexed { index, start ->
+                digest(input, FileRegion(start, (starts.getOrNull(index + 1) ?: (item.start + item.length)) - start))
+            }
+        }
+
+        /**
+         * The text values after the first of every item that has several, by item: the tag reader
+         * keeps only the first, so an edit of the field would lose the others without them ever
+         * having been shown. Items that hold anything but text are left out.
+         */
+        fun mp4FurtherTexts(file: File): List<Pair<String, String>> = RandomAccessFile(file, "r").use { input ->
+            val texts = mutableListOf<Pair<String, String>>()
+            fun within(region: FileRegion, path: List<String>) {
+                mp4Boxes(input, region) { type, body, _ ->
+                    when {
+                        path.isEmpty() -> if (type != MP4_FREEFORM) mp4Texts(input, body).drop(1).forEach { texts += type to it }
+                        type == path.first() -> {
+                            val prefix = if (type == "meta") minOf(4L, body.length) else 0L
+                            within(FileRegion(body.start + prefix, body.length - prefix), path.drop(1))
                         }
                     }
-                    type == "free" || type == "skip" -> Unit
-                    path.startsWith("/moov/udta") || path == "/moov/meta" || type == "udta" || type == "meta" ->
-                        other += "$name:" + digest(input, body)
                 }
             }
+            within(FileRegion(0, input.length()), listOf("moov", "udta", "meta", "ilst"))
+            texts
         }
 
-        /** An item's identifier as the tag reader names it, and its stored content. */
-        private fun mp4Item(input: RandomAccessFile, id: String, item: FileRegion): Pair<String, String> {
-            var key = id
+        /** The values of [item], if all of them are text. */
+        private fun mp4Texts(input: RandomAccessFile, item: FileRegion): List<String> {
             // Not every item consists of boxes (MediaMonkey's `AAPR`).
-            if (id != "----" && (item.length < 8 || input.ascii(item.start + 4, 4) != "data")) return key to digest(input, item)
-            val content = StringBuilder()
-            mp4Boxes(input, item) { type, body ->
-                when {
-                    id == "----" && (type == "mean" || type == "name") && body.length >= 4 ->
-                        key += ":" + String(readBytes(input, FileRegion(body.start + 4, body.length - 4)), Charsets.UTF_8)
-                    type == "data" && body.length >= 8 -> {
-                        input.seek(body.start)
-                        val format = input.readInt()
-                        val locale = input.readInt()
-                        // Numbers are stored with either type; the tag writer picks one by the item.
-                        val number = format == MP4_IMPLICIT || format == MP4_INTEGER
-                        content.append("data:").append(if (number) "number" else format.toString()).append(':').append(locale).append(':')
-                            .append(digest(input, FileRegion(body.start + 8, body.length - 8))).append(';')
-                    }
-                    else -> content.append(type).append(':').append(digest(input, body)).append(';')
-                }
+            if (item.length < 8 || input.ascii(item.start + 4, 4) != "data") return emptyList()
+            val values = mutableListOf<FileRegion>()
+            mp4Boxes(input, item) { type, body, _ -> if (type == "data" && body.length >= 8) values += body }
+            if (values.size < 2) return emptyList()
+            return values.map { value ->
+                input.seek(value.start)
+                if (input.readInt() != MP4_TEXT) return emptyList()
+                String(readBytes(input, FileRegion(value.start + 8, value.length - 8)), Charsets.UTF_8)
             }
-            return key to content.toString()
         }
 
-        private const val MP4_IMPLICIT = 0
-        private const val MP4_INTEGER = 21
+        private const val MP4_FREEFORM = "----"
+        private const val MP4_TEXT = 1
 
-        /** Calls [box] for each box in [region]: its type and body. Fewer than eight bytes at the end are padding. */
-        private fun mp4Boxes(input: RandomAccessFile, region: FileRegion, box: (String, FileRegion) -> Unit) {
+        /**
+         * Calls [box] for each box in [region], in order: its type, its contents, and all of it. Returns
+         * where the last one ends: fewer than eight bytes may be left, which the caller judges.
+         */
+        private fun mp4Boxes(input: RandomAccessFile, region: FileRegion, box: (String, FileRegion, FileRegion) -> Unit): Long {
             var position = region.start
             val end = region.start + region.length
             var count = 0
+            val prefix = ByteArray(8)
             while (position + 8 <= end) {
                 if (++count > MAX_STRUCTURES) throw AudioContainerMismatchException("Too many MP4 boxes")
                 input.seek(position)
-                var size = input.readInt().toLong() and 0xffffffffL
-                val type = input.ascii(position + 4, 4)
+                input.readFully(prefix)
+                var size = java.nio.ByteBuffer.wrap(prefix).getInt().toLong() and 0xffffffffL
                 var header = 8L
                 if (size == 1L && position + 16 <= end) {
-                    input.seek(position + 8)
                     size = input.readLong()
                     header = 16L
                 } else if (size == 0L) {
                     size = end - position
                 }
                 if (size < header || size > end - position) throw AudioContainerMismatchException("Invalid MP4 box size")
-                box(type, FileRegion(position + header, size - header))
+                box(String(prefix, 4, 4, Charsets.ISO_8859_1), FileRegion(position + header, size - header), FileRegion(position, size))
                 position += size
             }
+            return position
         }
 
         private fun readBytes(input: RandomAccessFile, region: FileRegion): ByteArray {

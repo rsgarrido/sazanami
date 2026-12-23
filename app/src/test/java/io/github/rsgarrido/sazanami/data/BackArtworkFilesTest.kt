@@ -296,7 +296,7 @@ class BackArtworkFilesTest {
         val file = mp3(front, disc)
         val dropsAPicture = object : EmbeddedLyricsWriteHooks {
             override fun afterStagedWrite(staged: File) {
-                val target = MetadataTagIO.openForWrite(staged)
+                val target = LibraryTagWriter(staged)
                 val tag = target.tag as AbstractID3v2Tag
                 tag.setFrame("APIC", EmbeddedPictureInventory.id3PictureFrames(tag).dropLast(1))
                 target.write()
@@ -306,7 +306,7 @@ class BackArtworkFilesTest {
 
         val makesItTheFront = object : EmbeddedLyricsWriteHooks {
             override fun afterStagedWrite(staged: File) {
-                val target = MetadataTagIO.openForWrite(staged)
+                val target = LibraryTagWriter(staged)
                 EmbeddedFrontArtworkEditor.apply(target.tag, FrontArtworkChange.Replace(jpeg))
                 target.write()
             }

@@ -77,12 +77,12 @@ internal fun Tag.toTextMetadata(): AudioMetadata = AudioMetadata(
     title = firstOrNull(FieldKey.TITLE),
     artists = allNonBlank(FieldKey.ARTIST),
     album = firstOrNull(FieldKey.ALBUM),
-    albumArtists = allNonBlank(FieldKey.ALBUM_ARTIST),
+    albumArtists = allNonBlank(FieldKey.ALBUM_ARTIST).ifEmpty { otherNameValues(FieldKey.ALBUM_ARTIST) },
     trackNumber = partOfSetOrNull(FieldKey.TRACK),
     trackTotal = firstOrNull(FieldKey.TRACK_TOTAL),
     discNumber = partOfSetOrNull(FieldKey.DISC_NO),
     discTotal = firstOrNull(FieldKey.DISC_TOTAL),
-    date = firstOrNull(FieldKey.YEAR),
+    date = firstOrNull(FieldKey.YEAR) ?: otherNameValues(FieldKey.YEAR).firstOrNull(),
     genres = allNonBlank(FieldKey.GENRE),
     composers = allNonBlank(FieldKey.COMPOSER),
     comment = commentOrNull(),
@@ -114,6 +114,10 @@ internal fun Tag.partOfSetOrNull(fieldKey: FieldKey): String? {
     }
     return value?.takeUnless { id3v2TagOrNull() != null && it.toIntOrNull() == 0 && firstOrNull(totalKey) != null }
 }
+
+/** What Vorbis comments hold for [fieldKey] under the other name some applications use ([VorbisFields]). */
+private fun Tag.otherNameValues(fieldKey: FieldKey): List<String> =
+    VorbisFields.alternativeValues(this, fieldKey).mapNotNull(String::cleanMetadataValue)
 
 private fun Tag.firstOrNull(fieldKey: FieldKey): String? = try {
     getFirst(fieldKey).cleanMetadataValue()

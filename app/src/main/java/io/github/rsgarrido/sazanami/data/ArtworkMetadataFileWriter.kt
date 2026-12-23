@@ -40,8 +40,11 @@ internal enum class ArtworkWriteRefusal(
      */
     UNSUPPORTED_FORMAT(false),
 
+    /** The file is certainly not the container its extension names ([DetectedAudioContainer]). */
+    EXTENSION_MISMATCH(false),
+
     /**
-     * The file's tags cannot hold a value exactly as it was entered ([Id3TagEdit],
+     * The file's tags cannot hold a value exactly as it was entered ([Id3TagEdit], [Mp4ItemEdit],
      * [WavMetadataWriter.canStore]). Another value may be possible.
      */
     VALUE_NOT_STORABLE(false),
@@ -98,15 +101,16 @@ internal sealed class ArtworkWriteResult {
  * The caller holds the file's metadata write lock and has refused a file with an unresolved
  * journal. Supported for the containers whose audio and preserved structures
  * [AudioContainerLayout] can prove unchanged ([AudioContainerKind]: MP3, FLAC, MP4/M4A, WAV,
- * AIFF and Ogg Vorbis); any other change is refused. FLAC, WAV, AIFF and Ogg files, and every file
- * whose text alone is edited, are inspected before any copy is made, so a layout the check cannot
- * follow is refused as unsupported. Tags are edited as they are stored: the ID3 tags of MP3, WAV and
- * AIFF files frame by frame ([Id3TagEdit], [Id3FileWriter], [WavMetadataWriter]), and the comments and
- * pictures of FLAC and Ogg Vorbis files one by one ([VorbisCommentEdit], [FlacFileWriter],
- * [OggVorbisFileWriter]). Only an MP4 file is written by the tag library. A file with pictures the tag
- * reader skipped is refused before its private copy is edited ([EmbeddedPictureSafeguard]). Every edit
- * is also held to what the tag reader cannot show ([Id3Preservation], [VorbisPreservation]), as is
- * text in an MP4 file ([UneditedMetadataCheck]).
+ * AIFF and Ogg Vorbis); any other change is refused, as is a file that is certainly another container
+ * than its extension names. FLAC, WAV, AIFF and Ogg files, and every file whose text alone is edited,
+ * are inspected before any copy is made, and any other before its copy is edited, so a layout the check
+ * cannot follow is refused as unsupported. Tags are edited as they are stored, and never written by the
+ * tag library: the ID3 tags of MP3, WAV and AIFF files frame by frame ([Id3TagEdit], [Id3FileWriter],
+ * [WavMetadataWriter]), the comments and pictures of FLAC and Ogg Vorbis files one by one
+ * ([VorbisCommentEdit], [FlacFileWriter], [OggVorbisFileWriter]), and the items of MP4 files likewise
+ * ([Mp4ItemEdit], [Mp4FileWriter]). A file with pictures the tag reader skipped is refused before its
+ * private copy is edited ([EmbeddedPictureSafeguard]). Every edit is also held to what the tag reader
+ * cannot show ([Id3Preservation], [VorbisPreservation], [Mp4Preservation]).
  *
  * Blocking; call off the main thread.
  */
@@ -262,6 +266,9 @@ internal class ArtworkMetadataFileWriter(
     ): ArtworkWriteResult {
         val format = AudioContainerKind.forExtension(file.extension)
             ?: return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
+        if (DetectedAudioContainer.conflictWith(file, format) != null) {
+            return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.EXTENSION_MISMATCH)
+        }
         layoutRefusal(file, format, operation)?.let { return ArtworkWriteResult.NotWritten(it) }
         if (format == AudioContainerKind.WAV && !WavMetadataWriter.canStore(textEdits)) {
             return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.VALUE_NOT_STORABLE)
@@ -279,39 +286,35 @@ internal class ArtworkMetadataFileWriter(
             }
 
             private fun edited(staged: File): Boolean {
-                val target = try {
-                    MetadataTagIO.openForWrite(staged)
+                val tag = try {
+                    MetadataTagIO.tagOrNew(staged)
                 } catch (failure: Exception) {
-                    // Comments that cannot be followed fail for good, and as such.
-                    if (format.holdsVorbisComments) AudioContainerLayout.vorbisComments(staged, format)
+                    // A tag that cannot be followed fails for good, and as such.
+                    AudioContainerLayout.requireFollowable(staged, format)
                     throw failure
                 }
-                if (EmbeddedPictureSafeguard.hasUnreadPictures(target.tag, staged, format)) {
+                if (EmbeddedPictureSafeguard.hasUnreadPictures(tag, staged, format)) {
                     refusal = FrontArtworkRefusal.UNREADABLE_PICTURE
                     return false
                 }
-                val tag = target.tag
+                if (format in CHECKED_BEFORE_EDITING) AudioContainerLayout.requireFollowable(staged, format)
                 pictures.inspect(tag)
                 val id3 = if (format.holdsId3) tag.id3v2TagOrNull() ?: throw AudioContainerMismatchException("No ID3v2 tag") else null
                 val picturesBefore = id3?.let(EmbeddedPictureInventory::id3PictureFrames).orEmpty()
                 val listedBefore = StoredPictureChange.listed(tag)
                 val legacyBefore = StoredPictureChange.hasLegacy(tag)
-                if (format == AudioContainerKind.MP4) applyMetadataTextEdits(tag, textEdits)
                 if (!pictures.apply(tag)) {
                     refusal = pictures.refusal
                     return false
                 }
-                if (format.holdsVorbisComments) {
-                    // As for ID3, the library's tag only says which pictures to keep.
-                    val change = StoredPictureChange(listedBefore, StoredPictureChange.listed(tag), legacyBefore && !StoredPictureChange.hasLegacy(tag))
-                    writeVorbisComments(staged, format, textEdits, change.takeIf { operation == JournaledWriteOperation.ARTWORK })
-                    return true
-                }
-                if (id3 == null) {
-                    target.write()
-                    return true
-                }
                 // The library's tag only says which pictures to keep; it is never written.
+                if (id3 == null) {
+                    val change = StoredPictureChange(listedBefore, StoredPictureChange.listed(tag), legacyBefore && !StoredPictureChange.hasLegacy(tag))
+                        .takeIf { operation == JournaledWriteOperation.ARTWORK }
+                    if (format == AudioContainerKind.MP4) Mp4FileWriter.write(staged, Mp4ItemEdit(textEdits, pictures = change))
+                    else writeVorbisComments(staged, format, textEdits, change)
+                    return true
+                }
                 val id3Edit = Id3TagEdit(textEdits, Id3PictureChange(picturesBefore, EmbeddedPictureInventory.id3PictureFrames(id3)))
                 when (format) {
                     AudioContainerKind.WAV -> WavMetadataWriter.write(staged, id3Edit, textEdits, maximumIffSize)
@@ -334,9 +337,12 @@ internal class ArtworkMetadataFileWriter(
                         VorbisPreservation.preserved(
                             original, staged, format, textEdits.keys, pictures = operation == JournaledWriteOperation.ARTWORK
                         )) &&
+                    (format != AudioContainerKind.MP4 ||
+                        Mp4Preservation.preserved(
+                            original, staged, textEdits.keys, pictures = operation == JournaledWriteOperation.ARTWORK
+                        )) &&
                     (format != AudioContainerKind.WAV || trackCopiesFollowed(original, staged, textEdits[FieldKey.TRACK])) &&
-                    (textEdits.isEmpty() && !format.holdsId3 ||
-                        UneditedMetadataCheck.preserved(original, staged, format, textEdits.keys, editedFieldIds(original, staged, textEdits.keys)))
+                    UneditedMetadataCheck.shownValuesPreserved(original, staged, textEdits.keys)
             }
 
             override fun verifyCommitted(target: File): Boolean = withinMemory {
@@ -412,12 +418,13 @@ internal class ArtworkMetadataFileWriter(
     /**
      * For all containers but MP3 and MP4, and for every text-only edit, the original's layout is
      * checked before anything is copied: one the check cannot follow (another codec in `.ogg`, RF64,
-     * several tags) is refused as unsupported rather than as a failed verification. So is an Ogg
+     * several tags) is refused as unsupported rather than as a failed verification. With artwork, the
+     * other two are checked in the private copy ([CHECKED_BEFORE_EDITING]). Refused as well is an Ogg
      * file with larger headers than are ever edited; headers there is no memory for at the moment
      * may be edited another time. A read failure is left to the commit, which reports it.
      */
     private fun layoutRefusal(file: File, format: AudioContainerKind, operation: JournaledWriteOperation): ArtworkWriteRefusal? {
-        if (operation == JournaledWriteOperation.ARTWORK && format in CHECKED_IN_VERIFICATION) return null
+        if (operation == JournaledWriteOperation.ARTWORK && format in CHECKED_BEFORE_EDITING) return null
         return try {
             AudioContainerLayout.read(file, format)
             val headerBytes = if (format == AudioContainerKind.OGG_VORBIS) OggVorbisFileWriter.headerBytes(file) else 0L
@@ -452,8 +459,8 @@ internal class ArtworkMetadataFileWriter(
     }
 
     internal companion object {
-        /** Artwork writes to MP3 and MP4 keep their earlier behaviour: an unfollowable layout fails verification. */
-        private val CHECKED_IN_VERIFICATION = setOf(AudioContainerKind.MP3, AudioContainerKind.MP4)
+        /** Checked once their pictures were found readable, so that a file is refused for those rather than for its layout. */
+        private val CHECKED_BEFORE_EDITING = setOf(AudioContainerKind.MP3, AudioContainerKind.MP4)
 
         /** Whether a file can be changed by this writer at all, judged by its extension. */
         fun supportsExtension(extension: String): Boolean = AudioContainerKind.forExtension(extension) != null
@@ -534,9 +541,15 @@ internal class ArtworkMetadataFileWriter(
         }
 
         /** The identifiers of the fields [keys] are stored in, in either file. */
-        private fun editedFieldIds(original: File, staged: File, keys: Set<FieldKey>): Set<String> =
-            editedFieldIds(MetadataTagIO.readTag(original), keys) + editedFieldIds(MetadataTagIO.readTag(staged), keys) +
-                if (AudioContainerKind.forExtension(original.extension)?.holdsId3 == true) Id3Fields.edited(keys) else emptySet()
+        private fun editedFieldIds(original: File, staged: File, keys: Set<FieldKey>): Set<String> {
+            val kind = AudioContainerKind.forExtension(original.extension)
+            val stored: Set<String> = when {
+                kind?.holdsId3 == true -> Id3Fields.edited(keys)
+                kind?.holdsVorbisComments == true -> VorbisFields.alternatives(keys)
+                else -> emptySet()
+            }
+            return stored + editedFieldIds(MetadataTagIO.readTag(original), keys) + editedFieldIds(MetadataTagIO.readTag(staged), keys)
+        }
 
         private fun editedFieldIds(read: Tag?, keys: Set<FieldKey>): Set<String> {
             // A WAV file's ID3 chunk receives the edits, whichever tag the reader makes active.

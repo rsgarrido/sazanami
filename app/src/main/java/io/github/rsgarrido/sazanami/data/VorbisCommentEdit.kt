@@ -3,8 +3,6 @@ package io.github.rsgarrido.sazanami.data
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.CharBuffer
-import java.nio.charset.CharacterCodingException
 import java.util.Locale
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.KeyNotFoundException
@@ -12,6 +10,8 @@ import org.jaudiotagger.tag.Tag
 import org.jaudiotagger.tag.TagField
 import org.jaudiotagger.tag.TagTextField
 import org.jaudiotagger.tag.flac.FlacTag
+import org.jaudiotagger.tag.mp4.Mp4FieldKey
+import org.jaudiotagger.tag.mp4.Mp4Tag
 import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTag
 
 /** The containers whose tags are Vorbis comments. */
@@ -27,6 +27,47 @@ internal object VorbisFields {
     }
 
     fun names(keys: Set<FieldKey>): Set<String> = keys.mapTo(HashSet(), ::name)
+
+    /**
+     * Other names some applications store a field under, which are read where the file lacks the
+     * usual one: an edit that left them would leave the old value beside the new one, or bring a
+     * cleared one back.
+     */
+    private val ALTERNATIVES = mapOf(FieldKey.YEAR to "YEAR", FieldKey.ALBUM_ARTIST to "ALBUM ARTIST")
+
+    /** The names of the comments whose values [repeats] is asked of. */
+    val COMPARED: Set<String> = ALTERNATIVES.flatMapTo(HashSet()) { (key, alternative) -> listOf(name(key), alternative) }
+
+    fun alternative(key: FieldKey): String? = ALTERNATIVES[key]
+
+    fun alternatives(keys: Set<FieldKey>): Set<String> = keys.mapNotNullTo(HashSet(), ::alternative)
+
+    /** The values [tag] has for [key] under its other name, if it is one of Vorbis comments. */
+    fun alternativeValues(tag: Tag, key: FieldKey): List<String> {
+        val name = alternative(key) ?: return emptyList()
+        val comments = when (tag) {
+            is FlacTag -> tag.vorbisCommentTag
+            is VorbisCommentTag -> tag
+            else -> null
+        } ?: return emptyList()
+        return comments.getFields(name).mapNotNull { (it as? TagTextField)?.content }
+    }
+
+    /**
+     * Whether the [others] a file has for [key] under its other name are its value: they say what
+     * its [values] do (`YEAR` may say only the year of a date), or there are none of those. If not,
+     * they are a statement of their own, which setting the field leaves alone.
+     */
+    fun repeats(key: FieldKey, values: List<String>, others: List<String>): Boolean {
+        val said = values.map(String::trim).filter(String::isNotEmpty)
+        val repeated = others.map(String::trim).filter(String::isNotEmpty)
+        return said.isEmpty() || when (key) {
+            FieldKey.YEAR -> repeated.all { other -> said.any { it == other || it.take(YEAR_DIGITS) == other } }
+            else -> repeated == said
+        }
+    }
+
+    private const val YEAR_DIGITS = 4
 }
 
 /**
@@ -90,7 +131,7 @@ internal class StoredVorbisHeader(val vendor: ByteArray, val comments: List<Byte
 internal class VorbisLyricsChange(val name: String, val replacesExisting: Boolean, val text: String)
 
 /**
- * The pictures of a FLAC or Ogg Vorbis tag in order, [before] an edit and [after] it, as the tag
+ * The pictures of a FLAC, Ogg Vorbis or MP4 tag in order, [before] an edit and [after] it, as the tag
  * library's own objects: one that is in both was kept, and any other in [after] is new.
  * [dropsLegacy] tells that the untyped picture some Ogg files hold (`COVERART`) was removed.
  */
@@ -121,10 +162,11 @@ internal class StoredPictureChange(val before: List<TagField>, val after: List<T
     }
 
     companion object {
-        /** The picture blocks of a FLAC tag, or the picture comments of an Ogg one. Never the tag's own list. */
+        /** The picture blocks of a FLAC tag, the picture comments of an Ogg one, or the covers of an MP4 one. Never the tag's own list. */
         fun listed(tag: Tag): List<TagField> = when (tag) {
             is FlacTag -> tag.images.toList()
             is VorbisCommentTag -> tag.getFields(EmbeddedFrontArtworkEditor.VORBIS_PICTURE).toList()
+            is Mp4Tag -> tag.get(Mp4FieldKey.ARTWORK).toList()
             else -> emptyList()
         }
 
@@ -136,7 +178,8 @@ internal class StoredPictureChange(val before: List<TagField>, val after: List<T
 /**
  * An edit of Vorbis comments, made on the stored header: the comments it does not ask to change keep
  * their bytes and their order. The new values of a field take the place of its first comment, and
- * replace every other one of that name.
+ * replace every other one of that name, and those that repeat it under another name ([VorbisFields]).
+ * Clearing a field removes them all, as one that is left would be read in its place.
  *
  * A value that cannot be stored is refused with [MetadataValueNotStorableException].
  */
@@ -150,7 +193,12 @@ internal class VorbisCommentEdit(
     fun applyTo(current: StoredVorbisHeader?): StoredVorbisHeader? {
         val header = current ?: StoredVorbisHeader.new()
         var comments = header.comments
-        text.forEach { (key, edit) -> comments = replaced(comments, VorbisFields.name(key), if (edit.isClear) emptyList() else edit.values) }
+        text.forEach { (key, edit) ->
+            val name = VorbisFields.name(key)
+            val alternative = VorbisFields.alternative(key)
+                ?.takeIf { edit.isClear || VorbisFields.repeats(key, valuesOf(comments, name), valuesOf(comments, it)) }
+            comments = replaced(comments, name, if (edit.isClear) emptyList() else edit.values, alternative)
+        }
         lyrics?.let { change ->
             check(comments.count { StoredVorbisHeader.nameOf(it) in LYRICS } == if (change.replacesExisting) 1 else 0) {
                 "Lyrics changed after planning"
@@ -169,21 +217,20 @@ internal class VorbisCommentEdit(
         return StoredVorbisHeader(header.vendor, comments, header.trailing)
     }
 
-    private fun replaced(comments: List<ByteArray>, name: String, values: List<String>): List<ByteArray> {
-        val place = comments.indexOfFirst { StoredVorbisHeader.nameOf(it) == name }.takeIf { it >= 0 } ?: comments.size
-        val others = comments.filter { StoredVorbisHeader.nameOf(it) != name }
+    private fun replaced(comments: List<ByteArray>, name: String, values: List<String>, alternative: String? = null): List<ByteArray> {
+        val names = setOfNotNull(name, alternative)
+        val place = comments.indexOfFirst { StoredVorbisHeader.nameOf(it) in names }.takeIf { it >= 0 } ?: comments.size
+        val others = comments.filter { StoredVorbisHeader.nameOf(it) !in names }
         return others.take(place) + values.map { comment(name, it) } + others.drop(place)
     }
 
+    private fun valuesOf(comments: List<ByteArray>, name: String): List<String> =
+        comments.filter { StoredVorbisHeader.nameOf(it) == name }.map { String(it, Charsets.UTF_8).substringAfter('=') }
+
     private fun comment(name: String, value: String): ByteArray {
-        if ('\u0000' in value) throw MetadataValueNotStorableException("Text with a NUL character")
-        val bytes = try {
-            Charsets.UTF_8.newEncoder().encode(CharBuffer.wrap("$name=$value"))
-        } catch (_: CharacterCodingException) {
-            throw MetadataValueNotStorableException("Text that has no encoding")
-        }
-        if (bytes.remaining() > StoredVorbisHeader.MAX_COMMENT_BYTES) throw MetadataValueNotStorableException("Too long for the tag reader")
-        return ByteArray(bytes.remaining()).also { bytes.get(it) }
+        val bytes = storableUtf8("$name=$value")
+        if (bytes.size > StoredVorbisHeader.MAX_COMMENT_BYTES) throw MetadataValueNotStorableException("Too long for the tag reader")
+        return bytes
     }
 
     private companion object {

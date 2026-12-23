@@ -5,9 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * A music file's tags are only changed by the journaled commit. The tag writer is reached through
- * one object, which is opened for writing only on a private copy: the two writers that own such
- * copies are the only ones that call `write()` on it, or that rewrite an ID3 tag or Vorbis comments in one.
+ * A music file's tags are only changed by the journaled commit. The tag library reads files and never
+ * writes one; an ID3 tag, Vorbis comments or MP4 items are rewritten only in a private copy, by the two
+ * writers that own such copies.
  */
 class MetadataWriteArchitectureTest {
     private val root = listOf(
@@ -23,10 +23,10 @@ class MetadataWriteArchitectureTest {
             .toSet()
     }
 
-    @Test fun theTagWriterIsReachedThroughOneObject() {
+    @Test fun theTagLibraryNeverWritesAFile() {
         assertEquals(
-            setOf("data/MetadataTagIO.kt"),
-            filesMatching("""AudioFileIO\s*\.\s*(write|writeAs|delete)\b|\bMp4TagWriter\s*\(""")
+            emptySet<String>(),
+            filesMatching("""AudioFileIO\s*\.\s*(write|writeAs|delete)\b|\bMp4TagWriter\b|\.audio\.\w+\.\w*(TagWriter|FileWriter)\b""")
         )
     }
 
@@ -53,21 +53,10 @@ class MetadataWriteArchitectureTest {
         assertEquals(setOf("data/ArtworkMetadataFileWriter.kt"), filesMatching("""\bOggVorbisFileWriter\s*\.\s*write\("""))
     }
 
-    @Test fun onlyTheJournaledWritersWriteAnOpenedTag() {
+    @Test fun mp4ItemsAreRewrittenOnlyInTheJournaledWritersPrivateCopies() {
         assertEquals(
             setOf("data/ArtworkMetadataFileWriter.kt", "data/EmbeddedLyricsFileWriter.kt"),
-            filesMatching("""\b(target|writeTarget)\s*\.\s*write\(\)|openForWrite\([^)]*\)\s*\.\s*write\(""")
-        )
-        // The editor opens tags as well, but only to read what an edit starts from.
-        assertEquals(
-            setOf("data/MetadataTagIO.kt", "data/ArtworkMetadataFileWriter.kt", "data/EmbeddedLyricsFileWriter.kt", "data/TagEditorRepository.kt"),
-            filesMatching("""\bopenForWrite\(""")
-        )
-        val editor = File(root, "data/TagEditorRepository.kt").readText()
-        assertEquals(
-            "Every use in the editor reads the tag",
-            Regex("""openForWrite\(\w+\)""").findAll(editor).count(),
-            Regex("""openForWrite\(\w+\)\.tag\b""").findAll(editor).count()
+            filesMatching("""\bMp4FileWriter\s*\.\s*write\(""")
         )
     }
 }

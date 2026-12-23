@@ -6,30 +6,13 @@ import org.jaudiotagger.tag.Tag
 import org.jaudiotagger.tag.wav.WavTag
 
 /**
- * What a text edit must leave alone but comparing two tags *as read* cannot show: the tag reader
- * leaves out or converts some values, so they are missing from both sides although writing the tag
- * lost them. Asked of the private copy of every write that edits text, in addition to
- * [ArtworkMetadataFileWriter.unrelatedMetadataPreserved]; a file that fails is not written:
- *
- * - Every value the editor shows and the edit did not change reads the same afterwards. A new
- *   ID3v2 tag hides the values of an ID3v1 tag, for example.
- * - ID3: nothing further here; the frames are compared as stored by [Id3Preservation].
- * - FLAC and Ogg Vorbis: likewise, by [VorbisPreservation].
- * - MP4: the unedited items keep their type and bytes, and chapters and other user data remain. The
- *   tag writer drops items of an unexpected type and further values of an item, and turns
- *   freeform values that are not text into text.
+ * What an edit must leave alone but comparing two tags field by field cannot show. Asked of the
+ * private copy of every write, in addition to [ArtworkMetadataFileWriter.unrelatedMetadataPreserved]
+ * and to the comparison of the tag as it is stored ([Id3Preservation], [VorbisPreservation],
+ * [Mp4Preservation]); a file that fails is not written: every value the editor shows and the edit did
+ * not change reads the same afterwards. A new ID3v2 tag hides the values of an ID3v1 tag, for example.
  */
 internal object UneditedMetadataCheck {
-    /** [editedIds] are the identifiers of the fields that [editedKeys] are stored in, in either file. */
-    fun preserved(
-        original: File,
-        staged: File,
-        kind: AudioContainerKind,
-        editedKeys: Set<FieldKey>,
-        editedIds: Set<String>
-    ): Boolean = shownValuesPreserved(original, staged, editedKeys) &&
-        (kind != AudioContainerKind.MP4 || mp4Preserved(original, staged, editedIds))
-
     /** Whether both files show the same values for every field but [editedKeys]. */
     fun shownValuesPreserved(original: File, staged: File, editedKeys: Set<FieldKey> = emptySet()): Boolean =
         shownValues(MetadataTagIO.readTag(original)) - editedKeys == shownValues(MetadataTagIO.readTag(staged)) - editedKeys
@@ -61,15 +44,4 @@ internal object UneditedMetadataCheck {
             FieldKey.BPM to listOfNotNull(shown.bpm)
         )
     }
-
-    private fun mp4Preserved(original: File, staged: File, editedIds: Set<String>): Boolean {
-        val before = AudioContainerLayout.mp4Metadata(original)
-        val after = AudioContainerLayout.mp4Metadata(staged)
-        val left = editedIds + MP4_COVER
-        // The tag writer may add the boxes that hold an item list, never remove or change others.
-        val remaining = after.other.toMutableList()
-        return before.items - left == after.items - left && before.other.all { remaining.remove(it) }
-    }
-
-    private const val MP4_COVER = "covr"
 }

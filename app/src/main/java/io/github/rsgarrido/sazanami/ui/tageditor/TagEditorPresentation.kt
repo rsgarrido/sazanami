@@ -14,6 +14,8 @@ internal fun TagEditorResult.localizedMessage(resources: Resources): String {
         TagEditorOutcome.EXTENSION_MISSING -> R.string.metadata_audio_extension_missing
         TagEditorOutcome.UNSUPPORTED_FORMAT ->
             return resources.getString(R.string.metadata_extension_unsupported, extension.orEmpty())
+        TagEditorOutcome.EXTENSION_MISMATCH ->
+            return resources.getString(R.string.metadata_extension_mismatch, extension.orEmpty(), container.orEmpty())
         TagEditorOutcome.INVALID_BPM -> R.string.metadata_bpm_batch_error
         TagEditorOutcome.ARTWORK_UNREADABLE -> R.string.metadata_artwork_unreadable
         TagEditorOutcome.ARTWORK_PREPARATION_FAILED -> R.string.metadata_artwork_preparation_failed

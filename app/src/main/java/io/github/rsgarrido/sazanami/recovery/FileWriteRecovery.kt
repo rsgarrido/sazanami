@@ -300,12 +300,11 @@ internal fun EmbeddedLyricsRecoveryItem.exportMimeType(): String =
     when (File(targetPath).extension.lowercase(java.util.Locale.ROOT)) {
         "mp3" -> "audio/mpeg"
         "flac" -> "audio/flac"
-        "m4a" -> "audio/mp4"
-        "mp4" -> "audio/mp4"
+        "m4a", "mp4", "m4b" -> "audio/mp4"
         // Metadata edits are journaled for these containers too.
         "wav" -> "audio/x-wav"
-        "aif", "aiff" -> "audio/x-aiff"
-        "ogg" -> "audio/ogg"
+        "aif", "aiff", "aifc" -> "audio/x-aiff"
+        "ogg", "oga" -> "audio/ogg"
         else -> "application/octet-stream"
     }
 

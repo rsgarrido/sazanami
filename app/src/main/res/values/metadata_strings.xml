@@ -199,6 +199,7 @@
     <string name="metadata_artwork_format_unsupported">Artwork can\'t be changed safely in this file, so nothing was saved. Its text tags may still be editable.</string>
     <string name="metadata_text_layout_unsupported">Sazanami can\'t confirm that this file\'s audio and other tags would stay unchanged, so nothing was saved. The music file wasn\'t changed.</string>
     <string name="metadata_value_not_storable">This file\'s tags can\'t store one of these values exactly as entered, so nothing was saved. The music file wasn\'t changed.</string>
+    <string name="metadata_extension_mismatch">This file is named .%1$s, but its contents are %2$s, so nothing was saved. The music file wasn\'t changed or renamed.</string>
     <string name="metadata_artwork_in_use">This song is playing, paused or loaded for playback, so nothing was saved. Stop playback or play a different song, then try again.</string>
     <string name="metadata_artwork_not_verified">The change couldn\'t be verified on a private copy of the file, so nothing was saved. The music file wasn\'t changed.</string>
     <string name="metadata_artwork_not_saved">The change couldn\'t be prepared, so nothing was saved. The music file wasn\'t changed. Try again.</string>

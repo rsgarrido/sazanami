@@ -197,6 +197,40 @@ class Id3PreservationWriteTest {
 
     // --- Unedited frames ------------------------------------------------------------------------------
 
+    /** The frames of an MP3 file's ID3v2.3 or v2.4 tag, walked here and not by the app's parser; only padding may follow them. */
+    private fun rawFrames(file: File): List<ByteArray> {
+        val bytes = file.readBytes()
+        assertEquals("ID3", String(bytes, 0, 3, Charsets.ISO_8859_1))
+        fun size(at: Int, bits: Int) = (0 until 4).fold(0) { value, index -> (value shl bits) or (bytes[at + index].toInt() and 0xff) }
+        val end = 10 + size(6, 7)
+        val frames = mutableListOf<ByteArray>()
+        var position = 10
+        while (position < end && bytes[position] != 0.toByte()) {
+            val next = position + 10 + size(position + 4, if (bytes[3].toInt() == 4) 7 else 8)
+            assertTrue("A frame within the tag", next <= end)
+            frames += bytes.copyOfRange(position, next)
+            position = next
+        }
+        assertTrue("Only padding after the frames", (position until end).all { bytes[it] == 0.toByte() })
+        assertArrayEquals("Audio directly after the tag", LyricsAudioFixtures.mpegFrames(), bytes.copyOfRange(end, bytes.size - 128))
+        return frames
+    }
+
+    @Test fun everyByteOfTheOtherFramesIsKeptAsSeenWithoutTheAppsParser() {
+        listOf(3, 4).forEach { version ->
+            fun others(frames: List<ByteArray>) = frames.filter { String(it, 0, 4, Charsets.ISO_8859_1) != "TIT2" }.map { it.toList() }
+            val file = mp3("raw-v$version.mp3", version, *unusual(version).toTypedArray())
+            // Grows beyond the padding, so the audio moves as well.
+            listOf("Edited title", "x".repeat(4000)).forEach { title ->
+                assertSaved(file) { copy(title = title) }
+                val frames = rawFrames(file)
+                assertEquals("v$version", others(unusual(version)), others(frames))
+                assertEquals("v$version: one title", unusual(version).size, frames.size)
+                assertEquals(title, tags(file).title)
+            }
+        }
+    }
+
     @Test fun aTextEditKeepsEveryOtherFrameItsFlagsAndItsPlace() {
         val writes = mapOf<String, (File) -> Unit>(
             "-single" to { file -> assertSaved(file) { copy(title = "Edited title") } },
@@ -537,7 +571,9 @@ class Id3PreservationWriteTest {
             ArtworkContainerFixtures.wav(music, "riff.wav").let { it.copyTo(File(music, "riff.aiff")) }
         ).forEach { file ->
             assertUntouched(file) {
-                val refused = ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
+                val refusal = if (file.name == "riff.aiff") ArtworkWriteRefusal.EXTENSION_MISMATCH else ArtworkWriteRefusal.UNSUPPORTED_FORMAT
+                val refused = ArtworkWriteResult.NotWritten(refusal)
+                assertFalse("${file.name}: not retried", refusal.transient)
                 assertEquals(file.name, refused, writer().writeText(file, identity, titleEdit) { true })
                 assertEquals(file.name, refused, writer().write(file, identity, emptyMap(), replaceFront) { true })
             }
