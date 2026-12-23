@@ -1,10 +1,11 @@
 package io.github.rsgarrido.sazanami.online.albumartworkworkflow
 
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbedStatus
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.BACK
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.FRONT
 import io.github.rsgarrido.sazanami.online.albumartwork.SyntheticOnlineAlbumArtworkSource
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkPreviewStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -47,13 +48,13 @@ class SyntheticOnlineAlbumArtworkFlowTest {
         list(side, source.releaseId(1))
         show(source.imageId(1, image))
         host.reviewEmbedding()
-        val confirming = until { it.embed is OnlineAlbumArtworkEmbedStatus.Confirming }.embed as OnlineAlbumArtworkEmbedStatus.Confirming
-        val synthetic = OnlineAlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES
+        val confirming = until { it.embed is AlbumArtworkEmbedStatus.Confirming }.embed as AlbumArtworkEmbedStatus.Confirming
+        val synthetic = AlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES
         assertEquals(setOf(synthetic), confirming.required)
         assertNull(host.confirmEmbedding(confirming.review))
         host.acknowledgeEmbedding(confirming.review, synthetic, true)
         host.onFileAccess(host.confirmEmbedding(confirming.review)!!.id, granted = true)
-        until { it.embed is OnlineAlbumArtworkEmbedStatus.Finished }
+        until { it.embed is AlbumArtworkEmbedStatus.Finished }
         assertEquals(2, files.committed.size)
         assertEquals(List(2) { side }, files.sides.toList())
         assertTrue("It is not recorded as saved artwork", repository.getAll().isEmpty())

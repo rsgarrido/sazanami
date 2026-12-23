@@ -104,7 +104,8 @@ import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost
 import io.github.rsgarrido.sazanami.recovery.AndroidFileWriteRecovering
 import io.github.rsgarrido.sazanami.recovery.FileWriteRecoveryController
 import io.github.rsgarrido.sazanami.recovery.fileWriteWorkRoot
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkFileChanges
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkFileChanges
+import io.github.rsgarrido.sazanami.artworkembedding.LocalAlbumArtworkEmbedding
 import io.github.rsgarrido.sazanami.online.OnlineRestoreReset
 import io.github.rsgarrido.sazanami.online.OnlineRestoreResetOutcome
 import io.github.rsgarrido.sazanami.data.local.AppDatabase
@@ -857,11 +858,24 @@ class MusicViewModel(
     )
 
     /**
+     * Embedding an image from the device in music files, from artwork management and the album
+     * metadata editor. The same writes, checks and library refresh as for an online image, in
+     * every build and whatever is decided about online features.
+     */
+    internal val localAlbumArtworkEmbedding = LocalAlbumArtworkEmbedding.forApplication(
+        context = appContext,
+        scope = viewModelScope,
+        tracks = libraryController::albumArtworkTracks,
+        files = tagEditorRepository.frontArtworkFiles(),
+        afterWrites = ::publishEmbeddedArtwork
+    )
+
+    /**
      * After music files were given a new front or back cover, or restored: MediaStore scans them, then the
      * library reads them again with their artwork, as after a batch edit. A file left for recovery
      * is not published; it is offered for recovery at once and rescanned when that is settled.
      */
-    private suspend fun publishEmbeddedArtwork(changes: OnlineAlbumArtworkFileChanges): Boolean =
+    private suspend fun publishEmbeddedArtwork(changes: AlbumArtworkFileChanges): Boolean =
         withContext(Dispatchers.Main.immediate) {
             if (changes.needsRecovery) fileWriteRecovery.refresh()
             if (changes.settled.isEmpty()) return@withContext true

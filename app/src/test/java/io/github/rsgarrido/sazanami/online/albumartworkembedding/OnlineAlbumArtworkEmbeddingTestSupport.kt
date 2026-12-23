@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.online.albumartworkembedding
 
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingReview
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AudioFileRevision
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteGuard
@@ -8,8 +9,13 @@ import io.github.rsgarrido.sazanami.data.FrontArtworkFiles
 import io.github.rsgarrido.sazanami.data.FrontArtworkImageData
 import io.github.rsgarrido.sazanami.data.FrontArtworkInspection
 import io.github.rsgarrido.sazanami.data.Song
+import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkPreview
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+
+/** The session's preview that a review of an online image is about. */
+internal val AlbumArtworkEmbeddingReview.preview: OnlineAlbumArtworkPreview
+    get() = (source as OnlineAlbumArtworkPreviewSource).preview
 
 /**
  * Music files that exist only as records. A write honours its guard as the real one does: asked

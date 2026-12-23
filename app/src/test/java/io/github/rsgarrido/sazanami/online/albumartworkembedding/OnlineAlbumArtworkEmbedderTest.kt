@@ -1,5 +1,15 @@
 package io.github.rsgarrido.sazanami.online.albumartworkembedding
 
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingOutcome
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingProblem
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingReview
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingReviewOutcome
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkFileChanges
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkTrackObstacle
 import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.identityOf
 import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.song
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
@@ -36,10 +46,6 @@ import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkFixtur
 import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkFixtures.page
 import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkFixtures.release
 import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkPreview
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkPreviewStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSearchController
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseArtworkStatus
@@ -88,7 +94,7 @@ class OnlineAlbumArtworkEmbedderTest {
     ) {
         val files = FakeFrontArtworkFiles()
         @Volatile var library: AlbumArtworkTracks? = AlbumArtworkTracks(album, songs)
-        val changes = CopyOnWriteArrayList<OnlineAlbumArtworkFileChanges>()
+        val changes = CopyOnWriteArrayList<AlbumArtworkFileChanges>()
         @Volatile var refresh: () -> Boolean = { true }
         lateinit var embedder: OnlineAlbumArtworkEmbedder
 
@@ -148,32 +154,32 @@ class OnlineAlbumArtworkEmbedderTest {
     private suspend fun Fixture.review(
         preview: OnlineAlbumArtworkPreview,
         side: AlbumArtworkSide = AlbumArtworkSide.FRONT
-    ): OnlineAlbumArtworkEmbeddingReview {
+    ): AlbumArtworkEmbeddingReview {
         val outcome = embedder.review(preview, side)
-        assertTrue("Expected a review, got $outcome", outcome is OnlineAlbumArtworkEmbeddingReviewOutcome.Ready)
-        return (outcome as OnlineAlbumArtworkEmbeddingReviewOutcome.Ready).review
+        assertTrue("Expected a review, got $outcome", outcome is AlbumArtworkEmbeddingReviewOutcome.Ready)
+        return (outcome as AlbumArtworkEmbeddingReviewOutcome.Ready).review
     }
 
     private suspend fun Fixture.reviewed(number: Int = 1) = review(preview(number))
 
     /** Confirms [review] for [chosen], accepting whatever that asks for. */
     private fun Fixture.accept(
-        review: OnlineAlbumArtworkEmbeddingReview,
+        review: AlbumArtworkEmbeddingReview,
         chosen: Set<String> = review.choosable,
         onProgress: (Int) -> Unit = {}
-    ): Deferred<OnlineAlbumArtworkEmbeddingOutcome> = embedder.confirm(review, chosen, review.required(chosen), onProgress)
+    ): Deferred<AlbumArtworkEmbeddingOutcome> = embedder.confirm(review, chosen, review.required(chosen), onProgress)
 
-    private fun OnlineAlbumArtworkEmbeddingOutcome.finished(): OnlineAlbumArtworkEmbeddingOutcome.Finished {
-        assertTrue("Expected files to be processed, got $this", this is OnlineAlbumArtworkEmbeddingOutcome.Finished)
-        return this as OnlineAlbumArtworkEmbeddingOutcome.Finished
+    private fun AlbumArtworkEmbeddingOutcome.finished(): AlbumArtworkEmbeddingOutcome.Finished {
+        assertTrue("Expected files to be processed, got $this", this is AlbumArtworkEmbeddingOutcome.Finished)
+        return this as AlbumArtworkEmbeddingOutcome.Finished
     }
 
-    private fun OnlineAlbumArtworkEmbeddingOutcome.problem() = (this as? OnlineAlbumArtworkEmbeddingOutcome.NotEmbedded)?.problem
+    private fun AlbumArtworkEmbeddingOutcome.problem() = (this as? AlbumArtworkEmbeddingOutcome.NotEmbedded)?.problem
 
-    private fun OnlineAlbumArtworkEmbeddingReviewOutcome.problem() =
-        (this as? OnlineAlbumArtworkEmbeddingReviewOutcome.NotReviewed)?.problem
+    private fun AlbumArtworkEmbeddingReviewOutcome.problem() =
+        (this as? AlbumArtworkEmbeddingReviewOutcome.NotReviewed)?.problem
 
-    private fun OnlineAlbumArtworkEmbeddingOutcome.Finished.byTrack(): Map<Long, FrontArtworkEmbedResult> =
+    private fun AlbumArtworkEmbeddingOutcome.Finished.byTrack(): Map<Long, FrontArtworkEmbedResult> =
         results.associate { it.track.song.id to it.result }
 
     private fun key(id: Long) = songs.single { it.id == id }.membershipKey()
@@ -246,7 +252,7 @@ class OnlineAlbumArtworkEmbedderTest {
         val verified = preview.file.readBytes()
         val review = review(preview)
         val opus = review.tracks.last()
-        assertEquals(OnlineAlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT to "OPUS", opus.obstacle to opus.format)
+        assertEquals(AlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT to "OPUS", opus.obstacle to opus.format)
         assertEquals("Each has an embedded front already", 6, review.replacing(review.choosable))
 
         val finished = accept(review).await().finished()
@@ -291,8 +297,8 @@ class OnlineAlbumArtworkEmbedderTest {
         val review = review(preview, AlbumArtworkSide.BACK)
         assertEquals(
             listOf(
-                null, null, OnlineAlbumArtworkTrackObstacle.NO_FRONT_COVER,
-                OnlineAlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT, OnlineAlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT
+                null, null, AlbumArtworkTrackObstacle.NO_FRONT_COVER,
+                AlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT, AlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT
             ),
             review.tracks.map { it.obstacle }
         )
@@ -316,13 +322,13 @@ class OnlineAlbumArtworkEmbedderTest {
         files.inspections[2] = FakeFrontArtworkFiles.writable(hasFrontCover = true, hasBackCover = true)
         files.inspections[3] = FrontArtworkInspection.AmbiguousFrontCover
         val review = review(preview(number = 1), AlbumArtworkSide.BACK)
-        assertEquals(OnlineAlbumArtworkTrackObstacle.AMBIGUOUS_FRONT_COVER, review.tracks.last().obstacle)
+        assertEquals(AlbumArtworkTrackObstacle.AMBIGUOUS_FRONT_COVER, review.tracks.last().obstacle)
         assertEquals(setOf(SIDE_NOT_REPORTED, SYNTHETIC_BECOMES_PART_OF_FILES), review.required(setOf(key(1))))
         val all = setOf(REPLACES_EMBEDDED_BACK, SIDE_NOT_REPORTED, SYNTHETIC_BECOMES_PART_OF_FILES)
         assertEquals("A front cover is never replaced", all, review.required(review.choosable))
         all.forEach { left ->
             val asked = embedder.confirm(review, review.choosable, all - left).await()
-            assertEquals(setOf(left), (asked as OnlineAlbumArtworkEmbeddingOutcome.AcknowledgementRequired).missing)
+            assertEquals(setOf(left), (asked as AlbumArtworkEmbeddingOutcome.AcknowledgementRequired).missing)
         }
         assertNothingWritten()
 
@@ -337,7 +343,7 @@ class OnlineAlbumArtworkEmbedderTest {
         files.whileCommitting = { if (it.id == 2L) embedder.cancel() }
         val finished = accept(review(preview(number = 2), AlbumArtworkSide.BACK)).await().finished()
         assertEquals(mapOf(1L to RESTORED, 2L to WRITTEN, 3L to CANCELLED), finished.byTrack())
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.CANCELLED, finished.endedBy)
+        assertEquals(AlbumArtworkEmbeddingProblem.CANCELLED, finished.endedBy)
         assertEquals("Restored files are read again too", listOf(1L, 2L), changes.single().settled.map { it.id })
     }
 
@@ -357,7 +363,7 @@ class OnlineAlbumArtworkEmbedderTest {
 
         all.forEach { left ->
             val asked = embedder.confirm(review, review.choosable, all - left).await()
-            assertEquals(setOf(left), (asked as OnlineAlbumArtworkEmbeddingOutcome.AcknowledgementRequired).missing)
+            assertEquals(setOf(left), (asked as AlbumArtworkEmbeddingOutcome.AcknowledgementRequired).missing)
         }
         assertNothingWritten()
         assertTrue(review.preview.isAvailable)
@@ -370,11 +376,11 @@ class OnlineAlbumArtworkEmbedderTest {
         val review = reviewed()
         assertEquals(setOf(key(3)), review.choosable)
         assertEquals(
-            listOf(OnlineAlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT, OnlineAlbumArtworkTrackObstacle.RECOVERY_PENDING, null),
+            listOf(AlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT, AlbumArtworkTrackObstacle.RECOVERY_PENDING, null),
             review.tracks.map { it.obstacle }
         )
         listOf(emptySet(), setOf(key(1)), setOf(key(2), key(3)), setOf("unknown")).forEach { chosen ->
-            assertEquals(OnlineAlbumArtworkEmbeddingProblem.NO_TRACKS_CHOSEN, accept(review, chosen).await().problem())
+            assertEquals(AlbumArtworkEmbeddingProblem.NO_TRACKS_CHOSEN, accept(review, chosen).await().problem())
         }
         assertNothingWritten()
         assertEquals(mapOf(3L to WRITTEN), accept(review).await().finished().byTrack())
@@ -384,15 +390,15 @@ class OnlineAlbumArtworkEmbedderTest {
         val preview = preview()
         val superseded = review(preview)
         val declined = review(preview)
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.STALE_REVIEW, accept(superseded).await().problem())
+        assertEquals(AlbumArtworkEmbeddingProblem.STALE_REVIEW, accept(superseded).await().problem())
         embedder.dismiss(declined)
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.STALE_REVIEW, accept(declined).await().problem())
+        assertEquals(AlbumArtworkEmbeddingProblem.STALE_REVIEW, accept(declined).await().problem())
         assertNothingWritten()
         assertTrue("The session still holds the preview", preview.isAvailable)
 
         val review = review(preview)
         accept(review).await().finished()
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.STALE_REVIEW, accept(review).await().problem())
+        assertEquals(AlbumArtworkEmbeddingProblem.STALE_REVIEW, accept(review).await().problem())
         assertEquals(3, files.committed.size)
     }
 
@@ -401,7 +407,7 @@ class OnlineAlbumArtworkEmbedderTest {
     @Test fun aUsedPreviewNeedsANewSelection() = embedderTest {
         val preview = preview()
         accept(review(preview), setOf(key(1))).await().finished()
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.PREVIEW_UNAVAILABLE, embedder.review(preview, AlbumArtworkSide.FRONT).problem())
+        assertEquals(AlbumArtworkEmbeddingProblem.PREVIEW_UNAVAILABLE, embedder.review(preview, AlbumArtworkSide.FRONT).problem())
         assertEquals("Not downloaded again by itself", 1, source.staged.size)
         accept(review(select(1)), setOf(key(2))).await().finished()
         assertEquals(2, source.staged.size)
@@ -411,7 +417,7 @@ class OnlineAlbumArtworkEmbedderTest {
         val review = reviewed()
         assertTrue(session.claimPreview(review.preview))
         try {
-            assertEquals(OnlineAlbumArtworkEmbeddingProblem.PREVIEW_UNAVAILABLE, accept(review).await().problem())
+            assertEquals(AlbumArtworkEmbeddingProblem.PREVIEW_UNAVAILABLE, accept(review).await().problem())
         } finally {
             review.preview.release()
         }
@@ -422,10 +428,10 @@ class OnlineAlbumArtworkEmbedderTest {
     @Test fun anExpiredOrDeletedPreviewIsNotEmbedded() = embedderTest {
         val expired = reviewed()
         env.clock.advance(OnlineAlbumArtworkSearchController.PREVIEW_LIFETIME_MILLIS)
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.PREVIEW_UNAVAILABLE, accept(expired).await().problem())
+        assertEquals(AlbumArtworkEmbeddingProblem.PREVIEW_UNAVAILABLE, accept(expired).await().problem())
         val deleted = review(select(1))
         assertTrue(deleted.preview.file.delete())
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.PREVIEW_UNAVAILABLE, accept(deleted).await().problem())
+        assertEquals(AlbumArtworkEmbeddingProblem.PREVIEW_UNAVAILABLE, accept(deleted).await().problem())
         assertNothingWritten()
         assertEquals(0, stagedCount())
     }
@@ -434,7 +440,7 @@ class OnlineAlbumArtworkEmbedderTest {
         listOf(jpeg(900, 900), "not an image".toByteArray(), ByteArray(0)).forEach { other ->
             val review = reviewed()
             review.preview.file.writeBytes(other)
-            assertEquals(OnlineAlbumArtworkEmbeddingProblem.PREVIEW_ALTERED, accept(review).await().problem())
+            assertEquals(AlbumArtworkEmbeddingProblem.PREVIEW_ALTERED, accept(review).await().problem())
             assertNothingWritten()
             assertEquals(0, stagedCount())
         }
@@ -450,9 +456,9 @@ class OnlineAlbumArtworkEmbedderTest {
             library = AlbumArtworkTracks(album, songs)
             val review = review(preview)
             library = changed
-            assertEquals(OnlineAlbumArtworkEmbeddingProblem.ALBUM_CHANGED, accept(review).await().problem())
+            assertEquals(AlbumArtworkEmbeddingProblem.ALBUM_CHANGED, accept(review).await().problem())
         }
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.ALBUM_CHANGED, embedder.review(preview, AlbumArtworkSide.FRONT).problem())
+        assertEquals(AlbumArtworkEmbeddingProblem.ALBUM_CHANGED, embedder.review(preview, AlbumArtworkSide.FRONT).problem())
         assertNothingWritten()
         library = AlbumArtworkTracks(album, songs)
         assertEquals(3, accept(review(preview)).await().finished().count(WRITTEN))
@@ -516,7 +522,7 @@ class OnlineAlbumArtworkEmbedderTest {
         files.whilePreparing = { if (it.id == 2L) embedder.cancel() }
         val finished = accept(review).await().finished()
         assertEquals(mapOf(1L to WRITTEN, 2L to CANCELLED, 3L to CANCELLED), finished.byTrack())
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.CANCELLED, finished.endedBy)
+        assertEquals(AlbumArtworkEmbeddingProblem.CANCELLED, finished.endedBy)
         assertEquals(listOf(1L, 2L), files.asked.toList())
         assertEquals(listOf(1L), changes.single().settled.map { it.id })
         assertEquals(0, stagedCount())
@@ -534,7 +540,7 @@ class OnlineAlbumArtworkEmbedderTest {
     @Test fun cancellingBeforeTheFirstCommitChangesNothing() = embedderTest {
         val review = reviewed()
         files.whilePreparing = { embedder.cancel() }
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.CANCELLED, accept(review).await().problem())
+        assertEquals(AlbumArtworkEmbeddingProblem.CANCELLED, accept(review).await().problem())
         assertNothingWritten()
         assertEquals(0, stagedCount())
     }
@@ -551,7 +557,7 @@ class OnlineAlbumArtworkEmbedderTest {
                 }
                 val finished = accept(review).await().finished()
                 assertEquals(mapOf(1L to WRITTEN, 2L to CANCELLED, 3L to CANCELLED), finished.byTrack())
-                assertEquals(OnlineAlbumArtworkEmbeddingProblem.NOT_AUTHORIZED, finished.endedBy)
+                assertEquals(AlbumArtworkEmbeddingProblem.NOT_AUTHORIZED, finished.endedBy)
                 assertEquals(listOf(1L), changes.single().settled.map { it.id })
             }
         }
@@ -561,8 +567,8 @@ class OnlineAlbumArtworkEmbedderTest {
         val review = reviewed()
         env.policy.setFeatureEnabled(feature, false)
         env.policy.setFeatureEnabled(feature, true)
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.NOT_AUTHORIZED, accept(review).await().problem())
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.NOT_AUTHORIZED, embedder.review(review.preview, AlbumArtworkSide.FRONT).problem())
+        assertEquals(AlbumArtworkEmbeddingProblem.NOT_AUTHORIZED, accept(review).await().problem())
+        assertEquals(AlbumArtworkEmbeddingProblem.NOT_AUTHORIZED, embedder.review(review.preview, AlbumArtworkSide.FRONT).problem())
         assertNothingWritten()
         assertEquals(0, stagedCount())
     }
@@ -572,12 +578,12 @@ class OnlineAlbumArtworkEmbedderTest {
         files.whilePreparing = { if (it.id == 2L) scope.cancel() }
         val finished = accept(review).await().finished()
         assertEquals(mapOf(1L to WRITTEN, 2L to CANCELLED, 3L to CANCELLED), finished.byTrack())
-        assertEquals(OnlineAlbumArtworkEmbeddingProblem.CANCELLED, finished.endedBy)
+        assertEquals(AlbumArtworkEmbeddingProblem.CANCELLED, finished.endedBy)
     }
 
     @Test fun nothingElseStartsWhileFilesAreChanged() = embedderTest {
         val review = reviewed()
-        val seen = CopyOnWriteArrayList<OnlineAlbumArtworkEmbeddingProblem?>()
+        val seen = CopyOnWriteArrayList<AlbumArtworkEmbeddingProblem?>()
         files.whileCommitting = {
             if (it.id == 1L) runBlocking {
                 seen += accept(review).await().problem()
@@ -585,7 +591,7 @@ class OnlineAlbumArtworkEmbedderTest {
             }
         }
         assertEquals(3, accept(review).await().finished().count(WRITTEN))
-        assertEquals(List(2) { OnlineAlbumArtworkEmbeddingProblem.IN_PROGRESS }, seen.toList())
+        assertEquals(List(2) { AlbumArtworkEmbeddingProblem.IN_PROGRESS }, seen.toList())
         assertEquals(3, files.committed.size)
     }
 
@@ -597,7 +603,7 @@ class OnlineAlbumArtworkEmbedderTest {
             embedder(allowsSynthetic = false),
             embedder(availability = OnlineAlbumArtworkFeatureAvailability.decide(providerApproved = false, development = null))
         ).forEach { restricted ->
-            assertEquals(OnlineAlbumArtworkEmbeddingProblem.SOURCE_NOT_AVAILABLE, restricted.review(preview, AlbumArtworkSide.FRONT).problem())
+            assertEquals(AlbumArtworkEmbeddingProblem.SOURCE_NOT_AVAILABLE, restricted.review(preview, AlbumArtworkSide.FRONT).problem())
         }
         assertNothingWritten()
         assertTrue(preview.isAvailable)

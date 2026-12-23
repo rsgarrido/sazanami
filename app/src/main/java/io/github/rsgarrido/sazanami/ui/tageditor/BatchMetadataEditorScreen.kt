@@ -50,7 +50,9 @@ import io.github.rsgarrido.sazanami.data.BatchMetadataPlan
 import io.github.rsgarrido.sazanami.data.BatchMetadataValue
 import io.github.rsgarrido.sazanami.data.EditableMetadataField
 import io.github.rsgarrido.sazanami.data.displayText
+import io.github.rsgarrido.sazanami.data.followingOwnWrites
 import io.github.rsgarrido.sazanami.data.isValidMetadataBpm
+import io.github.rsgarrido.sazanami.ui.library.AlbumBackCoverEmbeddingCard
 
 @Composable
 fun BatchMetadataEditorScreen(
@@ -143,6 +145,12 @@ fun BatchMetadataEditorScreen(
                 onChooseArtwork = onChooseArtwork,
                 onClear = { onStateChanged(state.clearArtwork()) },
                 onReset = { onStateChanged(state.resetArtwork()) }
+            )
+            Spacer(Modifier.height(14.dp))
+            // Written on its own confirmation, apart from the changes planned here, which it keeps.
+            AlbumBackCoverEmbeddingCard(
+                albumKey = context.albumKey,
+                onFilesWritten = { writes -> onStateChanged(state.followingOwnWrites(writes)) }
             )
             Spacer(Modifier.height(20.dp))
             Text(stringResource(R.string.metadata_additional_fields), style = MaterialTheme.typography.titleMedium)

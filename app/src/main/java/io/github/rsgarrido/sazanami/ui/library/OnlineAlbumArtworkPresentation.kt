@@ -4,20 +4,13 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
-import io.github.rsgarrido.sazanami.data.FrontArtworkEmbedResult
 import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkUnavailability
 import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkWithholding
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkAcknowledgement
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkAssignmentProblem
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingOutcome
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingProblem
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingTrack
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkTrackObstacle
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkPreviewStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseArtworkStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseSearchStatus
-import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkEmbedStatus
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkImageStatus
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkSaveStatus
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkWorkflowState
@@ -195,136 +188,6 @@ internal fun albumArtworkAcknowledgementRes(acknowledgement: OnlineAlbumArtworkA
         OnlineAlbumArtworkAcknowledgement.SIDE_NOT_REPORTED ->
             if (front) R.string.online_album_artwork_accept_side_front else R.string.online_album_artwork_accept_side_back
     }
-}
-
-// --- Embedding in music files --------------------------------------------------------------------------
-
-/** What is happening to the album's music files; null when there is nothing to say. */
-internal fun albumArtworkEmbedMessage(embed: OnlineAlbumArtworkEmbedStatus): ArtistPictureMessage? = when (embed) {
-    OnlineAlbumArtworkEmbedStatus.Idle, is OnlineAlbumArtworkEmbedStatus.Confirming -> null
-    OnlineAlbumArtworkEmbedStatus.Reviewing -> ArtistPictureMessage.text(R.string.online_album_artwork_embed_reviewing)
-    is OnlineAlbumArtworkEmbedStatus.AwaitingAccess -> ArtistPictureMessage.text(R.string.online_album_artwork_embed_awaiting_access)
-    // The progress has two numbers; see [albumArtworkEmbedProgress].
-    is OnlineAlbumArtworkEmbedStatus.Embedding ->
-        if (embed.stopping) ArtistPictureMessage.text(R.string.online_album_artwork_embed_stopping) else null
-    is OnlineAlbumArtworkEmbedStatus.Finished ->
-        embed.outcome.endedBy.let { endedBy ->
-            ArtistPictureMessage.text(
-                albumArtworkEmbedFinishedRes(endedBy),
-                error = endedBy != null && endedBy != OnlineAlbumArtworkEmbeddingProblem.CANCELLED
-            )
-        }
-    is OnlineAlbumArtworkEmbedStatus.NotEmbedded -> ArtistPictureMessage.text(albumArtworkNotEmbeddedRes(embed.problem), error = true)
-}
-
-/** The running progress, unless it is being stopped. */
-internal fun albumArtworkEmbedProgress(embed: OnlineAlbumArtworkEmbedStatus): OnlineAlbumArtworkEmbedStatus.Embedding? =
-    (embed as? OnlineAlbumArtworkEmbedStatus.Embedding)?.takeUnless { it.stopping }
-
-internal fun albumArtworkEmbedIsBusy(embed: OnlineAlbumArtworkEmbedStatus): Boolean =
-    embed is OnlineAlbumArtworkEmbedStatus.Reviewing || embed is OnlineAlbumArtworkEmbedStatus.AwaitingAccess ||
-        embed is OnlineAlbumArtworkEmbedStatus.Embedding
-
-@StringRes
-private fun albumArtworkEmbedFinishedRes(endedBy: OnlineAlbumArtworkEmbeddingProblem?): Int = when (endedBy) {
-    null -> R.string.online_album_artwork_embed_finished
-    OnlineAlbumArtworkEmbeddingProblem.CANCELLED -> R.string.online_album_artwork_embed_finished_stopped
-    OnlineAlbumArtworkEmbeddingProblem.NOT_AUTHORIZED -> R.string.online_album_artwork_embed_finished_not_authorized
-    else -> R.string.online_album_artwork_embed_finished_early
-}
-
-/** One line of a finished embedding: how many files ended this way and, where listed, which. */
-internal data class AlbumArtworkEmbedResultLine(
-    @StringRes val res: Int,
-    val count: Int,
-    val titles: List<String>,
-    val error: Boolean
-)
-
-/** Every result that occurred, always in the same order. Successful tracks are only counted, unless [nameAll]. */
-internal fun albumArtworkEmbedResultLines(
-    outcome: OnlineAlbumArtworkEmbeddingOutcome.Finished,
-    nameAll: Boolean = false
-): List<AlbumArtworkEmbedResultLine> =
-    FrontArtworkEmbedResult.entries.mapNotNull { result ->
-        val tracks = outcome.results.filter { it.result == result }
-        if (tracks.isEmpty()) return@mapNotNull null
-        val fine = result == FrontArtworkEmbedResult.WRITTEN || result == FrontArtworkEmbedResult.UNCHANGED
-        AlbumArtworkEmbedResultLine(
-            res = albumArtworkEmbedResultRes(result),
-            count = tracks.size,
-            titles = if (fine && !nameAll) emptyList() else tracks.map { it.track.song.title },
-            error = !fine && result != FrontArtworkEmbedResult.CANCELLED
-        )
-    }
-
-@StringRes
-internal fun albumArtworkEmbedResultRes(result: FrontArtworkEmbedResult): Int = when (result) {
-    FrontArtworkEmbedResult.WRITTEN -> R.string.online_album_artwork_embed_result_written
-    FrontArtworkEmbedResult.UNCHANGED -> R.string.online_album_artwork_embed_result_unchanged
-    FrontArtworkEmbedResult.MISSING -> R.string.online_album_artwork_embed_result_missing
-    FrontArtworkEmbedResult.FILE_CHANGED -> R.string.online_album_artwork_embed_result_changed
-    FrontArtworkEmbedResult.UNSUPPORTED_FORMAT -> R.string.online_album_artwork_embed_result_unsupported
-    FrontArtworkEmbedResult.AMBIGUOUS_FRONT_COVER -> R.string.online_album_artwork_embed_result_ambiguous
-    FrontArtworkEmbedResult.UNREADABLE_PICTURE -> R.string.online_album_artwork_embed_result_picture_unreadable
-    FrontArtworkEmbedResult.NO_FRONT_COVER -> R.string.online_album_artwork_embed_result_needs_front
-    FrontArtworkEmbedResult.NOT_VERIFIED -> R.string.online_album_artwork_embed_result_not_verified
-    FrontArtworkEmbedResult.PLAYBACK_CONFLICT -> R.string.online_album_artwork_embed_result_in_use
-    FrontArtworkEmbedResult.PERMISSION_DENIED -> R.string.online_album_artwork_embed_result_permission
-    FrontArtworkEmbedResult.RECOVERY_PENDING -> R.string.online_album_artwork_embed_result_recovery_pending
-    FrontArtworkEmbedResult.CANCELLED -> R.string.online_album_artwork_embed_result_cancelled
-    FrontArtworkEmbedResult.WRITE_FAILED -> R.string.online_album_artwork_embed_result_write_failed
-    FrontArtworkEmbedResult.RESTORED -> R.string.online_album_artwork_embed_result_restored
-    FrontArtworkEmbedResult.RECOVERY_REQUIRED -> R.string.online_album_artwork_embed_result_recovery_required
-}
-
-/** Why no music file was changed; every message says so. */
-@StringRes
-internal fun albumArtworkNotEmbeddedRes(problem: OnlineAlbumArtworkEmbeddingProblem): Int = when (problem) {
-    OnlineAlbumArtworkEmbeddingProblem.SOURCE_NOT_AVAILABLE -> R.string.online_album_artwork_embed_problem_source
-    OnlineAlbumArtworkEmbeddingProblem.NOT_AUTHORIZED -> R.string.online_album_artwork_embed_problem_not_authorized
-    OnlineAlbumArtworkEmbeddingProblem.PREVIEW_UNAVAILABLE -> R.string.online_album_artwork_embed_problem_preview
-    OnlineAlbumArtworkEmbeddingProblem.PREVIEW_ALTERED -> R.string.online_album_artwork_embed_problem_altered
-    OnlineAlbumArtworkEmbeddingProblem.IMAGE_FORMAT_UNSUPPORTED -> R.string.online_album_artwork_embed_problem_format
-    OnlineAlbumArtworkEmbeddingProblem.ALBUM_CHANGED -> R.string.online_album_artwork_embed_problem_album
-    OnlineAlbumArtworkEmbeddingProblem.NO_TRACKS_CHOSEN -> R.string.online_album_artwork_embed_problem_no_tracks
-    OnlineAlbumArtworkEmbeddingProblem.ACCESS_DENIED -> R.string.online_album_artwork_embed_problem_access
-    OnlineAlbumArtworkEmbeddingProblem.STALE_REVIEW -> R.string.online_album_artwork_embed_problem_stale
-    OnlineAlbumArtworkEmbeddingProblem.IN_PROGRESS -> R.string.online_album_artwork_embed_problem_busy
-    OnlineAlbumArtworkEmbeddingProblem.CANCELLED -> R.string.online_album_artwork_embed_problem_cancelled
-    OnlineAlbumArtworkEmbeddingProblem.FAILED -> R.string.online_album_artwork_embed_problem_failed
-}
-
-@StringRes
-internal fun albumArtworkEmbeddingAcknowledgementRes(
-    acknowledgement: OnlineAlbumArtworkEmbeddingAcknowledgement,
-    side: AlbumArtworkSide
-): Int =
-    when (acknowledgement) {
-        OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT -> R.string.online_album_artwork_embed_accept_replace
-        OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK -> R.string.online_album_artwork_embed_accept_replace_back
-        OnlineAlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED ->
-            if (side == AlbumArtworkSide.FRONT) R.string.online_album_artwork_embed_accept_side
-            else R.string.online_album_artwork_embed_accept_side_back
-        OnlineAlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES ->
-            R.string.online_album_artwork_embed_accept_synthetic
-    }
-
-/** What is known about a track's file when embedding a cover for [side], after its format. */
-@StringRes
-internal fun albumArtworkEmbeddingTrackRes(track: OnlineAlbumArtworkEmbeddingTrack, side: AlbumArtworkSide): Int = when (track.obstacle) {
-    null -> when (side) {
-        AlbumArtworkSide.FRONT ->
-            if (track.hasFrontCover) R.string.online_album_artwork_embed_track_front else R.string.online_album_artwork_embed_track_no_front
-        AlbumArtworkSide.BACK ->
-            if (track.hasBackCover) R.string.online_album_artwork_embed_track_back else R.string.online_album_artwork_embed_track_no_back
-    }
-    OnlineAlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT -> R.string.online_album_artwork_embed_track_unsupported
-    OnlineAlbumArtworkTrackObstacle.MISSING -> R.string.online_album_artwork_embed_track_missing
-    OnlineAlbumArtworkTrackObstacle.UNREADABLE -> R.string.online_album_artwork_embed_track_unreadable
-    OnlineAlbumArtworkTrackObstacle.RECOVERY_PENDING -> R.string.online_album_artwork_embed_track_recovery
-    OnlineAlbumArtworkTrackObstacle.NO_FRONT_COVER -> R.string.online_album_artwork_embed_track_needs_front
-    OnlineAlbumArtworkTrackObstacle.AMBIGUOUS_FRONT_COVER -> R.string.online_album_artwork_embed_track_ambiguous
 }
 
 /** Null means something unexpected went wrong locally. */

@@ -1,5 +1,13 @@
 package io.github.rsgarrido.sazanami.online.albumartworkworkflow
 
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkClosedEmbedding
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbedStatus
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingProblem
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkFileAccess
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.BACK
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.FRONT
 import io.github.rsgarrido.sazanami.data.FrontArtworkEmbedResult
@@ -7,11 +15,6 @@ import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.albumartwork.FakeOnlineAlbumArtworkSource
 import io.github.rsgarrido.sazanami.online.albumartworkembedding.FakeFrontArtworkFiles
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement.SYNTHETIC_BECOMES_PART_OF_FILES
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingProblem
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkPreviewStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSearchController
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.AlbumArtworkWorkflowFixture.Companion.BACK_IMAGE
@@ -43,25 +46,25 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
     private val first = SONGS[0].membershipKey()
     private val second = SONGS[1].membershipKey()
 
-    private suspend fun AlbumArtworkWorkflowFixture.reviewEmbedding(): OnlineAlbumArtworkEmbedStatus.Confirming {
+    private suspend fun AlbumArtworkWorkflowFixture.reviewEmbedding(): AlbumArtworkEmbedStatus.Confirming {
         host.reviewEmbedding()
-        return until { it.embed is OnlineAlbumArtworkEmbedStatus.Confirming }.embed as OnlineAlbumArtworkEmbedStatus.Confirming
+        return until { it.embed is AlbumArtworkEmbedStatus.Confirming }.embed as AlbumArtworkEmbedStatus.Confirming
     }
 
     /** Accepts everything the current choice asks for and confirms it. */
-    private fun AlbumArtworkWorkflowFixture.acceptAndConfirm(confirming: OnlineAlbumArtworkEmbedStatus.Confirming): OnlineAlbumArtworkFileAccess {
+    private fun AlbumArtworkWorkflowFixture.acceptAndConfirm(confirming: AlbumArtworkEmbedStatus.Confirming): AlbumArtworkFileAccess {
         val review = confirming.review
-        (current?.embed as OnlineAlbumArtworkEmbedStatus.Confirming).required.forEach { host.acknowledgeEmbedding(review, it, true) }
+        (current?.embed as AlbumArtworkEmbedStatus.Confirming).required.forEach { host.acknowledgeEmbedding(review, it, true) }
         val access = host.confirmEmbedding(review)
         assertNotNull("Everything was accepted", access)
         return access!!
     }
 
-    private suspend fun AlbumArtworkWorkflowFixture.finished(): OnlineAlbumArtworkEmbedStatus =
-        until { it.embed is OnlineAlbumArtworkEmbedStatus.Finished || it.embed is OnlineAlbumArtworkEmbedStatus.NotEmbedded }.embed
+    private suspend fun AlbumArtworkWorkflowFixture.finished(): AlbumArtworkEmbedStatus =
+        until { it.embed is AlbumArtworkEmbedStatus.Finished || it.embed is AlbumArtworkEmbedStatus.NotEmbedded }.embed
 
-    private fun OnlineAlbumArtworkEmbedStatus.results() =
-        (this as OnlineAlbumArtworkEmbedStatus.Finished).outcome.results.map { it.result }
+    private fun AlbumArtworkEmbedStatus.results() =
+        (this as AlbumArtworkEmbedStatus.Finished).outcome.results.map { it.result }
 
     @Test fun embeddingChangesTheChosenFilesAndNoSavedArtwork() = workflowTest { source ->
         val saved = given(FRONT, "manual-front.image")
@@ -72,11 +75,11 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
         assertFalse(confirming.canConfirm)
 
         host.chooseTracks(confirming.review, setOf(second, "unknown"))
-        assertEquals(setOf(second), (current?.embed as OnlineAlbumArtworkEmbedStatus.Confirming).chosen)
+        assertEquals(setOf(second), (current?.embed as AlbumArtworkEmbedStatus.Confirming).chosen)
         val access = acceptAndConfirm(confirming)
         assertEquals("Only the chosen files are asked for", listOf(SONGS[1]), access.songs)
         assertTrue("Nothing is written before access is granted", files.asked.isEmpty())
-        assertTrue(current?.embed is OnlineAlbumArtworkEmbedStatus.AwaitingAccess)
+        assertTrue(current?.embed is AlbumArtworkEmbedStatus.AwaitingAccess)
 
         host.onFileAccess(access.id, granted = true)
         assertEquals(listOf(FrontArtworkEmbedResult.WRITTEN), finished().results())
@@ -93,11 +96,11 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
         show(FRONT_IMAGE)
         assertEquals(OnlineAlbumArtworkSaveStatus.Saved(FRONT), acceptAndConfirm(review()))
         assertTrue(files.asked.isEmpty())
-        assertEquals(OnlineAlbumArtworkEmbedStatus.Idle, current?.embed)
+        assertEquals(AlbumArtworkEmbedStatus.Idle, current?.embed)
         // The preview was used up by saving it.
         assertFalse(current!!.canReviewEmbedding)
         host.reviewEmbedding()
-        assertEquals(OnlineAlbumArtworkEmbedStatus.Idle, current?.embed)
+        assertEquals(AlbumArtworkEmbedStatus.Idle, current?.embed)
     }
 
     @Test fun aBackCoverIsEmbeddedAsTheSideThatWasSearchedFor() = workflowTest {
@@ -119,7 +122,7 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
         list(BACK)
         show(FRONT_IMAGE)
         val review = reviewEmbedding().review
-        fun confirming() = current?.embed as OnlineAlbumArtworkEmbedStatus.Confirming
+        fun confirming() = current?.embed as AlbumArtworkEmbedStatus.Confirming
         val all = setOf(REPLACES_EMBEDDED_BACK, SIDE_NOT_REPORTED, SYNTHETIC_BECOMES_PART_OF_FILES)
         assertEquals(all, confirming().required)
         host.chooseTracks(review, setOf(first))
@@ -147,7 +150,7 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
         list(FRONT)
         show(BACK_IMAGE)
         val review = reviewEmbedding().review
-        fun confirming() = current?.embed as OnlineAlbumArtworkEmbedStatus.Confirming
+        fun confirming() = current?.embed as AlbumArtworkEmbedStatus.Confirming
         assertEquals(setOf(REPLACES_EMBEDDED_FRONT, SIDE_NOT_REPORTED, SYNTHETIC_BECOMES_PART_OF_FILES), confirming().required)
 
         host.chooseTracks(review, setOf(first))
@@ -172,7 +175,7 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
         val review = reviewEmbedding().review
         host.acknowledgeEmbedding(review, SYNTHETIC_BECOMES_PART_OF_FILES, true)
         host.dismissEmbedding(review)
-        assertEquals(OnlineAlbumArtworkEmbedStatus.Idle, current?.embed)
+        assertEquals(AlbumArtworkEmbedStatus.Idle, current?.embed)
         assertNull(host.confirmEmbedding(review))
         assertTrue(current!!.canReview && current!!.canReviewEmbedding)
         assertTrue(reviewEmbedding().accepted.isEmpty())
@@ -183,10 +186,10 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
         show(FRONT_IMAGE)
         val access = acceptAndConfirm(reviewEmbedding())
         host.onFileAccess(access.id + 1, granted = true)
-        assertTrue("Another request's answer", current?.embed is OnlineAlbumArtworkEmbedStatus.AwaitingAccess)
+        assertTrue("Another request's answer", current?.embed is AlbumArtworkEmbedStatus.AwaitingAccess)
         host.onFileAccess(access.id, granted = false)
         assertEquals(
-            OnlineAlbumArtworkEmbedStatus.NotEmbedded(OnlineAlbumArtworkEmbeddingProblem.ACCESS_DENIED), current?.embed
+            AlbumArtworkEmbedStatus.NotEmbedded(AlbumArtworkEmbeddingProblem.ACCESS_DENIED), current?.embed
         )
         host.onFileAccess(access.id, granted = true)
         assertTrue(files.asked.isEmpty())
@@ -220,12 +223,12 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
         assertEquals(OnlineAlbumArtworkSaveStatus.Idle, current?.save)
 
         host.cancelEmbedding()
-        assertEquals(OnlineAlbumArtworkEmbedStatus.Embedding(done = 0, total = 2, stopping = true), current?.embed)
+        assertEquals(AlbumArtworkEmbedStatus.Embedding(done = 0, total = 2, stopping = true), current?.embed)
         proceed.complete(Unit)
         val ended = finished()
         assertEquals(listOf(FrontArtworkEmbedResult.WRITTEN, FrontArtworkEmbedResult.CANCELLED), ended.results())
         assertEquals(
-            OnlineAlbumArtworkEmbeddingProblem.CANCELLED, (ended as OnlineAlbumArtworkEmbedStatus.Finished).outcome.endedBy
+            AlbumArtworkEmbeddingProblem.CANCELLED, (ended as AlbumArtworkEmbedStatus.Finished).outcome.endedBy
         )
         assertFalse(current!!.isBusy)
     }
@@ -242,7 +245,7 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
 
         host.selectArtwork(FRONT_IMAGE)
         val again = until { it.canReview }
-        assertEquals("The earlier results are gone with it", OnlineAlbumArtworkEmbedStatus.Idle, again.embed)
+        assertEquals("The earlier results are gone with it", AlbumArtworkEmbedStatus.Idle, again.embed)
         assertEquals(2, source.staged.size)
     }
 
@@ -252,7 +255,7 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
         val confirming = reviewEmbedding()
         env.clock.advance(OnlineAlbumArtworkSearchController.PREVIEW_LIFETIME_MILLIS)
         val expired = until { it.session.selection?.preview is OnlineAlbumArtworkPreviewStatus.Expired }
-        assertEquals(OnlineAlbumArtworkEmbedStatus.Idle, expired.embed)
+        assertEquals(AlbumArtworkEmbedStatus.Idle, expired.embed)
         assertNull(host.confirmEmbedding(confirming.review))
         assertTrue(files.asked.isEmpty())
     }
@@ -281,7 +284,7 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
         host.onFileAccess(acceptAndConfirm(reviewEmbedding()).id, granted = true)
     }
 
-    private suspend fun AlbumArtworkWorkflowFixture.leftResults(): OnlineAlbumArtworkClosedEmbedding =
+    private suspend fun AlbumArtworkWorkflowFixture.leftResults(): AlbumArtworkClosedEmbedding =
         host.closedEmbedding.filterNotNull().first()
 
     private fun AlbumArtworkWorkflowFixture.revoke() =
@@ -299,9 +302,9 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
                     "The write in progress settled and the next was never started",
                     listOf(settled, FrontArtworkEmbedResult.CANCELLED), left.status.results()
                 )
-                val outcome = (left.status as OnlineAlbumArtworkEmbedStatus.Finished).outcome
+                val outcome = (left.status as AlbumArtworkEmbedStatus.Finished).outcome
                 assertEquals(SONGS, outcome.results.map { it.track.song })
-                assertEquals(OnlineAlbumArtworkEmbeddingProblem.NOT_AUTHORIZED, outcome.endedBy)
+                assertEquals(AlbumArtworkEmbeddingProblem.NOT_AUTHORIZED, outcome.endedBy)
                 assertEquals(listOf(SONGS[0].id), files.asked.toList())
                 assertEquals(album.descriptor.displayTitle to album.descriptor.displayArtist, left.albumTitle to left.albumArtist)
 
@@ -348,7 +351,7 @@ class OnlineAlbumArtworkEmbeddingWorkflowTest {
         files.whilePreparing = { revoke() }
         startEmbedding()
         assertEquals(
-            OnlineAlbumArtworkEmbedStatus.NotEmbedded(OnlineAlbumArtworkEmbeddingProblem.NOT_AUTHORIZED), leftResults().status
+            AlbumArtworkEmbedStatus.NotEmbedded(AlbumArtworkEmbeddingProblem.NOT_AUTHORIZED), leftResults().status
         )
         assertTrue(files.committed.isEmpty())
         untilClosed()

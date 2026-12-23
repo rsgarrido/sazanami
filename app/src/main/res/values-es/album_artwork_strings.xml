@@ -12,7 +12,7 @@
     <string name="album_artwork_manage">Administrar portadas</string>
     <string name="album_artwork_manage_title">Portadas del álbum</string>
     <string name="album_artwork_manage_close">Cerrar portadas del álbum</string>
-    <string name="album_artwork_manage_notice">Las imágenes que guardes aquí se conservan dentro de Sazanami. Guardar una nunca modifica tus archivos de música, sus portadas incrustadas ni las imágenes de las carpetas de tus álbumes.</string>
+    <string name="album_artwork_manage_notice">Al guardar una imagen, se conserva dentro de Sazanami y nunca se modifican tus archivos de música, sus portadas incrustadas ni las imágenes de las carpetas de tus álbumes. Incrustar una imagen es una opción aparte, que la escribe en los archivos de música que selecciones.</string>
     <string name="album_artwork_side_front_title">Portada</string>
     <string name="album_artwork_side_back_title">Contraportada</string>
     <string name="album_artwork_view_front">Ver portada</string>
@@ -58,6 +58,25 @@
     <string name="album_artwork_save_failed">No se pudo guardar la portada. Prueba con otra imagen.</string>
     <string name="album_artwork_remove_failed">No se pudo quitar la portada. Vuelve a intentarlo.</string>
     <string name="album_artwork_pick_stale">El álbum cambió mientras elegías una imagen. Vuelve a intentarlo.</string>
+
+    <!-- Embedding an image from the device in music files, which is separate from saving it in Sazanami -->
+    <string name="album_artwork_save_in_app">Guardar en Sazanami</string>
+    <string name="album_artwork_preview_embed_note">Escribe la imagen en los archivos de música que elijas, después de que los revises. Las imágenes guardadas en Sazanami no cambian y se siguen mostrando en lugar de las incrustadas.</string>
+    <string name="album_artwork_embed_local_title_front">Incrustar portada</string>
+    <string name="album_artwork_embed_local_title_back">Incrustar contraportada</string>
+    <string name="album_artwork_embed_local_checking">Comprobando la imagen…</string>
+    <string name="album_artwork_embed_local_exact">La imagen se escribe exactamente como es, incluidos los datos que contenga, como el lugar donde se tomó una foto.</string>
+    <string name="album_artwork_embed_local_unreadable">No se puede leer esta imagen, así que no se puede incrustar. No se modificó ningún archivo de música. Elige otra.</string>
+    <string name="album_artwork_embed_local_too_large">Esta imagen es demasiado grande para incrustarla. Los límites son 8 MB, 8192 píxeles por lado y 24 megapíxeles. No se modificó ningún archivo de música. Elige una más pequeña o guárdala en Sazanami desde Administrar portadas.</string>
+    <string name="album_artwork_embed_local_format">Solo se pueden incrustar imágenes JPEG y PNG que no sean animadas, y Sazanami no las convierte. No se modificó ningún archivo de música. Elige otra o guarda esta en Sazanami desde Administrar portadas.</string>
+    <string name="album_artwork_embed_local_incomplete">Esta imagen está incompleta o lleva otros datos adjuntos, como una foto en movimiento, así que no se puede incrustar de forma segura. No se modificó ningún archivo de música. Elige otra o guarda esta en Sazanami desde Administrar portadas.</string>
+    <string name="album_artwork_embed_local_retry">Reintentar</string>
+    <string name="album_artwork_embed_local_close">Cerrar</string>
+    <string name="album_back_cover_embed_title">Contraportada incrustada</string>
+    <string name="album_back_cover_embed_body">Escribe una imagen de este dispositivo en los archivos de música de este álbum como contraportada. Se admiten archivos MP3 y FLAC que ya tengan una portada incrustada.</string>
+    <string name="album_back_cover_embed_separate">Esto no forma parte de los cambios previstos más abajo. Se revisa y confirma por separado, y tus cambios sin guardar permanecen aquí sin aplicarse.</string>
+    <string name="album_back_cover_embed_precedence">Este álbum tiene una contraportada guardada en Sazanami, que se muestra en lugar de una incrustada.</string>
+    <string name="album_back_cover_embed_choose">Elegir imagen de contraportada</string>
 
     <!-- Portadas guardadas de otro álbum en el mismo lugar (mismas carpetas, mismo lado) -->
     <string name="album_artwork_occupied_title_front">¿Reemplazar la portada de otro álbum?</string>

@@ -1,5 +1,12 @@
 package io.github.rsgarrido.sazanami.online.albumartworkworkflow
 
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkClosedEmbedding
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbedStatus
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingProblem
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingReview
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingReviewOutcome
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkFileAccess
 import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkPreview
@@ -9,11 +16,6 @@ import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArt
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkReviewOutcome
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkSaveOutcome
 import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbedder
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingOutcome
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingProblem
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingReview
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingReviewOutcome
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkPreviewStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSearchController
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSearchState
@@ -67,10 +69,10 @@ internal class OnlineAlbumArtworkWorkflow(
     /** Null while no search is open. */
     val state: StateFlow<OnlineAlbumArtworkWorkflowState?> = _state.asStateFlow()
 
-    private val _closedEmbedding = MutableStateFlow<OnlineAlbumArtworkClosedEmbedding?>(null)
+    private val _closedEmbedding = MutableStateFlow<AlbumArtworkClosedEmbedding?>(null)
 
     /** Results left by a search that ended first, until [dismissClosedEmbedding]. Independent of any open search. */
-    val closedEmbedding: StateFlow<OnlineAlbumArtworkClosedEmbedding?> = _closedEmbedding.asStateFlow()
+    val closedEmbedding: StateFlow<AlbumArtworkClosedEmbedding?> = _closedEmbedding.asStateFlow()
 
     // Guarded by [lock].
     private var side = AlbumArtworkSide.FRONT
@@ -79,10 +81,10 @@ internal class OnlineAlbumArtworkWorkflow(
     private var image: OnlineAlbumArtworkImageStatus = OnlineAlbumArtworkImageStatus.None
     private var decoding: Job? = null
     private var save: OnlineAlbumArtworkSaveStatus = OnlineAlbumArtworkSaveStatus.Idle
-    private var embed: OnlineAlbumArtworkEmbedStatus = OnlineAlbumArtworkEmbedStatus.Idle
+    private var embed: AlbumArtworkEmbedStatus = AlbumArtworkEmbedStatus.Idle
 
     /** The results in [embed], for as long as only the search shows them: until the user does anything else. */
-    private var concluded: OnlineAlbumArtworkClosedEmbedding? = null
+    private var concluded: AlbumArtworkClosedEmbedding? = null
 
     /** What the picture and the decision were last brought in line with; only this is published with them. */
     private var synced: OnlineAlbumArtworkSearchState = session.state.value
@@ -158,7 +160,7 @@ internal class OnlineAlbumArtworkWorkflow(
 
     /** The preview is being used; whatever uses it reports for itself what became of it. */
     private fun busyLocked(): Boolean =
-        save is OnlineAlbumArtworkSaveStatus.Saving || embed is OnlineAlbumArtworkEmbedStatus.Embedding
+        save is OnlineAlbumArtworkSaveStatus.Saving || embed is AlbumArtworkEmbedStatus.Embedding
 
     // --- Review and save ---------------------------------------------------------------------------
 
@@ -169,7 +171,7 @@ internal class OnlineAlbumArtworkWorkflow(
             if (_state.value?.canReview != true) return
             val held = shown ?: return
             save = OnlineAlbumArtworkSaveStatus.Reviewing
-            embed = OnlineAlbumArtworkEmbedStatus.Idle
+            embed = AlbumArtworkEmbedStatus.Idle
             concluded = null
             publishLocked()
             Triple(held, side, ++decision)
@@ -245,7 +247,7 @@ internal class OnlineAlbumArtworkWorkflow(
             if (_state.value?.canReviewEmbedding != true) return
             val held = shown ?: return
             save = OnlineAlbumArtworkSaveStatus.Idle
-            embed = OnlineAlbumArtworkEmbedStatus.Reviewing
+            embed = AlbumArtworkEmbedStatus.Reviewing
             concluded = null
             publishLocked()
             Triple(held, side, ++decision)
@@ -254,50 +256,28 @@ internal class OnlineAlbumArtworkWorkflow(
             val outcome = embedder.review(preview, forSide)
             val answered = synchronized(lock) {
                 if (current != decision) return@synchronized false
-                embed = when (outcome) {
-                    // Every file that can be changed is suggested; the user decides which are.
-                    is OnlineAlbumArtworkEmbeddingReviewOutcome.Ready ->
-                        OnlineAlbumArtworkEmbedStatus.Confirming(outcome.review, outcome.review.choosable)
-                    is OnlineAlbumArtworkEmbeddingReviewOutcome.NotReviewed ->
-                        OnlineAlbumArtworkEmbedStatus.NotEmbedded(outcome.problem)
-                }
+                embed = AlbumArtworkEmbedStatus.of(outcome)
                 true
             }
-            if (answered) sync() else (outcome as? OnlineAlbumArtworkEmbeddingReviewOutcome.Ready)?.let { embedder.dismiss(it.review) }
+            if (answered) sync() else (outcome as? AlbumArtworkEmbeddingReviewOutcome.Ready)?.let { embedder.dismiss(it.review) }
         }
     }
 
-    /**
-     * Sets which tracks of [review] are chosen. Accepting that their covers are replaced
-     * was about the earlier choice, so it is asked for again when the choice grows.
-     */
-    fun chooseTracks(review: OnlineAlbumArtworkEmbeddingReview, chosen: Set<String>) = synchronized(lock) {
+    /** Sets which tracks of [review] are chosen; see [AlbumArtworkEmbedStatus.Confirming.choosing]. */
+    fun chooseTracks(review: AlbumArtworkEmbeddingReview, chosen: Set<String>) = synchronized(lock) {
         val confirming = embeddingConfirmationLocked(review) ?: return@synchronized
-        val valid = chosen intersect review.choosable
-        val kept = if (review.replacing(valid - confirming.chosen) > 0) {
-            confirming.accepted - setOf(
-                OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_FRONT,
-                OnlineAlbumArtworkEmbeddingAcknowledgement.REPLACES_EMBEDDED_BACK
-            )
-        } else {
-            confirming.accepted
-        }
-        embed = OnlineAlbumArtworkEmbedStatus.Confirming(review, valid, kept)
+        embed = confirming.choosing(chosen)
         publishLocked()
     }
 
     /** Records that the user [accepted] (or no longer accepts) [acknowledgement] for [review]. */
     fun acknowledgeEmbedding(
-        review: OnlineAlbumArtworkEmbeddingReview,
-        acknowledgement: OnlineAlbumArtworkEmbeddingAcknowledgement,
+        review: AlbumArtworkEmbeddingReview,
+        acknowledgement: AlbumArtworkEmbeddingAcknowledgement,
         accepted: Boolean
     ) = synchronized(lock) {
         val confirming = embeddingConfirmationLocked(review) ?: return@synchronized
-        embed = OnlineAlbumArtworkEmbedStatus.Confirming(
-            review,
-            confirming.chosen,
-            if (accepted) confirming.accepted + acknowledgement else confirming.accepted - acknowledgement
-        )
+        embed = confirming.accepting(acknowledgement, accepted)
         publishLocked()
     }
 
@@ -306,22 +286,22 @@ internal class OnlineAlbumArtworkWorkflow(
      * screen and everything it requires was accepted. Nothing is written yet: the caller makes
      * sure the app may write the returned files and answers with [onFileAccess]. Null if ignored.
      */
-    fun confirmEmbedding(review: OnlineAlbumArtworkEmbeddingReview): OnlineAlbumArtworkFileAccess? = synchronized(lock) {
+    fun confirmEmbedding(review: AlbumArtworkEmbeddingReview): AlbumArtworkFileAccess? = synchronized(lock) {
         val confirming = embeddingConfirmationLocked(review)?.takeIf { it.canConfirm } ?: return@synchronized null
-        val access = OnlineAlbumArtworkFileAccess(++decision, review.tracks.filter { it.key in confirming.chosen }.map { it.song })
-        embed = OnlineAlbumArtworkEmbedStatus.AwaitingAccess(access, confirming)
+        val awaiting = confirming.awaitingAccess(++decision)
+        embed = awaiting
         publishLocked()
-        access
+        awaiting.access
     }
 
     /** Whether access to the files of the request [id] was [granted]. Any other request's answer is ignored. */
     fun onFileAccess(id: Long, granted: Boolean) {
         val confirmed = synchronized(lock) {
-            val waiting = (embed as? OnlineAlbumArtworkEmbedStatus.AwaitingAccess)?.takeIf { it.access.id == id } ?: return
+            val waiting = (embed as? AlbumArtworkEmbedStatus.AwaitingAccess)?.takeIf { it.access.id == id } ?: return
             embed = if (granted) {
-                OnlineAlbumArtworkEmbedStatus.Embedding(done = 0, total = waiting.confirmed.chosen.size)
+                AlbumArtworkEmbedStatus.Embedding(done = 0, total = waiting.confirmed.chosen.size)
             } else {
-                OnlineAlbumArtworkEmbedStatus.NotEmbedded(OnlineAlbumArtworkEmbeddingProblem.ACCESS_DENIED)
+                AlbumArtworkEmbedStatus.NotEmbedded(AlbumArtworkEmbeddingProblem.ACCESS_DENIED)
             }
             publishLocked()
             waiting.confirmed
@@ -332,7 +312,7 @@ internal class OnlineAlbumArtworkWorkflow(
         }
         val embedding = embedder.confirm(confirmed.review, confirmed.chosen, confirmed.accepted) { done ->
             synchronized(lock) {
-                val running = embed as? OnlineAlbumArtworkEmbedStatus.Embedding
+                val running = embed as? AlbumArtworkEmbedStatus.Embedding
                 if (id == decision && running != null) {
                     embed = running.copy(done = done)
                     publishLocked()
@@ -340,13 +320,9 @@ internal class OnlineAlbumArtworkWorkflow(
             }
         }
         scope.launch {
-            val ended = when (val outcome = embedding.await()) {
-                is OnlineAlbumArtworkEmbeddingOutcome.Finished -> OnlineAlbumArtworkEmbedStatus.Finished(outcome)
-                is OnlineAlbumArtworkEmbeddingOutcome.AcknowledgementRequired -> confirmed
-                is OnlineAlbumArtworkEmbeddingOutcome.NotEmbedded -> OnlineAlbumArtworkEmbedStatus.NotEmbedded(outcome.problem)
-            }
+            val ended = AlbumArtworkEmbedStatus.of(embedding.await(), confirmed)
             val album = confirmed.review.album.descriptor
-            val results = OnlineAlbumArtworkClosedEmbedding(album.displayTitle, album.displayArtist, ended)
+            val results = AlbumArtworkClosedEmbedding(album.displayTitle, album.displayArtist, ended)
                 .takeIf { ended !== confirmed }
             synchronized(lock) {
                 if (id != decision) {
@@ -357,8 +333,8 @@ internal class OnlineAlbumArtworkWorkflow(
                 embed = ended
                 // It may be about to end for the same reason as the embedding did.
                 concluded = results?.takeIf {
-                    ended is OnlineAlbumArtworkEmbedStatus.Finished ||
-                        ended == OnlineAlbumArtworkEmbedStatus.NotEmbedded(OnlineAlbumArtworkEmbeddingProblem.NOT_AUTHORIZED)
+                    ended is AlbumArtworkEmbedStatus.Finished ||
+                        ended == AlbumArtworkEmbedStatus.NotEmbedded(AlbumArtworkEmbeddingProblem.NOT_AUTHORIZED)
                 }
             }
             sync()
@@ -368,7 +344,7 @@ internal class OnlineAlbumArtworkWorkflow(
     /** Stops before the next file. The one being written is settled, and the results are then shown. */
     fun cancelEmbedding() {
         synchronized(lock) {
-            val running = embed as? OnlineAlbumArtworkEmbedStatus.Embedding ?: return
+            val running = embed as? AlbumArtworkEmbedStatus.Embedding ?: return
             embed = running.copy(stopping = true)
             publishLocked()
         }
@@ -376,12 +352,12 @@ internal class OnlineAlbumArtworkWorkflow(
     }
 
     /** The user has seen [closed]; it is gone for good. */
-    fun dismissClosedEmbedding(closed: OnlineAlbumArtworkClosedEmbedding) {
+    fun dismissClosedEmbedding(closed: AlbumArtworkClosedEmbedding) {
         _closedEmbedding.compareAndSet(closed, null)
     }
 
     /** Declines [review]; the picture stays on screen. */
-    fun dismissEmbedding(review: OnlineAlbumArtworkEmbeddingReview) {
+    fun dismissEmbedding(review: AlbumArtworkEmbeddingReview) {
         synchronized(lock) {
             embeddingConfirmationLocked(review) ?: return
             endDecisionLocked()
@@ -390,13 +366,13 @@ internal class OnlineAlbumArtworkWorkflow(
         embedder.dismiss(review)
     }
 
-    private fun embeddingConfirmationLocked(review: OnlineAlbumArtworkEmbeddingReview): OnlineAlbumArtworkEmbedStatus.Confirming? =
-        (embed as? OnlineAlbumArtworkEmbedStatus.Confirming)?.takeIf { it.review === review }
+    private fun embeddingConfirmationLocked(review: AlbumArtworkEmbeddingReview): AlbumArtworkEmbedStatus.Confirming? =
+        (embed as? AlbumArtworkEmbedStatus.Confirming)?.takeIf { it.review === review }
 
     /** The review of embedding that is still to be decided, or confirmed but not yet started. */
-    private fun openEmbeddingLocked(): OnlineAlbumArtworkEmbeddingReview? = when (val current = embed) {
-        is OnlineAlbumArtworkEmbedStatus.Confirming -> current.review
-        is OnlineAlbumArtworkEmbedStatus.AwaitingAccess -> current.confirmed.review
+    private fun openEmbeddingLocked(): AlbumArtworkEmbeddingReview? = when (val current = embed) {
+        is AlbumArtworkEmbedStatus.Confirming -> current.review
+        is AlbumArtworkEmbedStatus.AwaitingAccess -> current.confirmed.review
         else -> null
     }
 
@@ -472,7 +448,7 @@ internal class OnlineAlbumArtworkWorkflow(
         concluded?.let { _closedEmbedding.value = it }
         concluded = null
         save = OnlineAlbumArtworkSaveStatus.Idle
-        embed = OnlineAlbumArtworkEmbedStatus.Idle
+        embed = AlbumArtworkEmbedStatus.Idle
     }
 
     private fun publishLocked() {

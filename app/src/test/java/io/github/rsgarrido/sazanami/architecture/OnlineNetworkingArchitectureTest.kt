@@ -130,7 +130,10 @@ class OnlineNetworkingArchitectureTest {
         // The explicitly opened album artwork search and its pure presentation rules. Artwork
         // management opens it without depending on it, and artwork info reads local data only.
         ALBUM_ARTWORK_SEARCH_SCREEN,
-        ALBUM_ARTWORK_SEARCH_PRESENTATION
+        ALBUM_ARTWORK_SEARCH_PRESENTATION,
+        // Images from the device pass the same byte checks as downloads, and use nothing else of
+        // it: no request, authorization or session (asserted below).
+        LOCAL_ARTWORK_IMAGES
     )
 
     @Test
@@ -471,11 +474,24 @@ class OnlineNetworkingArchitectureTest {
                 """MusicBrainzCoverArtSource|OnlineAlbumArtworkDevelopment|GlobalScope|Log|println)\b|""" +
                 """\.\s*(request|stage|stageLocal|stageImage|fetchBytes|selectArtwork|selectRelease|search|writeBytes)\s*\("""
         )
-        assertEquals(emptySet<String>(), embeddingSources.filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys)
+        // The shared embedder, statuses and models follow the same rules, for every source of images.
+        val sharedSources = listOf(ARTWORK_EMBEDDER, ARTWORK_EMBEDDING_MODELS, ARTWORK_EMBED_STATUS).associateWith(::source)
+        assertEquals(
+            emptySet<String>(),
+            (embeddingSources + sharedSources).filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys
+        )
         val embedder = source(ALBUM_ARTWORK_EMBEDDER).code
         assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*ALBUM_ARTWORK\b""").findAll(embedder).count())
         assertEquals(1, Regex("""\bsession\s*\.\s*claimPreview\s*\(""").findAll(embedder).count())
-        assertEquals(1, Regex("""\bfiles\s*\.\s*embed\s*\(""").findAll(embedder).count())
+        // Images from the device and online ones are written by one call, in the shared embedder.
+        val embeds = Regex("""\bfiles\s*\.\s*embed\s*\(""")
+        assertEquals(setOf(ARTWORK_EMBEDDER), sources.filter { (_, s) -> embeds.containsMatchIn(s.code) }.keys)
+        assertEquals(1, embeds.findAll(source(ARTWORK_EMBEDDER).code).count())
+        assertEquals(
+            "Each kind of image has its own source, and there are no others",
+            setOf(ALBUM_ARTWORK_EMBEDDER, LOCAL_ARTWORK_EMBEDDING),
+            sources.filter { (_, s) -> Regex("""\)\s*:\s*AlbumArtworkEmbeddingSource\s*\{""").containsMatchIn(s.code) }.keys
+        )
         // Only the source this build offers, and made-up images in debug builds alone.
         assertTrue(Regex("""\bavailability\s*\.\s*sourceOrNull\b""").containsMatchIn(embedder))
         assertTrue(Regex("""\ballowsSynthetic\s*:\s*Boolean\s*=\s*BuildConfig\s*\.\s*DEBUG\b""").containsMatchIn(embedder))
@@ -492,6 +508,32 @@ class OnlineNetworkingArchitectureTest {
         assertEquals(
             setOf("data/ArtworkMetadataFileWriter.kt"),
             sources.filter { (_, s) -> Regex("""\bEmbeddedBackArtworkEditor\s*\.\s*apply\s*\(""").containsMatchIn(s.code) }.keys
+        )
+    }
+
+    @Test
+    fun imagesFromTheDeviceAreEmbeddedWithoutAnyOnlineFeatureInEveryBuild() {
+        val local = sources.filterKeys { it.startsWith(ARTWORK_EMBEDDING_PACKAGE) }
+        assertTrue("Expected the local embedding", LOCAL_ARTWORK_EMBEDDING in local && LOCAL_ARTWORK_IMAGES in local)
+        assertEquals(
+            "Only the byte checks of images are shared with online code",
+            setOf("images"),
+            Regex("""\bio\.github\.rsgarrido\.sazanami\.online\.(\w+)""").findAll(source(LOCAL_ARTWORK_IMAGES).code)
+                .map { it.groupValues[1] }.toSet()
+        )
+        // No consent, build type or availability decides about it; it saves nothing in the app,
+        // copies nothing to storage and asks for nothing.
+        val outOfScope = Regex(
+            """\b(BuildConfig|OnlineAccessPolicy|OnlineOperationManager|OnlineFeature|OnlineAuthorization\w*|""" +
+                """AlbumArtworkRepository|AlbumArtworkAssignment|AlbumArtworkChange|AlbumArtworkFileAssetStore|AppDatabase|""" +
+                """\w+Dao|Backup\w*|LibraryController|JournaledFileCommit|ArtworkMetadataFileWriter|TagEditorRepository|""" +
+                """MetadataTagIO|jaudiotagger|FileOutputStream|openOutputStream|createTempFile|cacheDir|filesDir|""" +
+                """GlobalScope|Log|println)\b"""
+        )
+        assertEquals(emptySet<String>(), local.filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys)
+        assertEquals(
+            setOf("viewmodel/MusicViewModel.kt"),
+            sources.filter { (_, s) -> Regex("""\bLocalAlbumArtworkEmbedding\s*\.\s*forApplication\b""").containsMatchIn(s.code) }.keys
         )
     }
 
@@ -890,6 +932,16 @@ class OnlineNetworkingArchitectureTest {
             ALBUM_ARTWORK_MANAGEMENT,
             "ui/library/AlbumArtworkInfo.kt",
             "ui/library/AlbumDetailScreen.kt",
+            // Embedding artwork from the device, and what it shares with online images.
+            ARTWORK_EMBEDDER,
+            ARTWORK_EMBEDDING_MODELS,
+            ARTWORK_EMBED_STATUS,
+            LOCAL_ARTWORK_EMBEDDING,
+            "data/BatchMetadataOwnWrites.kt",
+            "ui/library/AlbumArtworkEmbeddingUi.kt",
+            "ui/library/AlbumArtworkEmbeddingPresentation.kt",
+            "ui/library/AlbumBackCoverEmbeddingCard.kt",
+            "ui/tageditor/BatchMetadataEditorScreen.kt",
             "localonly/PlaybackFileTrackingMediaSourceFactory.kt",
             "localonly/LocalOnlyDataSource.kt"
         ).forEach { path ->
@@ -1074,6 +1126,12 @@ class OnlineNetworkingArchitectureTest {
         const val ALBUM_ARTWORK_ASSIGNMENT_PACKAGE = "online/albumartworkassignment/"
         const val ALBUM_ARTWORK_ASSIGNER = "online/albumartworkassignment/OnlineAlbumArtworkAssigner.kt"
         const val ALBUM_ARTWORK_EMBEDDING_PACKAGE = "online/albumartworkembedding/"
+        const val ARTWORK_EMBEDDING_PACKAGE = "artworkembedding/"
+        const val ARTWORK_EMBEDDER = "artworkembedding/AlbumArtworkEmbedder.kt"
+        const val ARTWORK_EMBEDDING_MODELS = "artworkembedding/AlbumArtworkEmbeddingModels.kt"
+        const val ARTWORK_EMBED_STATUS = "artworkembedding/AlbumArtworkEmbedStatus.kt"
+        const val LOCAL_ARTWORK_EMBEDDING = "artworkembedding/LocalAlbumArtworkEmbedding.kt"
+        const val LOCAL_ARTWORK_IMAGES = "artworkembedding/LocalAlbumArtworkImages.kt"
         const val ALBUM_ARTWORK_EMBEDDER = "online/albumartworkembedding/OnlineAlbumArtworkEmbedder.kt"
         const val ALBUM_ARTWORK_WORKFLOW_PACKAGE = "online/albumartworkworkflow/"
         const val ALBUM_ARTWORK_WORKFLOW = "online/albumartworkworkflow/OnlineAlbumArtworkWorkflow.kt"

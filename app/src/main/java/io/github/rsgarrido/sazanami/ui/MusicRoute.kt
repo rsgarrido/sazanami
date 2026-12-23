@@ -62,6 +62,9 @@ import io.github.rsgarrido.sazanami.ui.home.rememberResolvedHomePins
 import io.github.rsgarrido.sazanami.ui.library.AlbumArtworkUiEnvironment
 import io.github.rsgarrido.sazanami.ui.library.ArtistPictureUiEnvironment
 import io.github.rsgarrido.sazanami.ui.library.LocalAlbumArtworkUi
+import io.github.rsgarrido.sazanami.ui.library.LocalDeviceArtworkEmbedding
+import io.github.rsgarrido.sazanami.ui.library.RemainingLocalAlbumArtworkEmbeddingHost
+import io.github.rsgarrido.sazanami.ui.library.rememberDeviceArtworkEmbeddingUi
 import io.github.rsgarrido.sazanami.ui.library.LocalArtistPictureUi
 import io.github.rsgarrido.sazanami.ui.library.ClosedAlbumArtworkEmbeddingHost
 import io.github.rsgarrido.sazanami.ui.library.LocalOnlineAlbumArtworkSearch
@@ -238,6 +241,7 @@ internal fun MusicRoute(
             onRemove = musicViewModel::removeAlbumArtwork
         )
     }
+    val deviceArtworkEmbeddingUi = rememberDeviceArtworkEmbeddingUi(musicViewModel.localAlbumArtworkEmbedding)
     var quickRateMode by remember { mutableStateOf(false) }
 
     LaunchedEffect(libraryUiState.songs, librarySelectionUiState.entity) {
@@ -376,6 +380,7 @@ internal fun MusicRoute(
         ),
         LocalHomePinUi provides homePinUiEnvironment,
         LocalAlbumArtworkUi provides albumArtworkUiEnvironment,
+        LocalDeviceArtworkEmbedding provides deviceArtworkEmbeddingUi,
         LocalArtistPictureUi provides ArtistPictureUiEnvironment(
             assignments = libraryUiState.artistPictureAssignments,
             localArtwork = libraryUiState.localArtistArtwork,
@@ -997,5 +1002,7 @@ internal fun MusicRoute(
         OnlineArtistPictureSearchDialogHost()
         // What became of music files when online access ended first; nothing otherwise.
         ClosedAlbumArtworkEmbeddingHost()
+        // An embedding from the device whose screen is gone; nothing while that screen shows it.
+        RemainingLocalAlbumArtworkEmbeddingHost()
     }
 }

@@ -12,7 +12,7 @@
     <string name="album_artwork_manage">Gerenciar capas</string>
     <string name="album_artwork_manage_title">Capas do álbum</string>
     <string name="album_artwork_manage_close">Fechar capas do álbum</string>
-    <string name="album_artwork_manage_notice">As imagens que você salvar aqui ficam dentro do Sazanami. Salvar uma imagem nunca altera seus arquivos de música, as capas incorporadas neles nem as imagens das pastas dos seus álbuns.</string>
+    <string name="album_artwork_manage_notice">Ao salvar uma imagem, ela é mantida dentro do Sazanami e nunca altera seus arquivos de música, as capas incorporadas neles nem as imagens nas pastas dos seus álbuns. Incorporar uma imagem é uma opção separada, que a grava nos arquivos de música que você selecionar.</string>
     <string name="album_artwork_side_front_title">Capa</string>
     <string name="album_artwork_side_back_title">Contracapa</string>
     <string name="album_artwork_view_front">Ver capa</string>
@@ -58,6 +58,25 @@
     <string name="album_artwork_save_failed">Não foi possível salvar a capa. Tente outra imagem.</string>
     <string name="album_artwork_remove_failed">Não foi possível remover a capa. Tente de novo.</string>
     <string name="album_artwork_pick_stale">O álbum mudou enquanto você escolhia uma imagem. Tente de novo.</string>
+
+    <!-- Embedding an image from the device in music files, which is separate from saving it in Sazanami -->
+    <string name="album_artwork_save_in_app">Salvar no Sazanami</string>
+    <string name="album_artwork_preview_embed_note">Grava a imagem nos arquivos de música que você escolher, depois que você os revisar. As imagens salvas no Sazanami não mudam e continuam sendo exibidas no lugar das incorporadas.</string>
+    <string name="album_artwork_embed_local_title_front">Incorporar capa</string>
+    <string name="album_artwork_embed_local_title_back">Incorporar contracapa</string>
+    <string name="album_artwork_embed_local_checking">Verificando a imagem…</string>
+    <string name="album_artwork_embed_local_exact">A imagem é gravada exatamente como é, incluindo os dados que ela contiver, como o local onde uma foto foi tirada.</string>
+    <string name="album_artwork_embed_local_unreadable">Não é possível ler esta imagem, então ela não pode ser incorporada. Nenhum arquivo de música foi alterado. Escolha outra.</string>
+    <string name="album_artwork_embed_local_too_large">Esta imagem é grande demais para ser incorporada. Os limites são 8 MB, 8192 pixels de cada lado e 24 megapixels. Nenhum arquivo de música foi alterado. Escolha uma menor ou salve-a no Sazanami em Gerenciar capas.</string>
+    <string name="album_artwork_embed_local_format">Só é possível incorporar imagens JPEG e PNG que não sejam animadas, e o Sazanami não as converte. Nenhum arquivo de música foi alterado. Escolha outra ou salve esta no Sazanami em Gerenciar capas.</string>
+    <string name="album_artwork_embed_local_incomplete">Esta imagem está incompleta ou tem outros dados anexados, como uma foto com movimento, então não pode ser incorporada com segurança. Nenhum arquivo de música foi alterado. Escolha outra ou salve esta no Sazanami em Gerenciar capas.</string>
+    <string name="album_artwork_embed_local_retry">Tentar novamente</string>
+    <string name="album_artwork_embed_local_close">Fechar</string>
+    <string name="album_back_cover_embed_title">Contracapa incorporada</string>
+    <string name="album_back_cover_embed_body">Grave uma imagem deste dispositivo nos arquivos de música deste álbum como contracapa. São aceitos arquivos MP3 e FLAC que já tenham uma capa incorporada.</string>
+    <string name="album_back_cover_embed_separate">Isto não faz parte das alterações planejadas abaixo. É revisado e confirmado separadamente, e suas alterações não salvas permanecem aqui sem ser aplicadas.</string>
+    <string name="album_back_cover_embed_precedence">Este álbum tem uma contracapa salva no Sazanami, que é exibida no lugar de uma incorporada.</string>
+    <string name="album_back_cover_embed_choose">Escolher imagem da contracapa</string>
 
     <!-- Capas salvas de outro álbum no mesmo lugar (mesmas pastas, mesmo lado) -->
     <string name="album_artwork_occupied_title_front">Substituir a capa de outro álbum?</string>
