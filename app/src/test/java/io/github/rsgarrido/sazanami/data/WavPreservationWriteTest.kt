@@ -246,16 +246,46 @@ class WavPreservationWriteTest {
         }
     }
 
-    @Test fun aTrackNumberIsChangedWithoutTouchingItsNonstandardCopy() {
-        val file = wav("track.wav", format, audio, info(infoItem("itrk", "3"), infoItem("ITRK", "3")), id3())
+    @Test fun aNonstandardCopyOfTheTrackNumberFollowsAnEditedOne() {
+        val other = "itrk" to "Side A\u0000".toByteArray()
+        val file = wav("track.wav", format, audio, info(infoItem("itrk", "3"), other, infoItem("ITRK", "3")), id3())
         val before = file.readBytes()
 
         assertEquals(TagEditorOutcome.SAVED, single(file) { copy(trackNumber = "4") })
 
         assertOnlyMetadataDiffers(before, file)
-        assertInfo(file, infoItem("itrk", "3"), infoItem("ITRK", "4"))
+        // Text that is not a number is not known to be one.
+        assertInfo(file, infoItem("itrk", "4"), other, infoItem("ITRK", "4"))
         assertEquals("4", id3Tag(file).getFirst(FieldKey.TRACK))
         assertEquals("9", id3Tag(file).getFirst(FieldKey.TRACK_TOTAL))
+
+        assertEquals(TagEditorOutcome.SAVED, single(file) { copy(trackNumber = "") })
+        assertInfo(file, other)
+        assertEquals("", repository().readTags(song(file)).trackNumber)
+        assertEquals("9", repository().readTags(song(file)).trackTotal)
+    }
+
+    @Test fun aNonstandardTrackNumberIsNeitherAddedNorChangedByOtherEdits() {
+        val file = wav("no-copy.wav", format, audio, info(infoItem("ITRK", "3")), id3())
+        assertEquals(TagEditorOutcome.SAVED, single(file) { copy(trackNumber = "4") })
+        assertInfo(file, infoItem("ITRK", "4"))
+
+        val conflicting = wav("other-edit.wav", format, audio, info(infoItem("itrk", "7"), infoItem("ITRK", "3")), id3())
+        assertEquals(TagEditorOutcome.SAVED, single(conflicting) { copy(trackTotal = "12") })
+        assertInfo(conflicting, infoItem("itrk", "7"), infoItem("ITRK", "3"))
+    }
+
+    @Test fun aStagedCopyWithAStaleTrackNumberIsNeverCommitted() {
+        val file = wav("stale.wav", format, audio, info(infoItem("itrk", "3"), infoItem("ITRK", "3")), id3())
+        val hooks = object : EmbeddedLyricsWriteHooks {
+            override fun afterStagedWrite(staged: File) {
+                val rebuilt = chunks(staged.readBytes()).map { if (name(it) == "LIST:INFO") info(infoItem("itrk", "3"), infoItem("ITRK", "4")) else it }
+                staged.writeBytes(riff(rebuilt))
+            }
+        }
+        assertUntouched(file) {
+            assertEquals(TagEditorOutcome.ARTWORK_NOT_VERIFIED, single(file, repository(hooks)) { copy(trackNumber = "4") })
+        }
     }
 
     @Test fun conflictingValuesThatWereNotEditedStayAsTheyAre() {
@@ -414,7 +444,7 @@ class WavPreservationWriteTest {
         ).forEach { edit ->
             assertUntouched(file) {
                 val result = writer().writeText(file, identity, mapOf(edit)) { true }
-                assertEquals(ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.VERIFICATION_FAILED), result)
+                assertEquals(ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.VALUE_NOT_STORABLE), result)
             }
         }
         assertUntouched(file) {

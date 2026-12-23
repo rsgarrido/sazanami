@@ -25,6 +25,7 @@ internal fun TagEditorResult.localizedMessage(resources: Resources): String {
         TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE -> R.string.metadata_artwork_existing_unreadable
         TagEditorOutcome.ARTWORK_FORMAT_UNSUPPORTED -> R.string.metadata_artwork_format_unsupported
         TagEditorOutcome.TEXT_LAYOUT_UNSUPPORTED -> R.string.metadata_text_layout_unsupported
+        TagEditorOutcome.VALUE_NOT_STORABLE -> R.string.metadata_value_not_storable
         TagEditorOutcome.ARTWORK_IN_USE -> R.string.metadata_artwork_in_use
         TagEditorOutcome.ARTWORK_NOT_VERIFIED -> R.string.metadata_artwork_not_verified
         TagEditorOutcome.ARTWORK_NOT_SAVED -> R.string.metadata_artwork_not_saved

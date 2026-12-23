@@ -78,9 +78,9 @@ internal fun Tag.toTextMetadata(): AudioMetadata = AudioMetadata(
     artists = allNonBlank(FieldKey.ARTIST),
     album = firstOrNull(FieldKey.ALBUM),
     albumArtists = allNonBlank(FieldKey.ALBUM_ARTIST),
-    trackNumber = firstOrNull(FieldKey.TRACK),
+    trackNumber = partOfSetOrNull(FieldKey.TRACK),
     trackTotal = firstOrNull(FieldKey.TRACK_TOTAL),
-    discNumber = firstOrNull(FieldKey.DISC_NO),
+    discNumber = partOfSetOrNull(FieldKey.DISC_NO),
     discTotal = firstOrNull(FieldKey.DISC_TOTAL),
     date = firstOrNull(FieldKey.YEAR),
     genres = allNonBlank(FieldKey.GENRE),
@@ -99,6 +99,20 @@ private fun Tag.commentOrNull(): String? {
     } catch (_: Exception) {
         null
     }
+}
+
+/**
+ * A track or disc number, or a total. ID3v2 cannot store a total alone: the number beside it is
+ * then zero ([Id3TagEdit]), and there is none to show.
+ */
+internal fun Tag.partOfSetOrNull(fieldKey: FieldKey): String? {
+    val value = firstOrNull(fieldKey)
+    val totalKey = when (fieldKey) {
+        FieldKey.TRACK -> FieldKey.TRACK_TOTAL
+        FieldKey.DISC_NO -> FieldKey.DISC_TOTAL
+        else -> return value
+    }
+    return value?.takeUnless { id3v2TagOrNull() != null && it.toIntOrNull() == 0 && firstOrNull(totalKey) != null }
 }
 
 private fun Tag.firstOrNull(fieldKey: FieldKey): String? = try {

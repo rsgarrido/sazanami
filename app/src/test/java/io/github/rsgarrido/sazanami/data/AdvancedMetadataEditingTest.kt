@@ -2,7 +2,6 @@ package io.github.rsgarrido.sazanami.data
 
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.flac.FlacTag
-import org.jaudiotagger.tag.id3.ID3v24Tag
 import org.jaudiotagger.tag.images.ArtworkFactory
 import org.jaudiotagger.tag.mp4.Mp4Tag
 import org.junit.Assert.assertArrayEquals
@@ -125,26 +124,6 @@ class AdvancedMetadataEditingTest {
         assertEquals(listOf("12"), edits[FieldKey.TRACK_TOTAL]?.values)
         assertEquals(listOf("1"), edits[FieldKey.DISC_NO]?.values)
         assertEquals(listOf("2"), edits[FieldKey.DISC_TOTAL]?.values)
-    }
-
-    @Test
-    fun `advanced edit preserves ID3 artwork and custom frame`() {
-        val artworkBytes = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 1, 2, 3, 0xff.toByte(), 0xd9.toByte())
-        val artwork = ArtworkFactory.getNew().apply {
-            binaryData = artworkBytes
-            mimeType = "image/jpeg"
-            description = "Cover"
-            pictureType = 3
-        }
-        val tag = ID3v24Tag().apply {
-            setField(artwork)
-            setField(FieldKey.CUSTOM1, "keep-custom-frame")
-        }
-
-        applyMetadataTextEdits(tag, mapOf(FieldKey.COMPOSER to edit("Composer")))
-
-        assertArrayEquals(artworkBytes, tag.firstArtwork.binaryData)
-        assertEquals("keep-custom-frame", tag.getFirst(FieldKey.CUSTOM1))
     }
 
     @Test

@@ -169,7 +169,7 @@ class EmbeddedLyricsFileWriterTest {
         assertPayloadEqual(audio, payload(file, EmbeddedLyricsFileFormat.MP3))
     }
 
-    @Test fun mp3WithOnlyAnId3v1TagGainsAnId3v2UsltFrameAndKeepsTheV1Tag() {
+    @Test fun mp3WithOnlyAnId3v1TagGainsAnId3v2UsltFrameBesideItsRepeatedValuesAndKeepsTheV1Tag() {
         // Regression: the fingerprint walked every generic field, which ID3v1 tags do not support,
         // so verification always failed and such files could never be written.
         val file = LyricsAudioFixtures.mp3(music, id3v2 = false)
@@ -186,10 +186,12 @@ class EmbeddedLyricsFileWriterTest {
         assertTrue(result.changed)
         assertFalse(result.replacedExisting)
         assertEquals(listOf(PLAIN), lyricsOf(file))
-        // Nothing but the new lyrics frame: the ID3v1 fields are identical and no other ID3v2 frame appeared.
-        assertEquals(metadata, EmbeddedLyricsFields.fingerprint(file, format, inspection.field))
+        // The ID3v1 fields are identical, and repeated in the tag that would otherwise hide them.
+        val repeated = setOf("TIT2", "TPE1", "TALB", "TYER", "TRCK", "TCON", "COMM")
+        assertEquals(metadata, EmbeddedLyricsFields.fingerprint(file, format, inspection.field, repeated))
         val tag = MetadataTagIO.readTag(file, "mp3") as AbstractID3v2Tag
-        assertEquals(listOf("USLT"), tag.fields.asSequence().map { it.id }.toList())
+        assertEquals(repeated + "USLT", tag.fields.asSequence().map { it.id }.toSet())
+        assertEquals("Synthetic v1 title", tag.getFirst(FieldKey.TITLE))
         val v1After = (org.jaudiotagger.audio.AudioFileIO.readAs(file, "mp3") as org.jaudiotagger.audio.mp3.MP3File).iD3v1Tag
         listOf(FieldKey.TITLE, FieldKey.ARTIST, FieldKey.ALBUM, FieldKey.YEAR, FieldKey.COMMENT, FieldKey.GENRE)
             .forEach { key -> assertEquals(v1Before.getFirst(key), v1After.getFirst(key)) }

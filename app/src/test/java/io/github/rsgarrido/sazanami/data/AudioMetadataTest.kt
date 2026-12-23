@@ -4,7 +4,6 @@ import android.net.Uri
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag
 import org.jaudiotagger.tag.flac.FlacTag
-import org.jaudiotagger.tag.id3.ID3v24Tag
 import org.jaudiotagger.tag.mp4.Mp4Tag
 import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTag
 import org.junit.Assert.assertEquals
@@ -220,9 +219,8 @@ class AudioMetadataTest {
     }
 
     @Test
-    fun `field patches preserve unrelated metadata in each exposed tag family`() {
+    fun `field patches preserve unrelated metadata in each tag family edited in memory`() {
         val tags: List<Tag> = listOf(
-            ID3v24Tag(), // MP3 and AIFF
             FlacTag(),
             Mp4Tag(),
             VorbisCommentTag.createNewTag() // OGG Vorbis

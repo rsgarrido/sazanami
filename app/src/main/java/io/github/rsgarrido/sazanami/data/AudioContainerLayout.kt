@@ -87,9 +87,9 @@ internal class StoredMp4Metadata(val items: Map<String, List<String>>, val other
  *   metadata the file lacked may only follow them. RF64, a RIFF size that does not match the file,
  *   a second INFO or ID3 chunk (which of them applies is not certain), an INFO list that is not a
  *   sequence of items, or data after the tag in an ID3 chunk are refused.
- * - AIFF/AIFC: the `SSND` chunk, and every other chunk in order except the one `ID3 ` chunk;
- *   a lowercase `id3 ` chunk (not read by the tag writer, so two tags would remain), a second
- *   `ID3 ` chunk or a FORM size that does not match the file are refused.
+ * - AIFF/AIFC: the `SSND` chunk, and every other chunk, with its pad byte, except the one ID3
+ *   chunk (`ID3 ` or `id3 `). All chunks keep their order, as in WAV; a second ID3 chunk in
+ *   either spelling, data after the tag in it, or a FORM size that does not match the file are refused.
  * - Ogg Vorbis: compared packet by packet, as pages are renumbered and re-checksummed whenever
  *   the comment header changes size: the identification and setup headers and every audio
  *   packet are identical and in order, each audio packet keeps the granule position (and end of
@@ -112,7 +112,7 @@ internal class AudioContainerLayout(
     val pictureBlocks: Int = 0,
     /** MP3, WAV and AIFF: the size of the ID3v2 tag's content, whether or not a tag reader understands it. */
     val id3Bytes: Long = 0,
-    /** WAV: every chunk in order, metadata included, by identifier and (but for metadata) pad byte. */
+    /** WAV and AIFF: every chunk in order, metadata included, by identifier and (but for metadata) pad byte. */
     val chunkOrder: List<String> = emptyList()
 ) {
     /** The audio occupies the same byte ranges in both files. */
@@ -264,7 +264,7 @@ internal class AudioContainerLayout(
 
         /**
          * Whether [after] carries exactly [before]'s audio and preserved structures. Preserved
-         * structures may be reordered by the tag writer (in WAV, not even that) but never changed,
+         * structures may be reordered by the tag writer (in WAV and AIFF, not even that) but never changed,
          * added or dropped.
          */
         fun contentPreserved(before: File, after: File, kind: AudioContainerKind): Boolean {
@@ -614,19 +614,20 @@ internal class AudioContainerLayout(
             var tags = 0
             var id3Bytes = 0L
             val structure = mutableListOf<String>()
+            val order = mutableListOf<String>()
             iffChunks(input, 12, length, littleEndian = false) { id, body ->
+                order += if (id == "ID3 " || id == "id3 ") id else id + ":" + padByte(input, body)
                 when (id) {
                     "SSND" -> {
                         if (payload != null) throw AudioContainerMismatchException("Several AIFF sound chunks")
                         payload = body
                         structure += "aiff:SSND"
                     }
-                    "ID3 " -> {
+                    "ID3 ", "id3 " -> {
                         if (++tags > 1) throw AudioContainerMismatchException("Several AIFF ID3 chunks")
                         id3Bytes = id3ContentBytes(input, body)
+                        if (dataAfterId3Tag(input, body, id3Bytes)) throw AudioContainerMismatchException("Data after the tag in an AIFF ID3 chunk")
                     }
-                    // Not read by the tag writer, which would add a second tag beside it.
-                    "id3 " -> throw AudioContainerMismatchException("Unsupported AIFF id3 chunk")
                     else -> {
                         if (id == "COMM") commons++
                         structure += "aiff:$id:" + digest(input, body)
@@ -635,7 +636,7 @@ internal class AudioContainerLayout(
             }
             val audio = payload
             if (commons != 1 || audio == null) throw AudioContainerMismatchException("AIFF without one common and sound chunk")
-            return AudioContainerLayout(listOf(audio), structure = structure, id3Bytes = id3Bytes)
+            return AudioContainerLayout(listOf(audio), structure = structure, id3Bytes = id3Bytes, chunkOrder = order)
         }
 
         /** The size the ID3v2 header in the chunk [body] declares for its content; all of [body] without such a header. */
@@ -684,6 +685,53 @@ internal class AudioContainerLayout(
                 if (isWavInfo(input, id, body)) items += infoItems(input, body)
             }
             items
+        }
+
+        /** The text of each INFO item [id], in order, up to its terminator; its bytes are taken as Latin-1. */
+        fun wavInfoTexts(file: File, id: String): List<String> = RandomAccessFile(file, "r").use { input ->
+            val texts = mutableListOf<String>()
+            iffChunks(input, 12, input.length(), littleEndian = true) { chunk, body ->
+                if (isWavInfo(input, chunk, body)) {
+                    val end = body.start + body.length
+                    var position = body.start + 4
+                    while (position + 8 <= end) {
+                        input.seek(position + 4)
+                        val size = input.readIntLittleEndian()
+                        if (size > end - position - 8) throw AudioContainerMismatchException("Invalid WAV INFO item")
+                        if (input.ascii(position, 4) == id) {
+                            texts += String(readBytes(input, FileRegion(position + 8, size)), Charsets.ISO_8859_1).substringBefore('\u0000')
+                        }
+                        position += 8 + size + (size and 1)
+                    }
+                }
+            }
+            texts
+        }
+
+        /**
+         * The ID3v2 tag of an MP3, WAV or AIFF file as stored, with whatever follows it in its
+         * chunk; null for a file without one. [read] refuses the files that have several.
+         */
+        fun id3Tag(file: File, kind: AudioContainerKind): ByteArray? = RandomAccessFile(file, "r").use { input ->
+            var region: FileRegion? = null
+            when (kind) {
+                AudioContainerKind.MP3 -> if (input.length() >= ID3_HEADER_BYTES && input.ascii(0, 3) == "ID3") {
+                    val whole = FileRegion(0, input.length())
+                    region = FileRegion(0, ID3_HEADER_BYTES + id3ContentBytes(input, whole) + id3FooterBytes(input, 0))
+                }
+                AudioContainerKind.WAV, AudioContainerKind.AIFF ->
+                    iffChunks(input, 12, input.length(), littleEndian = kind == AudioContainerKind.WAV) { id, body ->
+                        if ((id == "ID3 " || id == "id3 ") && body.length > 0) region = body
+                    }
+                AudioContainerKind.FLAC, AudioContainerKind.MP4, AudioContainerKind.OGG_VORBIS -> Unit
+            }
+            region?.let { readBytes(input, it) }
+        }
+
+        /** The end of [file], where an ID3v1 tag would be. */
+        fun tail(file: File, bytes: Int): ByteArray = RandomAccessFile(file, "r").use { input ->
+            val count = minOf(input.length(), bytes.toLong())
+            readBytes(input, FileRegion(input.length() - count, count))
         }
 
         /**

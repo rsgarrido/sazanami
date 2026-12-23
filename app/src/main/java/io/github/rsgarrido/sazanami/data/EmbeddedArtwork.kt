@@ -533,7 +533,7 @@ internal class EmbeddedArtworkResolver(private val context: Context) {
             } else {
                 AudioFileIO.readMagic(file)
             }
-            val artwork = audioFile.tag?.firstArtwork ?: return null
+            val artwork = MetadataTagIO.tagOf(audioFile)?.firstArtwork ?: return null
             val bytes = artwork.binaryData?.takeIf { it.isNotEmpty() } ?: return null
             ExtractedArtwork(bytes, artworkExtension(artwork.mimeType))
         } catch (_: Exception) {

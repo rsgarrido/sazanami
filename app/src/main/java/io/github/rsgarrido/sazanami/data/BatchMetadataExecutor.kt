@@ -108,6 +108,11 @@ enum class ExplicitPatchFailureKind {
      * written, and a retry would be refused the same way.
      */
     TEXT_UNSUPPORTED,
+    /**
+     * This file's tags cannot hold one of the values exactly. Nothing was written, and a retry
+     * would be refused the same way.
+     */
+    VALUE_UNSUPPORTED,
     /** A transient problem stopped the journaled write before the file was modified. */
     NOT_WRITTEN,
     /** The file could not be opened for writing; nothing was written. */
@@ -307,7 +312,8 @@ internal fun ExplicitPatchFailureKind?.toTargetStatus(): BatchTargetStatus = whe
     // Retrying cannot help: this file is not changed safely here.
     ExplicitPatchFailureKind.ARTWORK_UNSAFE,
     ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED,
-    ExplicitPatchFailureKind.TEXT_UNSUPPORTED -> BatchTargetStatus.UNSUPPORTED
+    ExplicitPatchFailureKind.TEXT_UNSUPPORTED,
+    ExplicitPatchFailureKind.VALUE_UNSUPPORTED -> BatchTargetStatus.UNSUPPORTED
     ExplicitPatchFailureKind.PLAYBACK_CONFLICT -> BatchTargetStatus.IN_USE
     ExplicitPatchFailureKind.RESTORED -> BatchTargetStatus.RESTORED
     ExplicitPatchFailureKind.PERMISSION_DENIED -> BatchTargetStatus.PERMISSION_DENIED

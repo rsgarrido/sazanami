@@ -14,7 +14,7 @@ import org.jaudiotagger.tag.wav.WavTag
  *
  * - Every value the editor shows and the edit did not change reads the same afterwards. A new
  *   ID3v2 tag hides the values of an ID3v1 tag, for example.
- * - ID3v2: no frame was skipped as a duplicate of one that may occur only once.
+ * - ID3: nothing further here; the frames are compared as stored by [Id3Preservation].
  * - FLAC and Ogg Vorbis: the unedited comments keep their bytes. Text that is not UTF-8 and
  *   comments without a name are converted by the tag writer.
  * - MP4: the unedited items keep their type and bytes, and chapters and other user data remain. The
@@ -30,10 +30,8 @@ internal object UneditedMetadataCheck {
         editedKeys: Set<FieldKey>,
         editedIds: Set<String>
     ): Boolean {
-        val before = MetadataTagIO.readTag(original)
         val edited = editedIds.mapTo(HashSet()) { it.uppercase(Locale.ROOT) }
-        return shownValues(before) - editedKeys == shownValues(MetadataTagIO.readTag(staged)) - editedKeys &&
-            noFrameSkipped(before, editedIds) &&
+        return shownValuesPreserved(original, staged, editedKeys) &&
             when (kind) {
                 AudioContainerKind.FLAC,
                 AudioContainerKind.OGG_VORBIS -> vorbisPreserved(original, staged, kind, edited)
@@ -43,6 +41,10 @@ internal object UneditedMetadataCheck {
                 AudioContainerKind.AIFF -> true
             }
     }
+
+    /** Whether both files show the same values for every field but [editedKeys]. */
+    fun shownValuesPreserved(original: File, staged: File, editedKeys: Set<FieldKey> = emptySet()): Boolean =
+        shownValues(MetadataTagIO.readTag(original)) - editedKeys == shownValues(MetadataTagIO.readTag(staged)) - editedKeys
 
     private fun shownValues(tag: Tag?): Map<FieldKey, List<String>> {
         val shown = when (tag) {
@@ -71,10 +73,6 @@ internal object UneditedMetadataCheck {
             FieldKey.BPM to listOfNotNull(shown.bpm)
         )
     }
-
-    /** The reader keeps the first of several frames and names the skipped ones; an edited field replaces them all. */
-    private fun noFrameSkipped(tag: Tag?, editedIds: Set<String>): Boolean =
-        tag?.id3v2TagOrNull()?.getDuplicateFrameId().orEmpty().split(';').all { it.isBlank() || it in editedIds }
 
     private fun vorbisPreserved(original: File, staged: File, kind: AudioContainerKind, edited: Set<String>): Boolean {
         val before = AudioContainerLayout.vorbisComments(original, kind)

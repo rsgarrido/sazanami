@@ -44,6 +44,12 @@ enum class TagEditorOutcome(val successful: Boolean = false) {
     /** [ARTWORK_FORMAT_UNSUPPORTED] for an edit of text alone, which is written the same way. */
     TEXT_LAYOUT_UNSUPPORTED,
 
+    /**
+     * The file's tags cannot hold one of the entered values exactly (a month without a day in
+     * ID3v2.3, for example), so it was neither changed to fit nor written.
+     */
+    VALUE_NOT_STORABLE,
+
     // The following apply to every edit, with or without artwork.
 
     /** A playback source holds the file (playing, paused or preloaded); nothing was written. */

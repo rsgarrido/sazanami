@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * A music file's tags are only changed by the journaled commit. The tag writer is reached through
  * one object, which is opened for writing only on a private copy: the two writers that own such
- * copies are the only ones that call `write()` on it.
+ * copies are the only ones that call `write()` on it, or that rewrite an ID3 tag in one.
  */
 class MetadataWriteArchitectureTest {
     private val root = listOf(
@@ -32,6 +32,17 @@ class MetadataWriteArchitectureTest {
 
     @Test fun wavFilesAreRebuiltOnlyInTheJournaledWritersPrivateCopy() {
         assertEquals(setOf("data/ArtworkMetadataFileWriter.kt"), filesMatching("""\bWavMetadataWriter\s*\.\s*write\("""))
+    }
+
+    @Test fun id3TagsAreRewrittenOnlyInTheJournaledWritersPrivateCopies() {
+        assertEquals(
+            setOf("data/ArtworkMetadataFileWriter.kt", "data/EmbeddedLyricsFileWriter.kt"),
+            filesMatching("""\bId3FileWriter\s*\.\s*write\w+\(""")
+        )
+        assertEquals(
+            setOf("data/Id3FileWriter.kt", "data/WavMetadataWriter.kt"),
+            filesMatching("""\bIffFileRebuilder\s*\.\s*rebuild\(""")
+        )
     }
 
     @Test fun onlyTheJournaledWritersWriteAnOpenedTag() {

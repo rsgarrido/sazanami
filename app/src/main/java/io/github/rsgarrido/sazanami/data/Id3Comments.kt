@@ -15,38 +15,47 @@ internal fun Tag.id3v2TagOrNull(): AbstractID3v2Tag? =
 
 /**
  * Which ID3v2 comment frame is the song's comment. A tag may hold several, told apart by their
- * description: applications keep their own values there (iTunes volume normalization and gapless
- * playback, MediaMonkey fields), and the tag library reads, replaces and deletes all of them as
- * one field. The comment is the frame without a description, otherwise the first described one that
- * is not an application's; editing the comment leaves every other frame as it is.
+ * language and description: the same comment may exist in several languages, and applications keep
+ * their own values there (iTunes volume normalization and gapless playback, MediaMonkey and
+ * MusicMatch fields). The tag library reads all of them as one field.
+ *
+ * The comment is the first frame without a description that has text, with any other such frame in
+ * its language; without one, it is the first described frame that is not an application's. Editing
+ * the comment leaves every other frame as it is.
  */
 internal object Id3Comments {
-    private val APPLICATION_PREFIXES = listOf("iTun", "Songs-DB")
+    private val APPLICATION_PREFIXES = listOf("iTun", "Songs-DB", "MusicMatch")
+
+    /** One comment frame, as far as choosing among them needs. */
+    class Candidate(val language: String, val description: String, val text: String)
+
+    /** The positions in [candidates], which are in the order the tag stores them, that make up the comment. */
+    fun chosen(candidates: List<Candidate>): List<Int> {
+        val undescribed = candidates.indices.filter { candidates[it].description.isBlank() }
+        if (undescribed.isEmpty()) {
+            return candidates.indices.filterNot { isApplications(candidates[it].description) }.take(1)
+        }
+        val shown = undescribed.firstOrNull { candidates[it].text.isNotBlank() } ?: undescribed.first()
+        return undescribed.filter { candidates[it].language.equals(candidates[shown].language, ignoreCase = true) }
+    }
 
     /** The frames of [tag] that make up its comment, as stored in it. */
     fun of(tag: AbstractID3v2Tag): List<TagField> {
         val frames = tag.getFields(FieldKey.COMMENT).toList()
-        return frames.filter { description(it).isBlank() }.ifEmpty {
-            frames.filterNot(::isApplications).take(1)
-        }
+        return chosen(frames.map(::candidate)).map(frames::get)
     }
 
-    fun textOf(tag: AbstractID3v2Tag): List<String> = of(tag).map { (it as? TagTextField)?.content.orEmpty() }
-
-    /** Replaces the comment of [tag] with [text]; null removes it. */
-    fun set(tag: AbstractID3v2Tag, text: String?) {
-        val replaced = of(tag)
-        val kept = tag.getFields(FieldKey.COMMENT).filter { field -> replaced.none { it === field } }
-        tag.deleteField(FieldKey.COMMENT)
-        if (text != null) tag.setField(FieldKey.COMMENT, text)
-        kept.forEach { tag.addField(it) }
-    }
+    fun textOf(tag: AbstractID3v2Tag): List<String> = of(tag).map(::text)
 
     fun isCommentFrame(field: TagField): Boolean = (field as? AbstractID3v2Frame)?.body is FrameBodyCOMM
 
-    private fun isApplications(field: TagField): Boolean =
-        APPLICATION_PREFIXES.any { description(field).startsWith(it, ignoreCase = true) }
+    private fun candidate(field: TagField): Candidate {
+        val body = (field as? AbstractID3v2Frame)?.body as? FrameBodyCOMM
+        return Candidate(body?.language.orEmpty(), body?.description.orEmpty(), text(field).trimEnd('\u0000'))
+    }
 
-    private fun description(field: TagField): String =
-        ((field as? AbstractID3v2Frame)?.body as? FrameBodyCOMM)?.description.orEmpty()
+    private fun text(field: TagField): String = (field as? TagTextField)?.content.orEmpty()
+
+    private fun isApplications(description: String): Boolean =
+        APPLICATION_PREFIXES.any { description.startsWith(it, ignoreCase = true) }
 }

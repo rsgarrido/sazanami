@@ -443,24 +443,30 @@ class JournaledTextWriteTest {
         listOf(junk, lists).forEach(::assertLayoutRefused)
     }
 
-    @Test fun anId3v2TagIsNotCreatedWhereItWouldHideTheValuesOfAnId3v1Tag() {
-        val file = LyricsAudioFixtures.mp3(music, "v1-only.mp3", id3v2 = false)
-        val tags = repository().readTags(song(file))
-        assertUntouched(file) { assertEquals(BatchTargetStatus.UNSUPPORTED, saveBatch(file).failureKind.toTargetStatus()) }
+    @Test fun anId3v2TagCreatedBesideAnId3v1TagHidesNoneOfItsValues() {
+        val single = LyricsAudioFixtures.mp3(music, "v1-only-single.mp3", id3v2 = false)
+        val batch = LyricsAudioFixtures.mp3(music, "v1-only-batch.mp3", id3v2 = false)
+        val tags = repository().readTags(song(single))
 
-        // The single editor offers every value it shows: saved with all of them, or not at all.
-        val saved = saveSingle(file).wasSuccessful
-        assertEquals(if (saved) tags.copy(title = "Edited title") else tags, repository().readTags(song(file)))
+        assertEquals(TagEditorOutcome.SAVED, saveSingle(single).outcome)
+        assertTrue(saveBatch(batch).wasSuccessful)
+
+        listOf(single, batch).forEach { assertEquals(it.name, tags.copy(title = "Edited title"), repository().readTags(song(it))) }
     }
 
-    @Test fun aFrameTheTagReaderSkippedAsADuplicateIsNotDropped() {
-        fun file(name: String) = LyricsAudioFixtures.mp3(
-            music, name,
+    @Test fun aFrameTheTagReaderSkippedAsADuplicateIsKeptUnlessItsFieldIsEdited() {
+        val file = LyricsAudioFixtures.mp3(
+            music, "duplicate.mp3",
             frames = LyricsAudioFixtures.defaultId3Frames(4) + LyricsAudioFixtures.id3Text(4, "TALB", "Another album")
         )
-        assertNotVerified(file("duplicate.mp3"))
+        fun albums() = Id3StoredTag.parse(AudioContainerLayout.id3Tag(file, AudioContainerKind.MP3)!!).frames
+            .filter { it.id == "TALB" }.map { Id3Text.firstValue(it.content) }
+
+        assertEquals(TagEditorOutcome.SAVED, saveSingle(file).outcome)
+        assertEquals(listOf("Synthetic Album", "Another album"), albums())
         // Editing that very field replaces both.
-        assertEquals(TagEditorOutcome.SAVED, saveSingle(file("replaced.mp3")) { copy(album = "New album") }.outcome)
+        assertEquals(TagEditorOutcome.SAVED, saveSingle(file) { copy(album = "New album") }.outcome)
+        assertEquals(listOf("New album"), albums())
     }
 
     @Test fun vorbisCommentsTheTagWriterWouldConvertAreRefused() {
@@ -554,7 +560,8 @@ class JournaledTextWriteTest {
 
     @Test fun aBatchReportsEachFileAndContinuesPastTheOnesItRefuses() {
         val first = LyricsAudioFixtures.mp3(music, "first.mp3")
-        val refused = LyricsAudioFixtures.mp3(music, "refused.mp3", id3v2 = false)
+        // A header flag that is not defined.
+        val refused = LyricsAudioFixtures.mp3(music, "refused.mp3", version = 3).apply { writeBytes(readBytes().also { it[5] = 0x10 }) }
         val playing = LyricsAudioFixtures.mp3(music, "playing.mp3")
         val last = LyricsAudioFixtures.flac(music, "last.flac")
         val songs = listOf(first, refused, playing, last).map(::song)

@@ -262,9 +262,15 @@ class ArtworkContainerCompatibilityTest {
         assertArrayEquals(REPLACEMENT, pictures(file).single().data)
     }
 
-    @Test fun aLowercaseAiffId3ChunkTheTagWriterDoesNotReadIsRefused() {
+    @Test fun aLowercaseAiffId3ChunkIsEditedUnderItsOwnIdentifier() {
         val file = ArtworkContainerFixtures.aiff(music, id3 = null, extraChunks = listOf("id3 " to ArtworkContainerFixtures.defaultId3()))
-        assertRefused(file, ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
+        val ids = ArtworkContainerFixtures.chunks(file, littleEndian = false).map { it.first }
+
+        assertEquals(ArtworkWriteResult.Written, write(file))
+
+        assertEquals(ids, ArtworkContainerFixtures.chunks(file, littleEndian = false).map { it.first })
+        assertEquals(listOf(3, 4, 6), pictures(file).map { it.pictureType })
+        assertArrayEquals(REPLACEMENT, pictures(file).first().data)
     }
 
     @Test fun aStagedAiffWhoseSoundChangedIsNeverCommitted() {

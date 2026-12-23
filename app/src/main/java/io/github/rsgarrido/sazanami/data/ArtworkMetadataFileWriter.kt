@@ -35,15 +35,21 @@ internal enum class ArtworkWriteRefusal(
 
     /**
      * The container, or this file's layout of it, is not one whose audio can be proven unchanged
-     * by a write ([AudioContainerLayout]).
+     * by a write ([AudioContainerLayout]); or its ID3 tag is not one that can be written back
+     * exactly ([Id3StoredTag]), or the file would outgrow its container.
      */
     UNSUPPORTED_FORMAT(false),
 
     /**
+     * The file's tags cannot hold a value exactly as it was entered ([Id3TagEdit],
+     * [WavMetadataWriter.canStore]). Another value may be possible.
+     */
+    VALUE_NOT_STORABLE(false),
+
+    /**
      * The edited private copy did not hold exactly the intended change (text, cover, every
      * other picture in order, all other metadata, and the audio), as the tag writer cannot keep
-     * something the file holds, or the file cannot store a value exactly
-     * ([WavMetadataWriter.canStore]). The same edit would fail again.
+     * something the file holds. The same edit would fail again.
      */
     VERIFICATION_FAILED(false),
 
@@ -94,17 +100,20 @@ internal sealed class ArtworkWriteResult {
  * [AudioContainerLayout] can prove unchanged ([AudioContainerKind]: MP3, FLAC, MP4/M4A, WAV,
  * AIFF and Ogg Vorbis); any other change is refused. WAV, AIFF and Ogg files, and every file whose
  * text alone is edited, are inspected before any copy is made, so a layout the check cannot follow
- * is refused as unsupported. A WAV file is rebuilt from its own chunks ([WavMetadataWriter]) and
- * every other one is written by the tag library. A file with pictures the tag
- * reader skipped is refused before its private copy is edited ([EmbeddedPictureSafeguard]), and an
- * edit of text is also held to what the tag reader cannot show ([UneditedMetadataCheck]).
+ * is refused as unsupported. The ID3 tags of MP3, WAV and AIFF files are edited frame by frame as
+ * they are stored ([Id3TagEdit], [Id3FileWriter], [WavMetadataWriter]); every other tag is written by
+ * the tag library. A file with pictures the tag reader skipped is refused before its private copy
+ * is edited ([EmbeddedPictureSafeguard]). Every edit of an ID3 tag, and of text in any other, is
+ * also held to what the tag reader cannot show ([Id3Preservation], [UneditedMetadataCheck]).
  *
  * Blocking; call off the main thread.
  */
 internal class ArtworkMetadataFileWriter(
     workRoot: File,
     hooks: EmbeddedLyricsWriteHooks = EmbeddedLyricsWriteHooks.NONE,
-    private val playback: PlaybackFileUsage = PlaybackFileUsage.shared
+    private val playback: PlaybackFileUsage = PlaybackFileUsage.shared,
+    /** The largest WAV or AIFF file to write, if less than the container allows; for tests. */
+    private val maximumIffSize: Long = Long.MAX_VALUE
 ) {
     private val logger = Logger.getLogger(ArtworkMetadataFileWriter::class.java.name)
     private val commit = JournaledFileCommit(workRoot, hooks, playback)
@@ -194,7 +203,8 @@ internal class ArtworkMetadataFileWriter(
 
         override fun apply(tag: Tag): Boolean = true
 
-        override fun verify(tag: Tag?): Boolean = expected != null && tag != null && signatures(tag) == expected
+        /** Without a tag there are no pictures: clearing the text of a file without one stores none. */
+        override fun verify(tag: Tag?): Boolean = expected != null && tag?.let(::signatures).orEmpty() == expected
 
         private fun signatures(tag: Tag) = EmbeddedPictureInventory.list(tag).map { "${it.signature}|${it.mimeType}" }
     }
@@ -251,7 +261,7 @@ internal class ArtworkMetadataFileWriter(
             ?: return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
         if (!layoutSupported(file, format, operation)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
         if (format == AudioContainerKind.WAV && !WavMetadataWriter.canStore(textEdits)) {
-            return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.VERIFICATION_FAILED)
+            return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.VALUE_NOT_STORABLE)
         }
         val playbackKeys = PlaybackFileUsage.keys(identity.contentUri.ifBlank { null }, file)
         if (playback.isHeld(playbackKeys)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.PLAYBACK_CONFLICT)
@@ -273,12 +283,24 @@ internal class ArtworkMetadataFileWriter(
                 }
                 val tag = target.tag
                 pictures.inspect(tag)
-                applyMetadataTextEdits(tag, textEdits)
+                val id3 = if (format.holdsId3) tag.id3v2TagOrNull() ?: throw AudioContainerMismatchException("No ID3v2 tag") else null
+                val picturesBefore = id3?.let(EmbeddedPictureInventory::id3PictureFrames).orEmpty()
+                if (id3 == null) applyMetadataTextEdits(tag, textEdits)
                 if (!pictures.apply(tag)) {
                     refusal = pictures.refusal
                     return false
                 }
-                if (tag is WavTag) WavMetadataWriter.write(staged, tag.getID3Tag(), textEdits) else target.write()
+                if (id3 == null) {
+                    target.write()
+                    return true
+                }
+                // The library's tag only says which pictures to keep; it is never written.
+                val id3Edit = Id3TagEdit(textEdits, Id3PictureChange(picturesBefore, EmbeddedPictureInventory.id3PictureFrames(id3)))
+                when (format) {
+                    AudioContainerKind.WAV -> WavMetadataWriter.write(staged, id3Edit, textEdits, maximumIffSize)
+                    AudioContainerKind.AIFF -> Id3FileWriter.writeAiff(staged, id3Edit, maximumIffSize)
+                    else -> Id3FileWriter.writeMp3(staged, id3Edit)
+                }
                 return true
             }
 
@@ -287,7 +309,12 @@ internal class ArtworkMetadataFileWriter(
                     pictures.verify(MetadataTagIO.readTag(staged)) &&
                     AudioContainerLayout.contentPreserved(original, staged, format) &&
                     unrelatedMetadataPreserved(original, staged, format, textEdits.keys) &&
-                    (textEdits.isEmpty() ||
+                    (!format.holdsId3 ||
+                        Id3Preservation.preserved(
+                            original, staged, format, textEdits.keys, pictures = operation == JournaledWriteOperation.ARTWORK
+                        )) &&
+                    (format != AudioContainerKind.WAV || trackCopiesFollowed(original, staged, textEdits[FieldKey.TRACK])) &&
+                    (textEdits.isEmpty() && !format.holdsId3 ||
                         UneditedMetadataCheck.preserved(original, staged, format, textEdits.keys, editedFieldIds(original, staged, textEdits.keys)))
             }
 
@@ -328,8 +355,13 @@ internal class ArtworkMetadataFileWriter(
                         ArtworkWriteRefusal.WRITE_FAILED
                     }
                     JournaledCommitProblem.CANCELLED -> ArtworkWriteRefusal.CANCELLED
-                    JournaledCommitProblem.WORK_FAILED,
-                    JournaledCommitProblem.STAGING_FAILED -> ArtworkWriteRefusal.WRITE_FAILED
+                    JournaledCommitProblem.STAGING_FAILED -> when (result.cause) {
+                        // About the file or the value, and not a failure that may pass.
+                        is AudioContainerMismatchException -> ArtworkWriteRefusal.UNSUPPORTED_FORMAT
+                        is MetadataValueNotStorableException -> ArtworkWriteRefusal.VALUE_NOT_STORABLE
+                        else -> ArtworkWriteRefusal.WRITE_FAILED
+                    }
+                    JournaledCommitProblem.WORK_FAILED -> ArtworkWriteRefusal.WRITE_FAILED
                 }
             )
         }
@@ -408,7 +440,8 @@ internal class ArtworkMetadataFileWriter(
          * comparison the lyrics writer makes, with the fields the edited keys are stored in (in
          * either file) and the picture fields left out. Fields are excluded by their identifier,
          * as the text editor replaces every field a key is stored in, except for ID3v2 comments:
-         * only the frames that are the song's comment are ([Id3Comments]).
+         * only the frames that are the song's comment are ([Id3Comments]). The frames a new ID3v2
+         * tag repeats an ID3v1 tag in are left to [Id3Preservation].
          */
         fun unrelatedMetadataPreserved(
             original: File,
@@ -417,10 +450,13 @@ internal class ArtworkMetadataFileWriter(
             editedKeys: Set<FieldKey>
         ): Boolean {
             val touched = editedFieldIds(original, staged, editedKeys)
+            val promoted = Id3Preservation.promotedIds(original, format)
             val exclusion: (Tag) -> (TagField) -> Boolean = { tag ->
                 val comments = if (FieldKey.COMMENT in editedKeys) tag.id3v2TagOrNull()?.let(Id3Comments::of).orEmpty() else emptyList()
                 val excluded = { field: TagField ->
-                    if (Id3Comments.isCommentFrame(field)) {
+                    if (field.id in promoted) {
+                        true
+                    } else if (Id3Comments.isCommentFrame(field)) {
                         comments.any { it === field }
                     } else {
                         field.id in touched || isPictureField(field, format)
@@ -437,20 +473,41 @@ internal class ArtworkMetadataFileWriter(
          * The WAV INFO items other than the edited fields are byte for byte the same and in the
          * same order, and an edited field has one item at most. An item that is re-encoded, merged,
          * moved or dropped is detected, as the comparison does not go through the tag reader.
+         * Copies of an edited track number are left to [trackCopiesFollowed].
          */
         private fun wavInfoPreserved(original: File, staged: File, editedKeys: Set<FieldKey>): Boolean {
             val edited = editedKeys.filter { it in wavInfoFieldKeys }
                 .mapNotNull { key -> WavInfoIdentifier.getByFieldKey(key)?.code }
                 .toSet()
+            val left = if (FieldKey.TRACK in editedKeys) edited + WavMetadataWriter.TRACK_COPY else edited
             val after = AudioContainerLayout.wavInfoItems(staged)
-            return AudioContainerLayout.wavInfoItems(original).filter { (id, _) -> id !in edited } ==
-                after.filter { (id, _) -> id !in edited } &&
+            return AudioContainerLayout.wavInfoItems(original).filter { (id, _) -> id !in left } ==
+                after.filter { (id, _) -> id !in left } &&
                 edited.all { code -> after.count { (id, _) -> id == code } <= 1 }
+        }
+
+        /**
+         * Whether every nonstandard copy of the track number holds what [track] set, or is gone if
+         * it cleared the number, and any other text under that identifier is byte for byte the same.
+         */
+        private fun trackCopiesFollowed(original: File, staged: File, track: MetadataTextEdit?): Boolean {
+            // Compared with the unedited items.
+            if (track == null) return true
+            val before = AudioContainerLayout.wavInfoTexts(original, WavMetadataWriter.TRACK_COPY)
+            val expected = before.mapNotNull { text ->
+                if (!WavMetadataWriter.isTrackNumber(text)) text else if (track.isClear) null else track.values.single()
+            }
+            fun others(file: File) = AudioContainerLayout.wavInfoItems(file).filter { (id, _) -> id == WavMetadataWriter.TRACK_COPY }
+                .map { (_, content) -> content }
+                .zip(AudioContainerLayout.wavInfoTexts(file, WavMetadataWriter.TRACK_COPY))
+                .filter { (_, text) -> !WavMetadataWriter.isTrackNumber(text) }
+            return AudioContainerLayout.wavInfoTexts(staged, WavMetadataWriter.TRACK_COPY) == expected && others(original) == others(staged)
         }
 
         /** The identifiers of the fields [keys] are stored in, in either file. */
         private fun editedFieldIds(original: File, staged: File, keys: Set<FieldKey>): Set<String> =
-            editedFieldIds(MetadataTagIO.readTag(original), keys) + editedFieldIds(MetadataTagIO.readTag(staged), keys)
+            editedFieldIds(MetadataTagIO.readTag(original), keys) + editedFieldIds(MetadataTagIO.readTag(staged), keys) +
+                if (AudioContainerKind.forExtension(original.extension)?.holdsId3 == true) Id3Fields.edited(keys) else emptySet()
 
         private fun editedFieldIds(read: Tag?, keys: Set<FieldKey>): Set<String> {
             // A WAV file's ID3 chunk receives the edits, whichever tag the reader makes active.

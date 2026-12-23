@@ -4,7 +4,6 @@ import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.flac.FlacTag
 import org.jaudiotagger.tag.id3.ID3v1Tag
 import org.jaudiotagger.tag.id3.ID3v22Tag
-import org.jaudiotagger.tag.id3.ID3v23Frame
 import org.jaudiotagger.tag.id3.ID3v23Tag
 import org.jaudiotagger.tag.id3.ID3v24Frame
 import org.jaudiotagger.tag.id3.ID3v24Tag
@@ -15,6 +14,7 @@ import org.jaudiotagger.tag.mp4.Mp4Tag
 import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /** The replacement policy on in-memory tags: which single field receives lyrics, or why none. */
@@ -91,18 +91,19 @@ class EmbeddedLyricsFieldsTest {
         assertEquals(EmbeddedLyricsWriteProblem.AMBIGUOUS_EXISTING_LYRICS, problem(EmbeddedLyricsFields.plan(two, mp4, false)))
     }
 
-    @Test fun applyingChangesOnlyTheChosenFieldAndUsesUnicode() {
+    @Test fun anId3ChangeNamesTheChosenFrameAmongThoseTheTagLists() {
         val tag = ID3v24Tag().uslt("jpn", "", "日本語").uslt("XXX", "", "Old")
-        val field = ready(EmbeddedLyricsFields.plan(tag, mp3, false)).field
-        EmbeddedLyricsFields.apply(tag, field, "新しい歌詞")
-        assertEquals("新しい歌詞", EmbeddedLyricsFields.textOf(tag, field))
-        assertEquals("日本語", EmbeddedLyricsFields.textOf(tag, EmbeddedLyricsField.Id3Uslt("jpn", "", true)))
+        val field = ready(EmbeddedLyricsFields.plan(tag, mp3, false)).field as EmbeddedLyricsField.Id3Uslt
+        val change = EmbeddedLyricsFields.id3Change(tag, field, "新しい歌詞")
+        assertEquals(1, change.position)
+        assertEquals("XXX", change.language)
+        assertEquals("新しい歌詞", change.text)
 
-        val v23 = ID3v23Tag()
-        val created = ready(EmbeddedLyricsFields.plan(v23, mp3, false)).field
-        EmbeddedLyricsFields.apply(v23, created, "Ünïcode")
-        val frame = v23.getFields(FieldKey.LYRICS).single() as ID3v23Frame
-        assertEquals(TextEncoding.UTF_16, (frame.body as FrameBodyUSLT).textEncoding)
-        assertEquals("Ünïcode", EmbeddedLyricsFields.textOf(v23, created))
+        for (without in listOf(null, ID3v1Tag(), ID3v23Tag())) {
+            val created = ready(EmbeddedLyricsFields.plan(without, mp3, false)).field as EmbeddedLyricsField.Id3Uslt
+            assertNull(EmbeddedLyricsFields.id3Change(without, created, "Ünïcode").position)
+        }
+        // Lyrics that appeared after planning are not replaced, nor added to.
+        assertThrows(IllegalStateException::class.java) { EmbeddedLyricsFields.id3Change(tag, field.copy(replacesExisting = false), "New") }
     }
 }

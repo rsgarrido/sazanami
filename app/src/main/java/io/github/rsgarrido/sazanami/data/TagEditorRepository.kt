@@ -264,6 +264,7 @@ class TagEditorRepository internal constructor(
                 ArtworkWriteRefusal.NO_FRONT_COVER -> TagEditorOutcome.ARTWORK_AMBIGUOUS
                 ArtworkWriteRefusal.UNREADABLE_PICTURE -> TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE
                 ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> unsupported
+                ArtworkWriteRefusal.VALUE_NOT_STORABLE -> TagEditorOutcome.VALUE_NOT_STORABLE
                 ArtworkWriteRefusal.VERIFICATION_FAILED -> TagEditorOutcome.ARTWORK_NOT_VERIFIED
                 ArtworkWriteRefusal.PLAYBACK_CONFLICT -> TagEditorOutcome.ARTWORK_IN_USE
                 ArtworkWriteRefusal.PERMISSION_DENIED -> TagEditorOutcome.PERMISSION_DENIED
@@ -448,6 +449,11 @@ class TagEditorRepository internal constructor(
             )
             ArtworkWriteRefusal.UNREADABLE_PICTURE -> unreadableTagContent()
             ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> unsupported
+            ArtworkWriteRefusal.VALUE_NOT_STORABLE -> ExplicitMetadataPatchResult(
+                false,
+                "This file's tags can't store one of these values exactly, so nothing was written.",
+                ExplicitPatchFailureKind.VALUE_UNSUPPORTED
+            )
             ArtworkWriteRefusal.VERIFICATION_FAILED -> ExplicitMetadataPatchResult(
                 false,
                 "The change could not be verified on a private copy, so nothing was written.",
@@ -599,6 +605,8 @@ class TagEditorRepository internal constructor(
             ArtworkWriteRefusal.UNREADABLE_PICTURE -> FrontArtworkEmbedResult.UNREADABLE_PICTURE
             ArtworkWriteRefusal.NO_FRONT_COVER -> FrontArtworkEmbedResult.NO_FRONT_COVER
             ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> FrontArtworkEmbedResult.UNSUPPORTED_FORMAT
+            // No text is edited here.
+            ArtworkWriteRefusal.VALUE_NOT_STORABLE,
             ArtworkWriteRefusal.VERIFICATION_FAILED -> FrontArtworkEmbedResult.NOT_VERIFIED
             ArtworkWriteRefusal.PLAYBACK_CONFLICT -> FrontArtworkEmbedResult.PLAYBACK_CONFLICT
             ArtworkWriteRefusal.FILE_CHANGED -> FrontArtworkEmbedResult.FILE_CHANGED
@@ -686,7 +694,7 @@ class TagEditorRepository internal constructor(
 
     private fun textUnsupportedLayout() = ExplicitMetadataPatchResult(
         false,
-        "This file's audio can't be proven unchanged by a write, so nothing was written.",
+        "This file's audio and other tags can't be proven unchanged by a write, so nothing was written.",
         ExplicitPatchFailureKind.TEXT_UNSUPPORTED
     )
 
@@ -697,7 +705,8 @@ class TagEditorRepository internal constructor(
         if (edits.isEmpty()) return true
 
         return try {
-            val writtenTag = MetadataTagIO.readTag(file) ?: return false
+            // Nothing is stored where there is no tag.
+            val writtenTag = MetadataTagIO.readTag(file) ?: return edits.values.all { it.isClear }
             edits.all { (fieldKey, edit) ->
                 if (writtenTag is WavTag) {
                     tagValuesMatch(writtenTag.getID3Tag(), fieldKey, edit.values) &&
@@ -725,6 +734,10 @@ class TagEditorRepository internal constructor(
             val comments = Id3Comments.textOf(id3).map { value -> value.trim().trimEnd('\u0000').trim() }
             return if (expectedValues.all(String::isEmpty)) comments == expectedValues
             else comments.filter(String::isNotEmpty) == expectedValues
+        }
+        if (fieldKey in Id3Fields.PARTS_OF_SET && id3 != null) {
+            // Its frame also holds the other half, and remains if only that one is left.
+            return listOfNotNull(id3.partOfSetOrNull(fieldKey)) == expectedValues
         }
         val rawValues = try {
             tag.getAll(fieldKey).map { value -> value.trim().trimEnd('\u0000').trim() }
@@ -1007,18 +1020,15 @@ internal val metadataWritableExtensions = setOf(
 )
 
 /**
- * Applies [edits] to [tag] in memory. Of a WAV file only the ID3 tag is changed here: an explicit
- * edit intentionally updates both common representations, but the INFO list is edited in the file,
- * item by item, by [WavMetadataWriter]. Only requested fields are synchronized; unrelated conflicts
- * survive.
+ * Applies [edits] to [tag] in memory: that of a FLAC, Ogg Vorbis or MP4 file. ID3 tags and WAV
+ * INFO lists are edited in the file, as they are stored ([Id3TagEdit], [WavMetadataWriter]).
  */
 internal fun applyMetadataTextEdits(
     tag: Tag,
     edits: Map<FieldKey, MetadataTextEdit>
 ) {
-    val edited = if (tag is WavTag) tag.getID3Tag() else tag
     edits.forEach { (fieldKey, value) ->
-        applyMetadataTextEdit(edited, fieldKey, value)
+        applyMetadataTextEdit(tag, fieldKey, value)
     }
 }
 
@@ -1027,12 +1037,6 @@ private fun applyMetadataTextEdit(tag: Tag, fieldKey: FieldKey, edit: MetadataTe
         // MP4 merges each half into the existing trkn/disk atom. Deleting first would discard
         // the untouched track/disc number or total before Jaudiotagger can preserve it.
         tag.setField(fieldKey, edit.values.single())
-        return
-    }
-
-    val id3 = tag.id3v2TagOrNull()
-    if (fieldKey == FieldKey.COMMENT && id3 != null) {
-        Id3Comments.set(id3, if (edit.isClear) null else edit.values.single())
         return
     }
 

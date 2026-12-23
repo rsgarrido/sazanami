@@ -76,7 +76,8 @@ class BatchArtworkRetryTest {
         listOf(
             ExplicitPatchFailureKind.ARTWORK_UNSAFE,
             ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED,
-            ExplicitPatchFailureKind.TEXT_UNSUPPORTED
+            ExplicitPatchFailureKind.TEXT_UNSUPPORTED,
+            ExplicitPatchFailureKind.VALUE_UNSUPPORTED
         ).forEach { kind ->
             val refused = resultFor(kind)
             assertEquals(BatchTargetStatus.UNSUPPORTED, refused.status)
