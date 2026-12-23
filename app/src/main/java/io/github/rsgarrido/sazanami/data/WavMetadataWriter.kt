@@ -58,6 +58,27 @@ internal object WavMetadataWriter {
             (edit.values.size <= 1 || infoCode(key) == null || edit.values.none { ';' in it })
     }
 
+    /** An item of an INFO list: its identifier and its content, as they are stored. */
+    class StoredInfoItem(val code: String, val content: ByteArray)
+
+    /** The items of the INFO list [body], whose type comes first, in order; what is not one is an error, as in an edit. */
+    fun storedItems(body: ByteArray): List<StoredInfoItem> {
+        val items = mutableListOf<StoredInfoItem>()
+        var position = 4
+        while (position < body.size && !isPadding(body, position)) {
+            if (body.size - position < IffChunk.HEADER_BYTES) throw AudioContainerMismatchException("Data after the WAV INFO items")
+            val size = ByteBuffer.wrap(body, position + 4, 4).order(ByteOrder.LITTLE_ENDIAN).getInt()
+            val content = position + IffChunk.HEADER_BYTES
+            if (size < 0 || size > body.size - content) throw AudioContainerMismatchException("Truncated WAV INFO item")
+            items += StoredInfoItem(String(body, position, 4, Charsets.ISO_8859_1), body.copyOfRange(content, content + size))
+            position = minOf(content + size + size % 2, body.size)
+        }
+        return items
+    }
+
+    /** The identifier of the INFO items that hold [key]; null where the list has none for it. */
+    fun infoIdentifier(key: FieldKey): String? = infoCode(key)
+
     /**
      * Rewrites [staged] with [id3] applied to its ID3 tag and [textEdits] to its INFO list. Only
      * the metadata is held in memory.

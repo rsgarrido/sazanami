@@ -117,6 +117,26 @@ internal object Id3Text {
         return decoded(content.copyOfRange(1, content.size), content[0].toInt(), null).substringBefore('\u0000')
     }
 
+    /**
+     * Every value of a text frame's [content], in order and as stored; null where it is not certainly
+     * the text it says it is. Terminators after the last value are not values.
+     */
+    fun values(content: ByteArray): List<String>? {
+        if (content.isEmpty()) return emptyList()
+        val bytes = content.copyOfRange(1, content.size)
+        val text = when (content[0].toInt()) {
+            LATIN_1 -> String(bytes, Charsets.ISO_8859_1)
+            // Without its byte order mark, either order is a guess.
+            UTF_16_WITH_MARK -> if (bytes.all { it == 0.toByte() }) "" else if (hasMark(bytes)) strictlyDecoded(bytes, Charsets.UTF_16) else null
+            UTF_16_BIG_ENDIAN -> strictlyDecoded(bytes, Charsets.UTF_16BE)
+            UTF_8 -> strictlyDecoded(bytes, Charsets.UTF_8)
+            else -> null
+        } ?: return null
+        // Each value may repeat the mark; one of the other byte order is not read as text.
+        if ('\ufffe' in text) return null
+        return text.split('\u0000').map { it.removePrefix("\ufeff") }.dropLastWhile(String::isEmpty)
+    }
+
     /** The content of a comment or lyrics frame. [language] is the three bytes of its code. */
     fun describedContent(language: ByteArray, description: String, text: String, version: Int): ByteArray {
         val encoding = encodingFor(listOf(description, text), version)
@@ -156,6 +176,13 @@ internal object Id3Text {
         ((bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte()) || (bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte()))
 
     private const val DESCRIBED_START = 4
+}
+
+/** [bytes] as text, or null where any of them is not. */
+internal fun strictlyDecoded(bytes: ByteArray, charset: java.nio.charset.Charset): String? = try {
+    charset.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+} catch (_: CharacterCodingException) {
+    null
 }
 
 /** A comment or lyrics frame's parts. */

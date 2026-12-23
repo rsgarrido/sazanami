@@ -15,7 +15,10 @@ import org.jaudiotagger.tag.Tag
  */
 data class AudioFileBaseline(
     val revision: AudioFileRevision,
-    /** [embeddedTextDigest] of the embedded text as read; null when it was not reviewed. */
+    /**
+     * Identifies the embedded text as read, with every stored value and not only those that are shown
+     * ([StoredMetadataText.digest]); null when it was not reviewed.
+     */
     val metadataDigest: String? = null,
     /** The exact content, known only for a file this app wrote and verified itself. */
     val contentSha256: String? = null,
@@ -32,6 +35,8 @@ data class ReviewedSongTags(
 /** What one read of a file's tag found: its values, null when it could not be read, and what identifies them. */
 internal class EmbeddedTagContents private constructor(
     val metadata: EmbeddedMetadataReadResult?,
+    /** Everything the file stores for its fields; null when that is not known. */
+    val stored: StoredMetadataText?,
     private val textDigest: String,
     private val picturesDigest: String
 ) {
@@ -52,14 +57,16 @@ internal class EmbeddedTagContents private constructor(
         private fun of(file: File, readTag: () -> Tag?): EmbeddedTagContents = try {
             val tag = readTag()
             val metadata = EmbeddedMetadataReader().interpret(tag, file)
-            EmbeddedTagContents(metadata, embeddedTextDigest(metadata.metadata), embeddedPicturesDigest(tag))
+            val stored = StoredMetadataText.read(file)
+            val textDigest = digestOf(listOf(listOf(embeddedTextDigest(metadata.metadata)), listOf(stored?.digest ?: NOT_LISTED_CONTENT)))
+            EmbeddedTagContents(metadata, stored, textDigest, embeddedPicturesDigest(tag))
         } catch (_: Exception) {
             unreadable()
         } catch (_: LinkageError) {
             unreadable()
         }
 
-        private fun unreadable() = EmbeddedTagContents(null, UNREADABLE_CONTENT, UNREADABLE_CONTENT)
+        private fun unreadable() = EmbeddedTagContents(null, null, UNREADABLE_CONTENT, UNREADABLE_CONTENT)
     }
 }
 
@@ -91,7 +98,7 @@ internal fun AudioFileBaseline.after(settled: AudioFileBaseline): AudioFileBasel
 internal fun settledBaseline(file: File, contentSha256: String): AudioFileBaseline? =
     AudioFileRevision.of(file)?.let { AudioFileBaseline(it.copy(changedNanos = null), contentSha256 = contentSha256) }
 
-/** Identifies the text values of [metadata]. */
+/** Identifies the text values of [metadata], which are those that are shown. */
 internal fun embeddedTextDigest(metadata: AudioMetadata): String = with(metadata) {
     digestOf(
         listOf(
@@ -107,7 +114,8 @@ internal fun embeddedTextDigest(metadata: AudioMetadata): String = with(metadata
 internal fun embeddedPicturesDigest(tag: Tag?): String =
     digestOf(listOf(tag?.let(EmbeddedPictureInventory::list).orEmpty().map { "${it.signature}|${it.mimeType}" }))
 
-private fun digestOf(groups: List<List<String>>): String {
+/** Identifies [groups] and what is in each, in order. */
+internal fun digestOf(groups: List<List<String>>): String {
     val digest = MessageDigest.getInstance("SHA-256")
     // Every value with its length, so that different values never read the same in a row.
     groups.forEach { values ->
@@ -123,3 +131,6 @@ private fun digestOf(groups: List<List<String>>): String {
 
 /** For a tag that could not be read. */
 private const val UNREADABLE_CONTENT = "unreadable"
+
+/** For a tag of which only what the tag library reads is known. */
+private const val NOT_LISTED_CONTENT = "not listed"

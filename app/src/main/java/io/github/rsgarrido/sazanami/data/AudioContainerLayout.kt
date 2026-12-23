@@ -875,8 +875,12 @@ internal class AudioContainerLayout(
             StoredVorbisComments(vendor, comments, hex(trailing))
         }
 
+        /** The comment header of an Ogg Vorbis [file], from its vendor string on. One of more than [maximumBytes] is not read. */
+        fun oggCommentHeader(file: File, maximumBytes: Int): ByteArray =
+            RandomAccessFile(file, "r").use { oggCommentHeader(it, maximumBytes) }
+
         /** The second packet of an Ogg Vorbis file, from its vendor string on. */
-        private fun oggCommentHeader(input: RandomAccessFile): ByteArray {
+        private fun oggCommentHeader(input: RandomAccessFile, maximumBytes: Int = Int.MAX_VALUE): ByteArray {
             val packet = java.io.ByteArrayOutputStream()
             var packets = 0
             var position = 0L
@@ -891,6 +895,7 @@ internal class AudioContainerLayout(
                 segments.forEach { segment ->
                     val size = segment.toInt() and 0xff
                     if (packets == 1) packet.write(readBytes(input, FileRegion(position, size.toLong())), 0, size)
+                    if (packet.size() > maximumBytes) throw AudioContainerMismatchException("Vorbis comments too large to review")
                     position += size
                     if (size < 255) packets++
                 }

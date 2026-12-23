@@ -460,6 +460,20 @@ class OnlineMetadataSearchControllerTest {
         assertEquals(2, recordings.matches.size)
     }
 
+    @Test fun aComparisonIsVouchedForOnlyWhileItIsTheOneShown() = sessionTest {
+        compare()
+        val shown = comparison
+        val ticket = controller.authorizationOf(shown)
+        assertTrue(ticket != null && env.manager.ticketIsValid(ticket))
+        assertTrue(controller.setSelected(shown.fields.first().proposals.single(), true))
+        assertNull("Another selection is another comparison", controller.authorizationOf(shown))
+        val changed = comparison
+        assertSame(ticket, controller.authorizationOf(changed))
+        env.policy.setFeatureEnabled(metadata, false)
+        env.policy.setFeatureEnabled(metadata, true)
+        assertNull("Not revived", controller.authorizationOf(changed))
+    }
+
     @Test fun revocationDuringARequestLeavesNoResult() = sessionTest {
         open()
         search()

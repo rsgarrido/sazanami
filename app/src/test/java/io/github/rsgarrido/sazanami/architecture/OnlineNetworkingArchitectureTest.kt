@@ -349,17 +349,18 @@ class OnlineNetworkingArchitectureTest {
     fun metadataDiscoveryIsNotOfferedByAnyInterfaceYet() {
         assertEquals(
             "No settings entry, host or screen grants or uses the category",
-            setOf(MUSICBRAINZ_PROVIDER, METADATA_SOURCE, METADATA_SEARCH_CONTROLLER),
+            setOf(MUSICBRAINZ_PROVIDER, METADATA_SOURCE, METADATA_SEARCH_CONTROLLER, METADATA_APPLIER),
             sources.filter { (_, s) -> Regex("""\bOnlineFeature\s*\.\s*METADATA\b""").containsMatchIn(s.code) }.keys
         )
         val feature = Regex(
-            """\bOnlineMetadata(Search\w*|Feature\w*|Source|Development|Comparison|Comparer|Proposal\w*)\b|""" +
-                """\bMusicBrainzMetadataSource\b|\bonline\.metadata(search)?\b"""
+            """\bOnlineMetadata(Search\w*|Feature\w*|Source|Development|Comparison|Comparer|Proposal\w*|Appli\w*|""" +
+                """Acknowledgement|Review\w*|FileAccess)\b|\bMusicBrainzMetadataSource\b|\bonline\.metadata(search|application)?\b"""
         )
         assertEquals(
             emptySet<String>(),
             sources.filter { (path, s) ->
-                !path.startsWith(METADATA_PACKAGE) && !path.startsWith(METADATA_SEARCH_PACKAGE) && feature.containsMatchIn(s.code)
+                !path.startsWith(METADATA_PACKAGE) && !path.startsWith(METADATA_SEARCH_PACKAGE) &&
+                    !path.startsWith(METADATA_APPLICATION_PACKAGE) && feature.containsMatchIn(s.code)
             }.keys
         )
     }
@@ -379,6 +380,49 @@ class OnlineNetworkingArchitectureTest {
         listOf("data/ArtworkMetadataFileWriter.kt", "data/TagEditorRepository.kt", "data/JournaledFileCommit.kt").forEach { path ->
             assertTrue("$path writes files", writing.containsMatchIn(source(path).code))
         }
+    }
+
+    @Test
+    fun metadataIsAppliedOnlyFromConfirmedReviewsThroughTheJournaledWriter() {
+        val application = sources.filterKeys { it.startsWith(METADATA_APPLICATION_PACKAGE) }
+        assertTrue("Expected the metadata applier", METADATA_APPLIER in application)
+        // No tag, file, journal, database or backup access of its own, and no provider, request or search.
+        val outOfScope = Regex(
+            """\b(TagEditorRepository|JournaledFileCommit|\w*FileWriter|\w*MetadataWriter|IffFileRebuilder|MetadataTagIO|""" +
+                """jaudiotagger|writeExplicitMetadataPatch|BatchMetadataExecutor|BatchPlanExecutor|LibraryController|AppDatabase|""" +
+                """\w+Dao|Backup\w*|SharedPreferences|DataStore|SavedStateHandle|RandomAccessFile|FileOutputStream|contentResolver|""" +
+                """ContentResolver|MediaStore|Uri|URL|getInstance|OnlineHttpTransport|OnlineHttpConnector|OnlineAccessPolicy|""" +
+                """OnlineDownloadStaging|MusicBrainz\w*|OnlineMetadataDevelopment|GlobalScope|Log|println)\b|""" +
+                """\.\s*(request|stage|fetchBytes|search|selectRecording|selectRelease|selectTrack|setSelected|open)\s*\("""
+        )
+        assertEquals(emptySet<String>(), application.filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys)
+        val applier = source(METADATA_APPLIER).code
+        assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(""").findAll(applier).count())
+        assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*METADATA\b""").findAll(applier).count())
+        // One place writes, with a guard, and the metadata editors' repository is the only implementation.
+        val writes = Regex("""\bfiles\s*\.\s*write\s*\(""")
+        assertEquals(setOf(METADATA_APPLIER), application.filter { (_, s) -> writes.containsMatchIn(s.code) }.keys)
+        assertEquals(1, writes.findAll(applier).count())
+        assertEquals(
+            setOf("data/TagEditorRepository.kt"),
+            sources.filter { (_, s) -> Regex("""\bobject\s*:\s*ReviewedTextFiles\b|\)\s*:\s*ReviewedTextFiles\s*\{""").containsMatchIn(s.code) }.keys
+        )
+        assertEquals(
+            "Nothing else writes reviewed values",
+            setOf("data/TagEditorRepository.kt", METADATA_APPLIER),
+            sources.filter { (_, s) -> Regex("""\breviewedTextFiles\s*\(""").containsMatchIn(s.code) }.keys
+        )
+        // Only the source this build offers, and made-up values in debug builds alone.
+        assertTrue(Regex("""\bavailability\s*\.\s*sourceOrNull\b""").containsMatchIn(applier))
+        assertTrue(Regex("""\ballowsSynthetic\s*:\s*Boolean\s*=\s*BuildConfig\s*\.\s*DEBUG\b""").containsMatchIn(applier))
+        assertFalse("Nobody overrides that default", Regex("""\ballowsSynthetic\s*=""").containsMatchIn(applier))
+        // No interface applies anything yet.
+        assertEquals(
+            emptySet<String>(),
+            sources.filter { (path, s) ->
+                !path.startsWith(METADATA_APPLICATION_PACKAGE) && Regex("""\bOnlineMetadataAppli\w*""").containsMatchIn(s.code)
+            }.keys
+        )
     }
 
     @Test
@@ -1017,6 +1061,8 @@ class OnlineNetworkingArchitectureTest {
             "data/Mp4Preservation.kt",
             "data/FrontArtworkFiles.kt",
             "data/AudioFileBaseline.kt",
+            "data/ReviewedTextFiles.kt",
+            "data/StoredMetadataText.kt",
             // Reads what a file holds, for whoever compares something with it.
             EMBEDDED_METADATA_REVIEW,
             // What finishes and publishes metadata writes, whichever interface they were started from.
@@ -1264,6 +1310,8 @@ class OnlineNetworkingArchitectureTest {
         const val METADATA_DEVELOPMENT_HOOK = "online/metadata/OnlineMetadataDevelopment.kt"
         const val METADATA_SEARCH_PACKAGE = "online/metadatasearch/"
         const val METADATA_SEARCH_CONTROLLER = "online/metadatasearch/OnlineMetadataSearchController.kt"
+        const val METADATA_APPLICATION_PACKAGE = "online/metadataapplication/"
+        const val METADATA_APPLIER = "online/metadataapplication/OnlineMetadataApplier.kt"
         const val EMBEDDED_METADATA_REVIEW = "data/EmbeddedMetadataReview.kt"
         const val SYNTHETIC_ARTWORK_POLICY = "data/backup/SyntheticArtworkPolicy.kt"
         const val IMAGES_PACKAGE = "online/images/"

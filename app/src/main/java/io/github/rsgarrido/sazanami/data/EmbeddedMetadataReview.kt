@@ -26,20 +26,41 @@ enum class ReviewedMetadataField(internal val fieldKey: FieldKey, internal val r
  * a value of the library: a field the file does not hold has none here.
  */
 class ReviewedEmbeddedMetadata internal constructor(
-    /** Every value of each field in the file's order, also where editors show only the first. */
-    private val values: Map<ReviewedMetadataField, List<String>>,
+    private val stored: Map<ReviewedMetadataField, StoredMetadataField>,
     val format: AudioMetadataFormat,
     val baseline: AudioFileBaseline,
     /** The version of the ID3v2 tag that would hold an edit; null when the format uses none. */
-    private val id3Version: Int?
+    private val id3Version: Int?,
+    /** False for a file whose extension no writer supports, although its format can be read. */
+    private val isWritable: Boolean = true
 ) {
-    fun valuesOf(field: ReviewedMetadataField): List<String> = values[field].orEmpty()
+    /** Everything the file holds for [field], and whether that is all of it. */
+    fun storedIn(field: ReviewedMetadataField): StoredMetadataField = stored[field] ?: StoredMetadataField.EMPTY
+
+    /** Every different value an edit of [field] would replace, also where editors show only the first. */
+    fun valuesOf(field: ReviewedMetadataField): List<String> = storedIn(field).replaced
 
     /** Whether the format's editor supports the field at all; an unknown format has no editor. */
     fun supports(field: ReviewedMetadataField): Boolean {
         val capabilities = format.editorCapabilities()
         val required = field.requiredCapability
-        return if (required == null) capabilities != MetadataFormatCapabilities.NONE else capabilities.supports(required)
+        return isWritable && if (required == null) capabilities != MetadataFormatCapabilities.NONE else capabilities.supports(required)
+    }
+
+    /** Whether the file's tag can hold [value] for [field] exactly as it is; for a date, see also [canHoldDate]. */
+    fun canHold(field: ReviewedMetadataField, value: String): Boolean {
+        val isText = try {
+            storableUtf8(value)
+            true
+        } catch (_: MetadataValueNotStorableException) {
+            false
+        }
+        return isText && when {
+            field !in NUMBERS -> true
+            // As the reader shows a stored number: none is zero, and none has leading zeros.
+            format == AudioMetadataFormat.MP4 -> value.toShortOrNull()?.let { it > 0 && it.toString() == value } == true
+            else -> NUMBER.matches(value) && value.any { it != '0' }
+        }
     }
 
     /** Whether the file's tag can hold [date] exactly as it is; ID3v2.3, for one, has no place for a month alone. */
@@ -47,6 +68,14 @@ class ReviewedEmbeddedMetadata internal constructor(
 
     /** Never includes a value. */
     override fun toString(): String = "ReviewedEmbeddedMetadata($format)"
+
+    private companion object {
+        val NUMBERS = setOf(
+            ReviewedMetadataField.TRACK_NUMBER, ReviewedMetadataField.TRACK_TOTAL,
+            ReviewedMetadataField.DISC_NUMBER, ReviewedMetadataField.DISC_TOTAL
+        )
+        val NUMBER = Regex("[0-9]{1,9}")
+    }
 }
 
 sealed interface EmbeddedMetadataReview {
@@ -73,7 +102,13 @@ object EmbeddedMetadataReviewer {
             val contents = EmbeddedTagContents.of(tag, file)
             val read = contents.metadata ?: return EmbeddedMetadataReview.Unreadable
             EmbeddedMetadataReview.Read(
-                ReviewedEmbeddedMetadata(values(read.metadata, tag), read.format, contents.baseline(revision), id3Version(tag, read.format))
+                ReviewedEmbeddedMetadata(
+                    stored = stored(read.metadata, contents.stored),
+                    format = read.format,
+                    baseline = contents.baseline(revision),
+                    id3Version = id3Version(tag, read.format),
+                    isWritable = AudioContainerKind.forExtension(file.extension) != null
+                )
             )
         } catch (_: Exception) {
             EmbeddedMetadataReview.Unreadable
@@ -82,40 +117,30 @@ object EmbeddedMetadataReviewer {
         }
     }
 
-    private fun values(metadata: AudioMetadata, tag: Tag?): Map<ReviewedMetadataField, List<String>> =
+    private fun stored(metadata: AudioMetadata, stored: StoredMetadataText?): Map<ReviewedMetadataField, StoredMetadataField> =
         ReviewedMetadataField.entries.associateWith { field ->
-            val shown = when (field) {
-                ReviewedMetadataField.TITLE -> listOfNotNull(metadata.title)
-                ReviewedMetadataField.ARTIST -> metadata.artists
-                ReviewedMetadataField.ALBUM -> listOfNotNull(metadata.album)
-                ReviewedMetadataField.ALBUM_ARTIST -> metadata.albumArtists
-                ReviewedMetadataField.TRACK_NUMBER -> listOfNotNull(metadata.trackNumber)
-                ReviewedMetadataField.TRACK_TOTAL -> listOfNotNull(metadata.trackTotal)
-                ReviewedMetadataField.DISC_NUMBER -> listOfNotNull(metadata.discNumber)
-                ReviewedMetadataField.DISC_TOTAL -> listOfNotNull(metadata.discTotal)
-                ReviewedMetadataField.DATE -> listOfNotNull(metadata.date)
-                ReviewedMetadataField.PUBLISHER -> listOfNotNull(metadata.publisher)
-            }
-            // Editors show one value of most fields, but an edit replaces every one that is stored.
-            if (shown.size == 1) storedValues(tag, field.fieldKey, shown.single()) ?: shown else shown
+            val shown = shown(metadata, field)
+            val found = stored?.get(field)
+            // Where the file could not be followed, or readers see something that was not found in it, what they
+            // show is known but not whether it is all there is. That is never taken for an empty field.
+            found?.takeUnless { it.replaced.isEmpty() && shown.isNotEmpty() } ?: StoredMetadataField(
+                shown.map { StoredMetadataValue(it, StoredValuePlace.TAG) } + found?.values.orEmpty(),
+                StoredFieldProblem.NOT_ALL_READABLE
+            )
         }
 
-    /** All values [tag] stores for [key], if there are several and [shown] is the first of them. */
-    private fun storedValues(tag: Tag?, key: FieldKey, shown: String): List<String>? {
-        val source = if (tag is WavTag) {
-            // As they are read: the ID3 tag first, and the INFO list for what that lacks.
-            listOfNotNull(tag.getID3Tag().takeIf { tag.isExistingId3Tag() }, tag.getInfoTag().takeIf { tag.isExistingInfoTag() })
-                .firstOrNull { valuesIn(it, key).isNotEmpty() }
-        } else {
-            tag
-        }
-        return source?.let { valuesIn(it, key) }?.takeIf { it.size > 1 && it.first() == shown }
-    }
-
-    private fun valuesIn(tag: Tag, key: FieldKey): List<String> = try {
-        tag.getAll(key).map { it.trim().trimEnd('\u0000').trim() }.filter { it.isNotEmpty() }
-    } catch (_: Exception) {
-        emptyList()
+    /** What editors show for [field]. */
+    private fun shown(metadata: AudioMetadata, field: ReviewedMetadataField): List<String> = when (field) {
+        ReviewedMetadataField.TITLE -> listOfNotNull(metadata.title)
+        ReviewedMetadataField.ARTIST -> metadata.artists
+        ReviewedMetadataField.ALBUM -> listOfNotNull(metadata.album)
+        ReviewedMetadataField.ALBUM_ARTIST -> metadata.albumArtists
+        ReviewedMetadataField.TRACK_NUMBER -> listOfNotNull(metadata.trackNumber)
+        ReviewedMetadataField.TRACK_TOTAL -> listOfNotNull(metadata.trackTotal)
+        ReviewedMetadataField.DISC_NUMBER -> listOfNotNull(metadata.discNumber)
+        ReviewedMetadataField.DISC_TOTAL -> listOfNotNull(metadata.discTotal)
+        ReviewedMetadataField.DATE -> listOfNotNull(metadata.date)
+        ReviewedMetadataField.PUBLISHER -> listOfNotNull(metadata.publisher)
     }
 
     private fun id3Version(tag: Tag?, format: AudioMetadataFormat): Int? = when (format) {

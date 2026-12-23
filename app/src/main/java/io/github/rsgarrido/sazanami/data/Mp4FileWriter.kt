@@ -15,7 +15,7 @@ import java.nio.file.StandardCopyOption
  * Of several item lists it is not certain which applies, so a file that has them is refused, as is one
  * whose only list is of another kind (such as the keyed one phones record).
  */
-private class Mp4Movie(input: RandomAccessFile) {
+private class Mp4Movie(input: RandomAccessFile, maximumBytes: Int = Int.MAX_VALUE) {
     /** A box of the file itself. */
     class Top(val type: String, val start: Long, val header: Int, val size: Long) {
         val end: Long get() = start + size
@@ -40,6 +40,7 @@ private class Mp4Movie(input: RandomAccessFile) {
 
     init {
         if (box.header != Mp4Boxes.HEADER_BYTES || box.size > Int.MAX_VALUE) throw AudioContainerMismatchException("Unsupported MP4 movie size")
+        if (box.size > maximumBytes) throw AudioContainerMismatchException("MP4 movie too large to review")
         bytes = ByteArray(box.size.toInt())
         input.seek(box.start)
         input.readFully(bytes)
@@ -168,6 +169,10 @@ internal object Mp4FileWriter {
     fun requireEditable(file: File) {
         RandomAccessFile(file, "r").use { Mp4Movie(it) }
     }
+
+    /** The items an edit of [file] starts from. A movie box of more than [maximumBytes] is not read. */
+    fun storedItems(file: File, maximumBytes: Int): List<Mp4StoredItem> =
+        RandomAccessFile(file, "r").use { Mp4Movie(it, maximumBytes).items }
 
     fun write(staged: File, edit: Mp4ItemEdit) {
         val rebuilt = File(staged.path + ".rebuilt")

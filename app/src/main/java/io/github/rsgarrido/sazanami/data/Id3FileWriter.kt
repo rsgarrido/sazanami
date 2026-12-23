@@ -5,6 +5,9 @@ import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
+/** The ID3v2 tag at the start of an MP3 file and the ID3v1 tag at its end, each null where there is none. */
+internal class StoredMp3Tags(val version2: Id3StoredTag?, val version1: StoredId3v1Tag?)
+
 /**
  * Writes an edited ID3v2 tag ([Id3TagEdit]) into a private copy of an MP3 or AIFF file; WAV files,
  * which have an INFO list as well, are written by [WavMetadataWriter]. Everything outside the
@@ -64,7 +67,12 @@ internal object Id3FileWriter {
         return edit.applyTo(current)?.toBytes((chunk?.size ?: 0L).toInt())
     }
 
-    private fun mp3Tag(input: RandomAccessFile): Id3StoredTag? {
+    /** The tags an edit of the MP3 [file] starts from. An ID3v2 tag of more than [maximumBytes] is not read. */
+    fun storedMp3Tags(file: File, maximumBytes: Long): StoredMp3Tags = RandomAccessFile(file, "r").use { input ->
+        StoredMp3Tags(mp3Tag(input, maximumBytes), version1Tag(input))
+    }
+
+    private fun mp3Tag(input: RandomAccessFile, maximumBytes: Long = Long.MAX_VALUE): Id3StoredTag? {
         val header = ByteArray(Id3StoredTag.HEADER_BYTES)
         if (input.length() < header.size) return null
         input.seek(0)
@@ -72,6 +80,7 @@ internal object Id3FileWriter {
         if (String(header, 0, 3, Charsets.ISO_8859_1) != "ID3") return null
         val size = (6 until 10).fold(0L) { total, index -> (total shl 7) or (header[index].toLong() and 0x7f) }
         if (size > input.length() - header.size) throw AudioContainerMismatchException("Truncated ID3v2 tag")
+        if (size > maximumBytes) throw AudioContainerMismatchException("ID3v2 tag too large to review")
         val content = ByteArray(size.toInt())
         input.readFully(content)
         return Id3StoredTag.parse(header + content)

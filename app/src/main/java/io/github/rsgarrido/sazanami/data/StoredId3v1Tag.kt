@@ -9,6 +9,9 @@ import org.jaudiotagger.tag.reference.GenreTypes
  * the values it holds are first repeated there ([frames]); otherwise they would silently disappear.
  */
 internal class StoredId3v1Tag private constructor(private val bytes: ByteArray, private val extended: Boolean) {
+    /** Equal for two tags exactly when their bytes are. */
+    val signature: String get() = sha256Hex(bytes)
+
     /**
      * Its values as frames of a tag of [version], with the bytes they have here: Latin-1, as readers
      * take them. [edited] fields are about to be set or cleared and need not be representable.

@@ -7,6 +7,9 @@ import io.github.rsgarrido.sazanami.data.AudioMetadataFormat
 import io.github.rsgarrido.sazanami.data.ReviewedEmbeddedMetadata
 import io.github.rsgarrido.sazanami.data.ReviewedMetadataField
 import io.github.rsgarrido.sazanami.data.Song
+import io.github.rsgarrido.sazanami.data.StoredMetadataField
+import io.github.rsgarrido.sazanami.data.StoredMetadataValue
+import io.github.rsgarrido.sazanami.data.StoredValuePlace
 import io.github.rsgarrido.sazanami.online.OnlineOperationScope
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResult
@@ -88,7 +91,17 @@ internal object OnlineMetadataFixtures {
         format: AudioMetadataFormat = AudioMetadataFormat.FLAC,
         baseline: AudioFileBaseline = baseline(),
         id3Version: Int? = null
-    ) = ReviewedEmbeddedMetadata(mapOf(*values), format, baseline, id3Version)
+    ) = reviewedStored(
+        *values.map { (field, texts) -> field to StoredMetadataField(texts.map { StoredMetadataValue(it, StoredValuePlace.TAG) }) }.toTypedArray(),
+        format = format, baseline = baseline, id3Version = id3Version
+    )
+
+    fun reviewedStored(
+        vararg stored: Pair<ReviewedMetadataField, StoredMetadataField>,
+        format: AudioMetadataFormat = AudioMetadataFormat.FLAC,
+        baseline: AudioFileBaseline = baseline(),
+        id3Version: Int? = null
+    ) = ReviewedEmbeddedMetadata(mapOf(*stored), format, baseline, id3Version)
 
     /** A library song whose title and album the library made up of its file and folder. */
     fun song(durationMillis: Long = 200_500L): Song =

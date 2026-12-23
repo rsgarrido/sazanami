@@ -20,6 +20,7 @@ import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogRequest
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResult
 import io.github.rsgarrido.sazanami.online.metadata.OnlineDurationEvidence
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataComparer
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataComparison
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataProposal
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSource
 import io.github.rsgarrido.sazanami.online.metadata.OnlineRecordingMatch
@@ -374,6 +375,17 @@ internal class OnlineMetadataSearchController(
         true
     }
 
+    /**
+     * The authorization [comparison] was made under, while it is exactly the one shown; null once
+     * anything it follows from ended: its session, a choice, a selection in it, or that authorization.
+     * Whoever acts on a comparison asks this again before every step.
+     */
+    fun authorizationOf(comparison: OnlineMetadataComparison): OnlineAuthorizationTicket? = synchronized(lock) {
+        val search = authorizedSearchLocked() ?: return null
+        val shown = (_state.value.comparison as? OnlineMetadataComparisonStatus.Ready)?.comparison
+        search.ticket.takeIf { shown === comparison && owner?.isActive != false }
+    }
+
     private fun compareLocked(
         current: Session,
         reviewed: ReviewedEmbeddedMetadata?,
@@ -493,9 +505,10 @@ internal class OnlineMetadataSearchController(
     }
 
     private fun suggestedQuery(reviewed: ReviewedEmbeddedMetadata) = MusicBrainzRecordingSearchQuery.fromEmbedded(
-        title = reviewed.valuesOf(ReviewedMetadataField.TITLE).firstOrNull(),
-        artists = reviewed.valuesOf(ReviewedMetadataField.ARTIST),
-        album = reviewed.valuesOf(ReviewedMetadataField.ALBUM).firstOrNull(),
+        title = reviewed.storedIn(ReviewedMetadataField.TITLE).primary.firstOrNull(),
+        // Not those of a second representation, which may spell the same artist in another way.
+        artists = reviewed.storedIn(ReviewedMetadataField.ARTIST).primary,
+        album = reviewed.storedIn(ReviewedMetadataField.ALBUM).primary.firstOrNull(),
         limit = searchLimit
     )
 }

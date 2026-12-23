@@ -638,6 +638,95 @@ class TagEditorRepository internal constructor(
         }
     }
 
+    /** Setting fields to reviewed values, through the same journaled write as the editors' text edits. */
+    internal fun reviewedTextFiles(): ReviewedTextFiles = object : ReviewedTextFiles {
+        override fun write(
+            song: Song,
+            values: Map<ReviewedMetadataField, String>,
+            reviewed: AudioFileBaseline,
+            guard: EmbeddedLyricsWriteGuard,
+            onSettled: (AudioFileBaseline) -> Unit
+        ): ReviewedTextWriteResult = writeReviewedText(song, values, reviewed, guard, onSettled)
+    }
+
+    private fun writeReviewedText(
+        song: Song,
+        values: Map<ReviewedMetadataField, String>,
+        reviewed: AudioFileBaseline,
+        guard: EmbeddedLyricsWriteGuard,
+        onSettled: (AudioFileBaseline) -> Unit
+    ): ReviewedTextWriteResult {
+        require(values.isNotEmpty() && values.values.none(String::isBlank)) { "Reviewed values set fields and never clear them" }
+        val file = File(song.filePath)
+        if (!file.isFile) return ReviewedTextWriteResult.MISSING
+        val writer = metadataWriter
+        if (writer == null || !ArtworkMetadataFileWriter.supportsExtension(file.extension)) {
+            return ReviewedTextWriteResult.UNSUPPORTED_FORMAT
+        }
+        val edits = values.entries.associate { (field, value) -> field.fieldKey to MetadataTextEdit(listOf(value)) }
+        return writeLocks.acquire(file).use {
+            try {
+                when {
+                    recoveryPending(file) -> ReviewedTextWriteResult.RECOVERY_PENDING
+                    !file.isFile -> ReviewedTextWriteResult.MISSING
+                    // What its tag held was not reviewed, or it is another file by now.
+                    reviewed.metadataDigest == null || !reviewed.revision.matches(file) -> ReviewedTextWriteResult.FILE_CHANGED
+                    !guard.isCurrent() -> ReviewedTextWriteResult.CANCELLED
+                    containerConflict(file) != null -> ReviewedTextWriteResult.UNSUPPORTED_FORMAT
+                    couldLosePictures(openToRead(file), file) -> ReviewedTextWriteResult.UNREADABLE_PICTURE
+                    holdsOnly(file, values, edits) -> ReviewedTextWriteResult.UNCHANGED
+                    else -> writer.writeText(
+                        file = file,
+                        identity = recoveryIdentity(song, file),
+                        textEdits = edits,
+                        reviewed = reviewed,
+                        guard = guard,
+                        onSettled = onSettled,
+                        textEditsMatch = { written -> holdsOnly(written, values, edits) }
+                    ).toReviewedTextResult()
+                }
+            } catch (exception: Exception) {
+                // Only preparation throws here: the writer reports every failure as a result.
+                if (cannotBeFollowed(file, exception)) ReviewedTextWriteResult.UNSUPPORTED_FORMAT else ReviewedTextWriteResult.WRITE_FAILED
+            } catch (_: LinkageError) {
+                ReviewedTextWriteResult.WRITE_FAILED
+            }
+        }
+    }
+
+    /**
+     * Whether [file] has exactly these values for the edited fields, and no other in any place an edit
+     * replaces: the tag library leaves out some repeated ones, which would then stay unnoticed.
+     */
+    private fun holdsOnly(file: File, values: Map<ReviewedMetadataField, String>, edits: Map<FieldKey, MetadataTextEdit>): Boolean {
+        if (!writtenTextEditsMatch(file, edits)) return false
+        val stored = StoredMetadataText.read(file) ?: return false
+        return values.all { (field, value) ->
+            stored[field].replaced == listOf(value) && stored[field].problem != StoredFieldProblem.NOT_ALL_READABLE
+        }
+    }
+
+    private fun ArtworkWriteResult.toReviewedTextResult(): ReviewedTextWriteResult = when (this) {
+        ArtworkWriteResult.Written -> ReviewedTextWriteResult.WRITTEN
+        ArtworkWriteResult.Restored -> ReviewedTextWriteResult.RESTORED
+        ArtworkWriteResult.RecoveryRequired -> ReviewedTextWriteResult.RECOVERY_REQUIRED
+        is ArtworkWriteResult.NotWritten -> when (refusal) {
+            ArtworkWriteRefusal.UNREADABLE_PICTURE -> ReviewedTextWriteResult.UNREADABLE_PICTURE
+            ArtworkWriteRefusal.EXTENSION_MISMATCH,
+            ArtworkWriteRefusal.UNSUPPORTED_FORMAT -> ReviewedTextWriteResult.UNSUPPORTED_FORMAT
+            ArtworkWriteRefusal.VALUE_NOT_STORABLE -> ReviewedTextWriteResult.VALUE_NOT_STORABLE
+            // No cover is edited here.
+            ArtworkWriteRefusal.AMBIGUOUS_FRONT_COVER,
+            ArtworkWriteRefusal.NO_FRONT_COVER,
+            ArtworkWriteRefusal.VERIFICATION_FAILED -> ReviewedTextWriteResult.NOT_VERIFIED
+            ArtworkWriteRefusal.PLAYBACK_CONFLICT -> ReviewedTextWriteResult.PLAYBACK_CONFLICT
+            ArtworkWriteRefusal.FILE_CHANGED -> ReviewedTextWriteResult.FILE_CHANGED
+            ArtworkWriteRefusal.PERMISSION_DENIED -> ReviewedTextWriteResult.PERMISSION_DENIED
+            ArtworkWriteRefusal.CANCELLED -> ReviewedTextWriteResult.CANCELLED
+            ArtworkWriteRefusal.WRITE_FAILED -> ReviewedTextWriteResult.WRITE_FAILED
+        }
+    }
+
     /** A file whose tag cannot be read is left to the writer, which refuses it. */
     private fun alreadyHolds(file: File, side: AlbumArtworkSide, artwork: FrontArtworkImageData): Boolean = try {
         MetadataTagIO.readTag(file)?.let { tag ->

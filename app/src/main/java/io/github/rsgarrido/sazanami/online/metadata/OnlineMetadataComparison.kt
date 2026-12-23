@@ -3,6 +3,9 @@ package io.github.rsgarrido.sazanami.online.metadata
 import io.github.rsgarrido.sazanami.data.BatchMetadataTargetId
 import io.github.rsgarrido.sazanami.data.ReviewedEmbeddedMetadata
 import io.github.rsgarrido.sazanami.data.ReviewedMetadataField
+import io.github.rsgarrido.sazanami.data.StoredFieldProblem
+import io.github.rsgarrido.sazanami.data.StoredMetadataField
+import io.github.rsgarrido.sazanami.data.StoredMetadataValue
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRelease
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseTracks
@@ -36,7 +39,7 @@ enum class OnlineMetadataProposalStatus {
     CHANGES,
     /** The file holds exactly this value, and only it. */
     UNCHANGED,
-    /** Cannot be stored exactly as it is, and is not altered to fit; see [OnlineMetadataProposal.problem]. */
+    /** Cannot be stored exactly as it is, or not without losing something unseen, and is not altered to fit; see [OnlineMetadataProposal.problem]. */
     UNREPRESENTABLE
 }
 
@@ -48,7 +51,13 @@ enum class OnlineMetadataProblem {
     /** It begins or ends with white space, which would not survive. */
     SURROUNDING_WHITE_SPACE,
     /** The file's tag has no place for a date of this precision. */
-    DATE_PRECISION
+    DATE_PRECISION,
+    /** The file's tag has no place for this value, such as a number that is too large for it. */
+    VALUE_NOT_STORABLE,
+    /** Not everything the file holds for the field could be read, so what would be replaced is not known. */
+    EXISTING_VALUES_UNREADABLE,
+    /** The file keeps a number and its total together, in a way that an edit of one would lose of the other. */
+    LOSES_PAIRED_VALUE
 }
 
 /** One value the provider states for one field, beside everything the file holds there. */
@@ -57,21 +66,36 @@ class OnlineMetadataProposal internal constructor(
     val kind: OnlineMetadataValueKind,
     /** Exactly as the provider states it. */
     val value: String,
-    /** Every value this would replace, not only the first. */
-    val current: List<String>,
+    /** Everything the file holds for the field: each copy, where it is, and whether this would replace it. */
+    val stored: StoredMetadataField,
     val status: OnlineMetadataProposalStatus,
     val problem: OnlineMetadataProblem?,
     private val decidesGrouping: Boolean
 ) {
+    /** Every different value this would replace, not only the first. */
+    val current: List<String>
+        get() = stored.replaced
+
+    /** What stays in the file beside this value, under another name or in an older tag. */
+    val remaining: List<StoredMetadataValue>
+        get() = stored.values.filterNot { it.isReplaced }
+
     val isSelectable: Boolean
         get() = status == OnlineMetadataProposalStatus.ADDS || status == OnlineMetadataProposalStatus.CHANGES
 
+    /** Different ones, or repeated ones; one value that a file has in each of its representations is one. */
     val replacesSeveralValues: Boolean
-        get() = isSelectable && current.size > 1
+        get() = isSelectable && (current.size > 1 ||
+            stored.values.filter { it.isReplaced }.groupBy { it.place }.any { (_, values) -> values.size > 1 })
 
     /** Changing it for this track alone may separate it from the rest of its album, or join it to another. */
     val mayRegroupAlbum: Boolean
         get() = isSelectable && decidesGrouping
+
+    /** The library lists tracks by their artist, so changing it moves this one to another. */
+    val mayRegroupArtist: Boolean
+        // Qualified: in an accessor, `field` alone is the backing field.
+        get() = isSelectable && this.field == ReviewedMetadataField.ARTIST
 
     /** Never includes a value. */
     override fun toString(): String = "OnlineMetadataProposal($kind, $status)"
@@ -79,11 +103,15 @@ class OnlineMetadataProposal internal constructor(
 
 class OnlineMetadataFieldComparison internal constructor(
     val field: ReviewedMetadataField,
-    /** Every value the file itself holds, in its order; never one of the library. */
-    val current: List<String>,
+    /** Everything the file itself holds; never a value of the library. */
+    val stored: StoredMetadataField,
     /** Alternatives for the one field. Empty when the provider states none, which proposes nothing. */
     val proposals: List<OnlineMetadataProposal>
 ) {
+    /** Every different value an edit would replace, in the file's order. */
+    val current: List<String>
+        get() = stored.replaced
+
     override fun toString(): String = "OnlineMetadataFieldComparison($field, ${current.size}, $proposals)"
 }
 
@@ -115,6 +143,10 @@ class OnlineMetadataComparison internal constructor(
     /** The selected changes that decide which album the library puts the track in, for a warning before they are made. */
     val regroupingChanges: List<OnlineMetadataProposal>
         get() = selected.filter { it.mayRegroupAlbum }
+
+    /** Likewise for the artist the library lists the track under. */
+    val artistChanges: List<OnlineMetadataProposal>
+        get() = selected.filter { it.mayRegroupArtist }
 
     fun isSelected(proposal: OnlineMetadataProposal): Boolean = selection[proposal.field] === proposal
 
@@ -170,7 +202,7 @@ internal object OnlineMetadataComparer {
             fields = ReviewedMetadataField.entries.map { field ->
                 OnlineMetadataFieldComparison(
                     field = field,
-                    current = reviewed.valuesOf(field),
+                    stored = reviewed.storedIn(field),
                     proposals = stated[field].orEmpty()
                         .filterNot { (_, value) -> value.isBlank() || value in STATED_ABSENCE }
                         .map { (kind, value) -> proposal(reviewed, field, kind, value) }
@@ -217,18 +249,21 @@ internal object OnlineMetadataComparer {
         kind: OnlineMetadataValueKind,
         value: String
     ): OnlineMetadataProposal {
-        val current = reviewed.valuesOf(field)
-        val problem = if (current == listOf(value)) null else problem(reviewed, field, value)
+        val stored = reviewed.storedIn(field)
+        val current = stored.replaced
+        // Where not everything could be read, the rest may well be something else.
+        val isHeld = current == listOf(value) && stored.problem != StoredFieldProblem.NOT_ALL_READABLE
+        val problem = if (isHeld) null else problem(reviewed, field, value)
         return OnlineMetadataProposal(
             field = field,
             kind = kind,
             value = value,
-            current = current,
+            stored = stored,
             status = when {
                 problem != null -> OnlineMetadataProposalStatus.UNREPRESENTABLE
                 current.isEmpty() -> OnlineMetadataProposalStatus.ADDS
                 // Exactly: another case, punctuation or number of digits is a change the user should see.
-                current == listOf(value) -> OnlineMetadataProposalStatus.UNCHANGED
+                isHeld -> OnlineMetadataProposalStatus.UNCHANGED
                 else -> OnlineMetadataProposalStatus.CHANGES
             },
             problem = problem,
@@ -240,9 +275,12 @@ internal object OnlineMetadataComparer {
 
     private fun problem(reviewed: ReviewedEmbeddedMetadata, field: ReviewedMetadataField, value: String): OnlineMetadataProblem? = when {
         !reviewed.supports(field) -> OnlineMetadataProblem.FIELD_NOT_SUPPORTED
+        reviewed.storedIn(field).problem == StoredFieldProblem.NOT_ALL_READABLE -> OnlineMetadataProblem.EXISTING_VALUES_UNREADABLE
         value != value.trim() -> OnlineMetadataProblem.SURROUNDING_WHITE_SPACE
         field in SEVERAL_VALUES && VALUE_SEPARATOR in value -> OnlineMetadataProblem.CONTAINS_VALUE_SEPARATOR
         field == ReviewedMetadataField.DATE && !reviewed.canHoldDate(value) -> OnlineMetadataProblem.DATE_PRECISION
+        !reviewed.canHold(field, value) -> OnlineMetadataProblem.VALUE_NOT_STORABLE
+        reviewed.storedIn(field).problem == StoredFieldProblem.LOSES_PAIRED_VALUE -> OnlineMetadataProblem.LOSES_PAIRED_VALUE
         else -> null
     }
 }

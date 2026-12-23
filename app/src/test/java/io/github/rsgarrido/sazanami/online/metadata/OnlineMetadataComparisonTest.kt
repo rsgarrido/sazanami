@@ -3,11 +3,16 @@ package io.github.rsgarrido.sazanami.online.metadata
 import io.github.rsgarrido.sazanami.data.AudioMetadataFormat
 import io.github.rsgarrido.sazanami.data.ReviewedEmbeddedMetadata
 import io.github.rsgarrido.sazanami.data.ReviewedMetadataField
+import io.github.rsgarrido.sazanami.data.StoredFieldProblem
+import io.github.rsgarrido.sazanami.data.StoredMetadataField
+import io.github.rsgarrido.sazanami.data.StoredMetadataValue
+import io.github.rsgarrido.sazanami.data.StoredValuePlace
 import io.github.rsgarrido.sazanami.data.toBatchMetadataTargetId
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.credit
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.medium
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.release
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.reviewed
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.reviewedStored
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.track
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.tracks
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRelease
@@ -177,6 +182,68 @@ class OnlineMetadataComparisonTest {
         assertEquals(listOf("Old") to "Release title", album.current to album.value)
         assertFalse("What stays the same regroups nothing", grouped.only(ReviewedMetadataField.ALBUM_ARTIST).mayRegroupAlbum)
         assertTrue("Without an album artist the artist stands for it", compare().only(ReviewedMetadataField.ARTIST).mayRegroupAlbum)
+    }
+
+    @Test fun aChangedArtistIsReportedWhateverTheAlbumArtist() {
+        val comparison = compare(reviewed(ReviewedMetadataField.ALBUM_ARTIST to listOf("Release artist")))
+        val artist = comparison.only(ReviewedMetadataField.ARTIST)
+        assertTrue(artist.mayRegroupArtist)
+        assertFalse(artist.mayRegroupAlbum)
+        assertEquals(listOf(artist), comparison.withSelection(artist, true)!!.artistChanges)
+    }
+
+    // --- What replacing would remove -------------------------------------------------------------------
+
+    @Test fun everythingAnEditWouldReplaceOrLeaveIsPartOfTheProposal() {
+        val stored = StoredMetadataField(
+            listOf(
+                StoredMetadataValue("Tag title", StoredValuePlace.ID3V2),
+                StoredMetadataValue("Info title", StoredValuePlace.RIFF_INFO),
+                StoredMetadataValue("Older title", StoredValuePlace.ID3V1, isReplaced = false)
+            )
+        )
+        val proposal = compare(reviewedStored(ReviewedMetadataField.TITLE to stored)).only(ReviewedMetadataField.TITLE)
+        assertEquals(listOf("Tag title", "Info title"), proposal.current)
+        assertEquals(listOf("Older title"), proposal.remaining.map { it.text })
+        assertTrue(proposal.replacesSeveralValues)
+    }
+
+    @Test fun oneValueInEachRepresentationIsOneAndARepeatedOneIsSeveral() {
+        fun title(vararg places: StoredValuePlace) = compare(
+            reviewedStored(ReviewedMetadataField.TITLE to StoredMetadataField(places.map { StoredMetadataValue("Same", it) }))
+        ).only(ReviewedMetadataField.TITLE)
+        assertFalse(title(StoredValuePlace.ID3V2, StoredValuePlace.RIFF_INFO).replacesSeveralValues)
+        assertTrue(title(StoredValuePlace.ID3V2, StoredValuePlace.ID3V2).replacesSeveralValues)
+    }
+
+    @Test fun aFieldWhoseLossesAreNotKnownOrAcceptableCannotBeSelected() {
+        fun withProblem(problem: StoredFieldProblem, vararg texts: String) =
+            StoredMetadataField(texts.map { StoredMetadataValue(it, StoredValuePlace.TAG) }, problem)
+        val comparison = compare(
+            reviewedStored(
+                // The same as proposed, as far as is known, and nothing at all.
+                ReviewedMetadataField.TITLE to withProblem(StoredFieldProblem.NOT_ALL_READABLE, "Track title"),
+                ReviewedMetadataField.ALBUM to withProblem(StoredFieldProblem.NOT_ALL_READABLE),
+                ReviewedMetadataField.TRACK_NUMBER to withProblem(StoredFieldProblem.LOSES_PAIRED_VALUE, "7/9")
+            )
+        )
+        assertEquals(
+            listOf(
+                OnlineMetadataProblem.EXISTING_VALUES_UNREADABLE, OnlineMetadataProblem.EXISTING_VALUES_UNREADABLE,
+                OnlineMetadataProblem.LOSES_PAIRED_VALUE
+            ),
+            listOf(ReviewedMetadataField.TITLE, ReviewedMetadataField.ALBUM, ReviewedMetadataField.TRACK_NUMBER).map { field ->
+                val proposal = comparison.only(field)
+                assertNull("$field", comparison.withSelection(proposal, true))
+                proposal.problem
+            }
+        )
+    }
+
+    @Test fun aNumberTheFormatCannotStoreCannotBeSelected() {
+        val comparison = compare(reviewed(format = AudioMetadataFormat.MP4), medium = medium(1, track(3), trackCount = 70_000))
+        assertEquals(OnlineMetadataProblem.VALUE_NOT_STORABLE, comparison.only(ReviewedMetadataField.TRACK_TOTAL).problem)
+        assertNull(comparison.only(ReviewedMetadataField.TRACK_NUMBER).problem)
     }
 
     @Test fun aComparisonIsBoundToWhatWasChosenAndRead() {

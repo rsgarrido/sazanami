@@ -229,7 +229,9 @@ internal class Id3TagEdit(
         /** The tag library's default as well. */
         private val NEW_COMMENT_LANGUAGE = "eng".toByteArray(Charsets.ISO_8859_1)
         private val NUMBER = Regex("[0-9]{1,9}")
-        private val PART_OF_SET = Regex("""\s*([0-9]*)\s*(?:/\s*([0-9]*)\s*)?""")
+
+        /** What a frame shared by a number and its total may hold for one of them to be edited alone. */
+        val PART_OF_SET = Regex("""\s*([0-9]*)\s*(?:/\s*([0-9]*)\s*)?""")
 
         private const val MONTH = "(?:0[1-9]|1[0-2])"
         private const val DAY_OF_MONTH = "(?:0[1-9]|[12][0-9]|3[01])"
