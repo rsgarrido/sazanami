@@ -248,27 +248,30 @@ internal fun BatchMetadataTargetId.settledAs(settled: AudioFileBaseline): BatchM
     )
 }
 
+/** This track, bound to the file [baseline] identifies. */
+internal fun Song.toBatchMetadataTargetId(baseline: AudioFileBaseline?): BatchMetadataTargetId = BatchMetadataTargetId(
+    referenceKey = membershipKey(),
+    mediaStoreId = id,
+    filePath = filePath,
+    volumeName = volumeName,
+    displayName = displayName,
+    title = title,
+    artist = artist,
+    contentUri = uri.toString(),
+    relativePath = relativePath,
+    durationMs = duration,
+    // The file as it was read, which the library may not have scanned yet.
+    fileSizeBytes = baseline?.revision?.sizeBytes ?: fileSizeBytes,
+    dateModifiedEpochSeconds = baseline?.revision?.let { it.modifiedMillis / 1_000L } ?: dateModifiedEpochSeconds,
+    baseline = baseline
+)
+
 internal fun Song.toBatchMetadataTarget(
     tags: EditableSongTags,
     baseline: AudioFileBaseline? = null
 ): BatchMetadataTarget =
     BatchMetadataTarget(
-        id = BatchMetadataTargetId(
-            referenceKey = membershipKey(),
-            mediaStoreId = id,
-            filePath = filePath,
-            volumeName = volumeName,
-            displayName = displayName,
-            title = title,
-            artist = artist,
-            contentUri = uri.toString(),
-            relativePath = relativePath,
-            durationMs = duration,
-            // The file as it was read, which the library may not have scanned yet.
-            fileSizeBytes = baseline?.revision?.sizeBytes ?: fileSizeBytes,
-            dateModifiedEpochSeconds = baseline?.revision?.let { it.modifiedMillis / 1_000L } ?: dateModifiedEpochSeconds,
-            baseline = baseline
-        ),
+        id = toBatchMetadataTargetId(baseline),
         values = mapOf(
             BatchMetadataField.ALBUM to BatchMetadataValue.Text(tags.album.trim()),
             BatchMetadataField.ALBUM_ARTIST to tags.albumArtist.toBatchMultiValue(),

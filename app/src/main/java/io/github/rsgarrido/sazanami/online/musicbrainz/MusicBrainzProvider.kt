@@ -10,10 +10,12 @@ import io.github.rsgarrido.sazanami.online.OnlineTransmittedData
 
 /**
  * MusicBrainz (musicbrainz.org), the open music encyclopedia, through its keyless JSON web
- * service. Only four read endpoints are used: artist search (GET /ws/2/artist?query=…), artist
+ * service. Only six read requests are used: artist search (GET /ws/2/artist?query=…), artist
  * lookup with URL relationships (GET /ws/2/artist/{mbid}?inc=url-rels), release search
- * (GET /ws/2/release?query=…) and release lookup (GET /ws/2/release/{mbid}?inc=…). No account,
- * API key, submission, tag, rating or collection endpoint is used.
+ * (GET /ws/2/release?query=…), release lookup (GET /ws/2/release/{mbid}?inc=…), recording search
+ * (GET /ws/2/recording?query=…) and the releases of a recording
+ * (GET /ws/2/release?recording={mbid}&inc=…). No account, API key, submission, tag, rating or
+ * collection endpoint is used.
  *
  * This is the single MusicBrainz descriptor of the app. The throttle keeps its state per provider
  * id, so every feature that uses MusicBrainz shares one rate limit: a later feature is added to
@@ -30,6 +32,8 @@ import io.github.rsgarrido.sazanami.online.OnlineTransmittedData
  * That review covered the artist fields only. The release fields read for album artwork
  * ([RELEASE_FEATURES]) and the release endpoints still have to be checked against the published
  * terms before any build offers them; the album artwork availability offers them in none yet.
+ * The same holds for the recording, track, label and release group fields read for metadata
+ * ([METADATA_FEATURES]) and their requests, which have never been made against the live service.
  */
 object MusicBrainzProvider {
     const val ID = "musicbrainz"
@@ -39,6 +43,7 @@ object MusicBrainzProvider {
     internal const val BASE_URL = "https://$HOST"
     internal const val ARTIST_PATH = "/ws/2/artist"
     internal const val RELEASE_PATH = "/ws/2/release"
+    internal const val RECORDING_PATH = "/ws/2/recording"
     internal const val JSON = "application/json"
 
     /** Up to [MusicBrainzRequests.MAX_SEARCH_LIMIT] artists or releases with their nested details. */
@@ -46,19 +51,29 @@ object MusicBrainzProvider {
 
     /**
      * One artist with all of its URL relationships, which can number in the hundreds, or one
-     * release with its media and labels (never its recordings).
+     * release with its media and labels (its recordings only with [MAX_TRACKS_RESPONSE_BYTES]).
      */
     const val MAX_LOOKUP_RESPONSE_BYTES = 1024L * 1024L
 
-    /** Consent to one of these features covers only its own kind of request, never the other. */
+    /** Recordings with every release they are on, of which a popular one has hundreds. */
+    const val MAX_RECORDING_SEARCH_RESPONSE_BYTES = 2L * 1024L * 1024L
+
+    /** One release with every track, each with its recording and credits. A larger one is refused. */
+    const val MAX_TRACKS_RESPONSE_BYTES = 3L * 1024L * 1024L
+
+    /** Consent to one of these features covers only its own kind of request, never the others'. */
     internal val ARTIST_FEATURES: Set<OnlineFeature> = setOf(OnlineFeature.ARTIST_PICTURES)
     internal val RELEASE_FEATURES: Set<OnlineFeature> = setOf(OnlineFeature.ALBUM_ARTWORK)
+    internal val METADATA_FEATURES: Set<OnlineFeature> = setOf(OnlineFeature.METADATA)
 
     /** Every feature using MusicBrainz; they all share this descriptor's rate limit. */
-    internal val FEATURES: Set<OnlineFeature> = ARTIST_FEATURES + RELEASE_FEATURES
+    internal val FEATURES: Set<OnlineFeature> = ARTIST_FEATURES + RELEASE_FEATURES + METADATA_FEATURES
 
     private val ARTIST_PATHS = setOf(ARTIST_PATH, "$ARTIST_PATH/")
     private val RELEASE_PATHS = setOf(RELEASE_PATH, "$RELEASE_PATH/")
+
+    /** Recordings are only searched, never looked up. */
+    private val RECORDING_PATHS = setOf(RECORDING_PATH)
 
     val descriptor = OnlineProviderDescriptor(
         id = ID,
@@ -67,7 +82,7 @@ object MusicBrainzProvider {
         // Exactly the search paths and the lookup paths below them.
         endpointPolicy = OnlineEndpointPolicy(
             allowedHosts = setOf(HOST),
-            allowedPaths = mapOf(HOST to ARTIST_PATHS + RELEASE_PATHS)
+            allowedPaths = mapOf(HOST to ARTIST_PATHS + RELEASE_PATHS + RECORDING_PATHS)
         ),
         // One request at a time, starting at least 1 s after the previous one started and 250 ms
         // after it finished, so slow responses never cause a burst. MusicBrainz answers 503 when
@@ -80,11 +95,13 @@ object MusicBrainzProvider {
             cooldownJitterRatio = 0.3,
             minGapAfterCompletionMillis = 250L
         ),
-        // What Sazanami sends: the artist name, album title or search text the user confirmed,
-        // MusicBrainz identifiers of artists and releases the user chose, and with every request
-        // its User-Agent and the device's IP address. Never file paths, local identifiers or
-        // listening history.
+        // What Sazanami sends: the track title, artist name, album title or search text the user
+        // confirmed, MusicBrainz identifiers of artists, recordings and releases the user chose,
+        // and with every request its User-Agent and the device's IP address. Never file names or
+        // paths, local identifiers, audio, listening history or a track's duration, which is only
+        // compared on the device.
         transmittedData = setOf(
+            OnlineTransmittedData.TRACK_TITLE,
             OnlineTransmittedData.ARTIST_NAME,
             OnlineTransmittedData.ALBUM_TITLE,
             OnlineTransmittedData.SEARCH_TEXT,
@@ -110,7 +127,10 @@ object MusicBrainzProvider {
         requiresIdentifyingUserAgent = true
     )
 
-    /** Artist requests cannot be redirected to a release, nor release requests to an artist. */
+    /** No kind of request can be redirected to another kind's endpoint. */
     internal val artistEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to ARTIST_PATHS))
     internal val releaseEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to RELEASE_PATHS))
+    internal val recordingSearchEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to RECORDING_PATHS))
+    internal val releaseBrowseEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to setOf(RELEASE_PATH)))
+    internal val releaseTracksEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to setOf("$RELEASE_PATH/")))
 }

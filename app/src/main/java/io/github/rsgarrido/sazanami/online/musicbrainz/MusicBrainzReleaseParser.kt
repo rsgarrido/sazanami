@@ -6,12 +6,10 @@ import io.github.rsgarrido.sazanami.online.catalog.InvalidJsonRecord
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogJson
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResponseException
-import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogText
 import io.github.rsgarrido.sazanami.online.catalog.jsonRecordOrNull
 import io.github.rsgarrido.sazanami.online.catalog.optionalArray
 import io.github.rsgarrido.sazanami.online.catalog.optionalBoolean
 import io.github.rsgarrido.sazanami.online.catalog.optionalObject
-import io.github.rsgarrido.sazanami.online.catalog.optionalPrimitive
 import io.github.rsgarrido.sazanami.online.catalog.optionalText
 import java.io.InputStream
 import kotlinx.serialization.json.JsonElement
@@ -26,6 +24,7 @@ object MusicBrainzReleaseParser {
     const val MAX_SEARCH_RECORDS = MusicBrainzRequests.MAX_SEARCH_LIMIT
     const val MAX_MEDIA = 100
     const val MAX_LABELS = 10
+    const val MAX_SECONDARY_TYPES = 20
 
     private const val MAX_TEXT = MusicBrainzResponseParser.MAX_TEXT_FIELD_LENGTH
     private const val MAX_SHORT = MusicBrainzResponseParser.MAX_SHORT_FIELD_LENGTH
@@ -65,18 +64,18 @@ object MusicBrainzReleaseParser {
         }
     }
 
-    private fun root(body: ByteArray, contentType: OnlineContentType?): JsonObject =
+    internal fun root(body: ByteArray, contentType: OnlineContentType?): JsonObject =
         OnlineCatalogJson.parse(body, contentType) as? JsonObject
             ?: throw OnlineCatalogResponseException("Expected an object")
 
-    private fun release(fields: JsonObject): MusicBrainzRelease {
+    internal fun release(fields: JsonObject): MusicBrainzRelease {
         val media = fields["media"].optionalArray()?.map(::medium)?.takeUnless { it.isEmpty() }
         val group = fields["release-group"].optionalObject()
         return MusicBrainzRelease(
             id = MusicBrainzId.parse(fields["id"].optionalText(MAX_SHORT)) ?: throw InvalidJsonRecord,
             releaseGroupId = MusicBrainzId.parse(group?.get("id").optionalText(MAX_SHORT)),
             title = fields["title"].optionalText(MAX_TEXT) ?: throw InvalidJsonRecord,
-            artistCredit = artistCredit(fields["artist-credit"]),
+            artistCredit = MusicBrainzCreditParser.credit(fields["artist-credit"])?.text,
             date = MusicBrainzResponseParser.date(fields["date"]),
             country = fields["country"].optionalText(MAX_SHORT)?.takeIf(MusicBrainzResponseParser.COUNTRY::matches),
             status = fields["status"].optionalText(MAX_SHORT),
@@ -86,8 +85,20 @@ object MusicBrainzReleaseParser {
             media = media.orEmpty().take(MAX_MEDIA),
             mediaCount = media?.size,
             trackCount = MusicBrainzResponseParser.count(fields["track-count"]) ?: media?.let(::totalTracks),
-            artwork = fields["cover-art-archive"].optionalObject()?.let(::artwork)
+            artwork = fields["cover-art-archive"].optionalObject()?.let(::artwork),
+            group = jsonRecordOrNull { group?.let(::groupDetails) }
         )
+    }
+
+    /** What the release group says about every edition; null when it says nothing. */
+    internal fun groupDetails(fields: JsonObject): MusicBrainzReleaseGroup? {
+        val details = MusicBrainzReleaseGroup(
+            primaryType = fields["primary-type"].optionalText(MAX_SHORT),
+            secondaryTypes = fields["secondary-types"].optionalArray().orEmpty()
+                .mapNotNull { it.optionalText(MAX_SHORT) }.distinct().take(MAX_SECONDARY_TYPES),
+            firstReleaseDate = MusicBrainzResponseParser.date(fields["first-release-date"])
+        )
+        return details.takeUnless { it.primaryType == null && it.secondaryTypes.isEmpty() && it.firstReleaseDate == null }
     }
 
     /** Null unless every medium states its track count: a partial sum would be a wrong total. */
@@ -114,30 +125,6 @@ object MusicBrainzReleaseParser {
         val name = fields["label"].optionalObject()?.get("name").optionalText(MAX_TEXT)
         val catalogNumber = fields["catalog-number"].optionalText(MAX_TEXT)
         return if (name == null && catalogNumber == null) null else MusicBrainzReleaseLabel(name, catalogNumber)
-    }
-
-    /** Names with their join phrases. Null rather than partial if a name is missing or it is too long. */
-    private fun artistCredit(element: JsonElement?): String? {
-        val credits = element.optionalArray() ?: return null
-        val credit = StringBuilder()
-        for (entry in credits) {
-            val fields = entry as? JsonObject ?: throw InvalidJsonRecord
-            val name = fields["name"].optionalText(MAX_TEXT)
-                ?: fields["artist"].optionalObject()?.get("name").optionalText(MAX_TEXT)
-                ?: return null
-            credit.append(name).append(joinPhrase(fields["joinphrase"]))
-            if (credit.length > MAX_TEXT) return null
-        }
-        return credit.toString().takeUnless { it.isBlank() }
-    }
-
-    /** Unlike other text, a join phrase that is only a space matters. */
-    private fun joinPhrase(element: JsonElement?): String {
-        val value = element.optionalPrimitive() ?: return ""
-        if (!value.isString || value.content.length > MAX_TEXT || !OnlineCatalogText.isWellFormed(value.content)) {
-            throw InvalidJsonRecord
-        }
-        return value.content
     }
 
     private fun artwork(fields: JsonObject) = MusicBrainzArtworkIndicators(

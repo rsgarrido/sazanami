@@ -84,10 +84,24 @@ class MusicBrainzRelease internal constructor(
     /** Tracks on all media, as stated or, when every medium states its own, their sum. */
     val trackCount: Int?,
     /** Null when the response did not describe artwork, which does not mean there is none. */
-    val artwork: MusicBrainzArtworkIndicators?
+    val artwork: MusicBrainzArtworkIndicators?,
+    /** What all editions of the album share; null when the response said nothing about it. */
+    val group: MusicBrainzReleaseGroup? = null
 ) {
     /** Never includes titles, names or identifiers. */
     override fun toString(): String = "MusicBrainzRelease(media=$mediaCount, tracks=$trackCount)"
+}
+
+/** The album a release is an edition of, as far as MusicBrainz describes it. */
+class MusicBrainzReleaseGroup internal constructor(
+    /** As MusicBrainz names it, e.g. "Album", "Single" or "EP". */
+    val primaryType: String?,
+    /** As MusicBrainz names them, e.g. "Live", "Compilation" or "Remix". At most [MusicBrainzReleaseParser.MAX_SECONDARY_TYPES]. */
+    val secondaryTypes: List<String>,
+    /** The date of its earliest edition; partial like [MusicBrainzRelease.date], and not that of any chosen edition. */
+    val firstReleaseDate: String?
+) {
+    override fun toString(): String = "MusicBrainzReleaseGroup($primaryType, $secondaryTypes)"
 }
 
 class MusicBrainzReleaseLabel internal constructor(val name: String?, val catalogNumber: String?) {

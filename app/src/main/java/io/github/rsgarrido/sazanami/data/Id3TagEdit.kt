@@ -222,21 +222,25 @@ internal class Id3TagEdit(
             picture.description.toByteArray(Charsets.ISO_8859_1) + byteArrayOf(0) + data
     }
 
-    private companion object {
-        const val LANGUAGE_BYTES = 3
-        const val V22_FORMAT_LETTERS = 3
+    companion object {
+        private const val LANGUAGE_BYTES = 3
+        private const val V22_FORMAT_LETTERS = 3
 
         /** The tag library's default as well. */
-        val NEW_COMMENT_LANGUAGE = "eng".toByteArray(Charsets.ISO_8859_1)
-        val NUMBER = Regex("[0-9]{1,9}")
-        val PART_OF_SET = Regex("""\s*([0-9]*)\s*(?:/\s*([0-9]*)\s*)?""")
+        private val NEW_COMMENT_LANGUAGE = "eng".toByteArray(Charsets.ISO_8859_1)
+        private val NUMBER = Regex("[0-9]{1,9}")
+        private val PART_OF_SET = Regex("""\s*([0-9]*)\s*(?:/\s*([0-9]*)\s*)?""")
 
         private const val MONTH = "(?:0[1-9]|1[0-2])"
         private const val DAY_OF_MONTH = "(?:0[1-9]|[12][0-9]|3[01])"
-        val YEAR = Regex("[0-9]{4}")
-        val DAY = Regex("[0-9]{4}-$MONTH-$DAY_OF_MONTH")
+        private val YEAR = Regex("[0-9]{4}")
+        private val DAY = Regex("[0-9]{4}-$MONTH-$DAY_OF_MONTH")
 
         /** The precisions of an ID3v2.4 timestamp, from the year to the second. */
-        val TIMESTAMP = Regex("[0-9]{4}(?:-$MONTH(?:-$DAY_OF_MONTH(?:T[0-2][0-9](?::[0-5][0-9](?::[0-5][0-9])?)?)?)?)?")
+        private val TIMESTAMP = Regex("[0-9]{4}(?:-$MONTH(?:-$DAY_OF_MONTH(?:T[0-2][0-9](?::[0-5][0-9](?::[0-5][0-9])?)?)?)?)?")
+
+        /** Whether a tag of [version] can hold [date] exactly; an edit to one it cannot is refused. */
+        fun canHoldDate(version: Int, date: String): Boolean = YEAR.matches(date) ||
+            (version == 3 && DAY.matches(date)) || (version == 4 && TIMESTAMP.matches(date))
     }
 }

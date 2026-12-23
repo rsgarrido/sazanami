@@ -172,7 +172,7 @@ class OnlineNetworkingArchitectureTest {
         listOf(
             MUSICBRAINZ_PROVIDER, WIKIMEDIA_PROVIDER, COVER_ART_PROVIDER,
             MUSICBRAINZ_CLIENT, WIKIMEDIA_CLIENT, COVER_ART_CLIENT, ARTIST_PICTURE_SOURCE,
-            ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_DISCOVERY, ALBUM_ARTWORK_PREVIEW
+            ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_DISCOVERY, ALBUM_ARTWORK_PREVIEW, METADATA_SOURCE, METADATA_COMPARISON
         ).forEach { path ->
             assertTrue("Expected $path to be found", path in catalogSources)
         }
@@ -331,6 +331,110 @@ class OnlineNetworkingArchitectureTest {
         assertEquals(
             emptySet<String>(),
             sources.filter { (_, s) -> Regex("""\bSyntheticOnlineAlbumArtworkSource\b""").containsMatchIn(s.code) }.keys
+        )
+    }
+
+    /** The sources of online metadata discovery, with the local read it compares against. */
+    private fun metadataDiscoverySources(): Map<String, KotlinSource> {
+        val found = sources.filterKeys { path ->
+            path.startsWith(METADATA_PACKAGE) || path.startsWith(METADATA_SEARCH_PACKAGE) || path == EMBEDDED_METADATA_REVIEW
+        }
+        listOf(METADATA_SOURCE, METADATA_COMPARISON, METADATA_SEARCH_CONTROLLER, EMBEDDED_METADATA_REVIEW).forEach { path ->
+            assertTrue("Expected $path to be found", path in found)
+        }
+        return found
+    }
+
+    @Test
+    fun metadataDiscoveryIsNotOfferedByAnyInterfaceYet() {
+        assertEquals(
+            "No settings entry, host or screen grants or uses the category",
+            setOf(MUSICBRAINZ_PROVIDER, METADATA_SOURCE, METADATA_SEARCH_CONTROLLER),
+            sources.filter { (_, s) -> Regex("""\bOnlineFeature\s*\.\s*METADATA\b""").containsMatchIn(s.code) }.keys
+        )
+        val feature = Regex(
+            """\bOnlineMetadata(Search\w*|Feature\w*|Source|Development|Comparison|Comparer|Proposal\w*)\b|""" +
+                """\bMusicBrainzMetadataSource\b|\bonline\.metadata(search)?\b"""
+        )
+        assertEquals(
+            emptySet<String>(),
+            sources.filter { (path, s) ->
+                !path.startsWith(METADATA_PACKAGE) && !path.startsWith(METADATA_SEARCH_PACKAGE) && feature.containsMatchIn(s.code)
+            }.keys
+        )
+    }
+
+    @Test
+    fun metadataDiscoveryHasNoWayToWriteAMusicFileOrTheLibrary() {
+        val writing = Regex(
+            """\b(TagEditorRepository|MetadataEdits|JournaledFileCommit|\w*FileWriter|\w*MetadataWriter|IffFileRebuilder|""" +
+                """writeExplicitMetadataPatch|BatchMetadataExecutor|BatchMetadataOwnWrites|SettledWritePublisher|""" +
+                """StoredLibraryRefresh|LibraryController|AppDatabase|\w+Dao|\w+Repository|VisualAsset\w*|Backup\w*|""" +
+                """RandomAccessFile|FileOutputStream|FileChannel|contentResolver|ContentResolver|MediaStore|MediaScannerConnection|""" +
+                """createTempFile|OnlineDownloadStaging)\b|""" +
+                """\.\s*(write\w*|setField|addField|deleteField|createField|commit|delete|renameTo|copyTo|outputStream|stage\w*)\s*\("""
+        )
+        assertEquals(emptySet<String>(), metadataDiscoverySources().filter { (_, s) -> writing.containsMatchIn(s.code) }.keys)
+        // The rule still recognizes what it is there to prevent.
+        listOf("data/ArtworkMetadataFileWriter.kt", "data/TagEditorRepository.kt", "data/JournaledFileCommit.kt").forEach { path ->
+            assertTrue("$path writes files", writing.containsMatchIn(source(path).code))
+        }
+    }
+
+    @Test
+    fun metadataSessionsReachTheProviderOnlyThroughExplicitOperations() {
+        val discovery = metadataDiscoverySources()
+        val bypass = Regex(
+            """\b(OnlineHttpTransport|OnlineHttpConnector|OnlineHttpRequest|OnlineProviderThrottle|OnlineSearchCache|""" +
+                """OnlineAccessPolicy|GlobalScope|getInstance|peekInstance|Log|println|printStackTrace|CoverArt\w*|""" +
+                """ArtistPicture\w*|Wikimedia\w*)\b"""
+        )
+        assertEquals(emptySet<String>(), discovery.filter { (_, s) -> bypass.containsMatchIn(s.code) }.keys)
+        assertEquals(
+            setOf(METADATA_SOURCE),
+            discovery.filter { (_, s) -> Regex("""\bMusicBrainzClient\s*\.""").containsMatchIn(s.code) }.keys
+        )
+        val calls = Regex("""\b(searchRecordings|browseReleases|lookupReleaseTracks)\s*\(""")
+        assertEquals(
+            setOf(MUSICBRAINZ_CLIENT, "online/musicbrainz/MusicBrainzRequests.kt", METADATA_SOURCE, METADATA_SEARCH_CONTROLLER),
+            sources.filter { (_, s) -> calls.containsMatchIn(s.code) }.keys
+        )
+        // One place starts operations, for this feature alone, and each request is made in one place.
+        val controller = source(METADATA_SEARCH_CONTROLLER).code
+        assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(""").findAll(controller).count())
+        assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*METADATA\b""").findAll(controller).count())
+        listOf("findRecordings", "releasesOf", "tracksOf").forEach { call ->
+            assertEquals(call, 1, Regex("""\bsource\s*\.\s*$call\s*\(\s*this\b""").findAll(controller).count())
+        }
+        // The length is compared here and has no place in a request.
+        val requests = source("online/musicbrainz/MusicBrainzRequests.kt").code
+        assertFalse(Regex("""(?i)\w*(duration|length)Millis\b|\bdur\b""").containsMatchIn(requests))
+    }
+
+    @Test
+    fun onlineMetadataStaysReleaseBlockedAndSyntheticResultsStayInDebugBuilds() {
+        assertTrue(Regex("""\bPROVIDER_APPROVED_FOR_RELEASE\s*=\s*false\b""").containsMatchIn(source(METADATA_SOURCE).code))
+        val noSource = Regex("""\bval\s+source\s*:\s*OnlineMetadataSource\?\s*=\s*null\b""")
+        listOf("release", "benchmark").forEach { buildType ->
+            val hook = buildTypeSource(buildType, METADATA_DEVELOPMENT_HOOK)
+            assertTrue("$buildType must declare no development source", noSource.containsMatchIn(hook.code))
+            assertFalse("$buildType must not contain synthetic results", Regex("""\bSynthetic\w*""").containsMatchIn(hook.code))
+        }
+        val debug = buildTypeSource("debug", METADATA_DEVELOPMENT_HOOK)
+        assertTrue(
+            Regex("""\bval\s+source\s*:\s*OnlineMetadataSource\?\s*=\s*SyntheticOnlineMetadataSource\b""").containsMatchIn(debug.code)
+        )
+        // Synthetic results are made up locally: no request, transport or client of any kind.
+        val networking = Regex(
+            """\b(MusicBrainzClient|MusicBrainzRequests|OnlineHttpTransport|OnlineHttpConnector|OnlineOperationManager|""" +
+                """OnlineAccessPolicy|HttpsURLConnection|HttpURLConnection|URLConnection|Socket|okhttp3|OkHttp\w*|""" +
+                """GlobalScope)\b|\.\s*(request|stage|fetchBytes)\s*\("""
+        )
+        assertFalse(networking.containsMatchIn(debug.code))
+        assertTrue(debug.strings.none { Regex("""(?i)\b(https?|wss?|ftp)://""").containsMatchIn(it) })
+        assertEquals(
+            emptySet<String>(),
+            sources.filter { (_, s) -> Regex("""\bSyntheticOnlineMetadataSource\b""").containsMatchIn(s.code) }.keys
         )
     }
 
@@ -913,6 +1017,8 @@ class OnlineNetworkingArchitectureTest {
             "data/Mp4Preservation.kt",
             "data/FrontArtworkFiles.kt",
             "data/AudioFileBaseline.kt",
+            // Reads what a file holds, for whoever compares something with it.
+            EMBEDDED_METADATA_REVIEW,
             // What finishes and publishes metadata writes, whichever interface they were started from.
             "controller/MetadataEdits.kt",
             "data/SettledWritePublisher.kt",
@@ -1152,13 +1258,20 @@ class OnlineNetworkingArchitectureTest {
         const val ALBUM_ARTWORK_SEARCH_PRESENTATION = "ui/library/OnlineAlbumArtworkPresentation.kt"
         const val ALBUM_ARTWORK_MANAGEMENT = "ui/library/AlbumArtworkManagementDialog.kt"
         const val ALBUM_ARTWORK_PROVENANCE = "data/SavedAlbumArtworkProvenance.kt"
+        const val METADATA_PACKAGE = "online/metadata/"
+        const val METADATA_SOURCE = "online/metadata/OnlineMetadataSource.kt"
+        const val METADATA_COMPARISON = "online/metadata/OnlineMetadataComparison.kt"
+        const val METADATA_DEVELOPMENT_HOOK = "online/metadata/OnlineMetadataDevelopment.kt"
+        const val METADATA_SEARCH_PACKAGE = "online/metadatasearch/"
+        const val METADATA_SEARCH_CONTROLLER = "online/metadatasearch/OnlineMetadataSearchController.kt"
+        const val EMBEDDED_METADATA_REVIEW = "data/EmbeddedMetadataReview.kt"
         const val SYNTHETIC_ARTWORK_POLICY = "data/backup/SyntheticArtworkPolicy.kt"
         const val IMAGES_PACKAGE = "online/images/"
         const val IMAGE_INSPECTOR = "online/images/OnlineImageInspector.kt"
         const val MUSICBRAINZ_RELEASE_PARSER = "online/musicbrainz/MusicBrainzReleaseParser.kt"
         const val MUSICBRAINZ_RELEASE_MODELS = "online/musicbrainz/MusicBrainzReleaseModels.kt"
         val CATALOG_PACKAGES = listOf("online/catalog/", "online/musicbrainz/", "online/wikimedia/", "online/artistpictures/",
-            IMAGES_PACKAGE, COVER_ART_PACKAGE, ALBUM_ARTWORK_PACKAGE)
+            IMAGES_PACKAGE, COVER_ART_PACKAGE, ALBUM_ARTWORK_PACKAGE, METADATA_PACKAGE)
     }
 
     /** Kotlin source split into code (comments and literals removed) and string literal contents. */
