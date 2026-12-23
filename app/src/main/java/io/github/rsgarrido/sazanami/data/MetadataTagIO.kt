@@ -2,6 +2,8 @@ package io.github.rsgarrido.sazanami.data
 
 import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.audio.AudioFileIO
+import org.jaudiotagger.audio.exceptions.CannotReadException
+import org.jaudiotagger.audio.exceptions.NoReadPermissionsException
 import org.jaudiotagger.audio.mp4.Mp4TagReader
 import org.jaudiotagger.audio.mp4.Mp4TagWriter
 import org.jaudiotagger.tag.Tag
@@ -25,7 +27,11 @@ internal object MetadataTagIO {
     fun readTag(file: File): Tag? = if (file.isMp4FamilyMetadataFile()) {
         readMp4Tag(file)
     } else {
-        tagOf(AudioFileIO.read(file))
+        try {
+            tagOf(AudioFileIO.read(file))
+        } catch (failure: CannotReadException) {
+            tagAroundUndefinedBlocks(file, file.extension, failure)
+        }
     }
 
     fun readTag(file: File, extension: String): Tag? = if (
@@ -34,7 +40,17 @@ internal object MetadataTagIO {
         readMp4Tag(file)
     } else {
         // Explicit extension also supports read-only /proc/self/fd paths without a suffix.
-        tagOf(AudioFileIO.readAs(file, extension.lowercase(java.util.Locale.ROOT)))
+        try {
+            tagOf(AudioFileIO.readAs(file, extension.lowercase(java.util.Locale.ROOT)))
+        } catch (failure: CannotReadException) {
+            tagAroundUndefinedBlocks(file, extension, failure)
+        }
+    }
+
+    /** The library fails on a FLAC file with a metadata block of an undefined type; its tag is then read around those. */
+    private fun tagAroundUndefinedBlocks(file: File, extension: String, failure: CannotReadException): Tag {
+        if (failure is NoReadPermissionsException || extension.toAudioMetadataFormat() != AudioMetadataFormat.FLAC) throw failure
+        return FlacBlocks.tagAroundUndefinedBlocks(file) ?: throw failure
     }
 
     /**
@@ -96,7 +112,13 @@ internal object MetadataTagIO {
             }
         }
 
-        val audioFile = AudioFileIO.read(file)
+        val audioFile = try {
+            AudioFileIO.read(file)
+        } catch (failure: CannotReadException) {
+            return MetadataTagWriteTarget(tagAroundUndefinedBlocks(file, file.extension, failure)) {
+                throw AudioContainerMismatchException("The tag library cannot write this file")
+            }
+        }
         // Completes the tag the next call returns.
         tagOf(audioFile)
         return MetadataTagWriteTarget(audioFile.tagOrCreateAndSetDefault) {

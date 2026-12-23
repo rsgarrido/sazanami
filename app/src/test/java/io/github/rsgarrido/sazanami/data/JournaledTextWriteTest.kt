@@ -469,18 +469,6 @@ class JournaledTextWriteTest {
         assertEquals(listOf("New album"), albums())
     }
 
-    @Test fun vorbisCommentsTheTagWriterWouldConvertAreRefused() {
-        fun patched(name: String, value: String, change: (ByteArray, Int) -> Unit): File {
-            val file = LyricsAudioFixtures.flac(music, name, comments = listOf("TITLE" to "Synthetic", "NOTE" to value))
-            val bytes = file.readBytes()
-            change(bytes, String(bytes, Charsets.ISO_8859_1).indexOf("NOTE=$value"))
-            return file.apply { writeBytes(bytes) }
-        }
-        // Latin-1 text, and a comment without a name.
-        assertNotVerified(patched("latin1.flac", "Cafe") { bytes, at -> bytes[at + "NOTE=Caf".length] = 0xe9.toByte() })
-        assertNotVerified(patched("nameless.flac", "abc") { bytes, at -> bytes[at + "NOTE".length] = ' '.code.toByte() })
-    }
-
     @Test fun mp4ItemsTheTagWriterWouldConvertOrDropAreRefused() {
         val binary = LyricsAudioFixtures.mp4Freeform("Encoding Params", 0, "vers".toByteArray() + byteArrayOf(0, 0, 0, 1))
         val several = LyricsAudioFixtures.mp4Item("\u00a9wrt", "First composer", "Second composer")
@@ -517,16 +505,6 @@ class JournaledTextWriteTest {
         val retyped = LyricsAudioFixtures.m4a(music, "e.m4a", extraItems = listOf(text), userData = chapters)
         assertFalse(preserved(original, retyped))
         assertTrue("Only an edited item may change", preserved(original, retyped, "----:com.apple.iTunes:CUSTOM"))
-    }
-
-    @Test fun repeatedVorbisCommentsAreComparedInOrder() {
-        fun flac(name: String, vararg notes: String) =
-            LyricsAudioFixtures.flac(music, name, comments = listOf("TITLE" to "Synthetic") + notes.map { "NOTE" to it })
-        val original = flac("a.flac", "One", "Two")
-        assertTrue(preserved(original, flac("b.flac", "One", "Two")))
-        assertFalse(preserved(original, flac("c.flac", "Two", "One")))
-        assertFalse(preserved(original, flac("d.flac", "One")))
-        assertTrue(preserved(original, flac("e.flac", "One"), "NOTE"))
     }
 
     // --- Batches of real files ------------------------------------------------------------------------------

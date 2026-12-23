@@ -411,9 +411,17 @@ class ArtworkContainerCompatibilityTest {
         assertEquals(stored, AudioContainerLayout.oggCrc(0, page, page.size))
     }
 
-    @Test fun dataAfterTheLastOggPageIsRefused() {
+    @Test fun dataAfterTheLastOggPageIsRefusedUnlessItIsAnId3v1Tag() {
+        val version1 = "TAG".toByteArray(Charsets.ISO_8859_1) + ByteArray(125)
         val file = ArtworkContainerFixtures.oggVorbis(music)
-        file.appendBytes("TAG".toByteArray(Charsets.ISO_8859_1) + ByteArray(125))
-        assertThrows(AudioContainerMismatchException::class.java) { AudioContainerLayout.read(file, AudioContainerKind.OGG_VORBIS) }
+        val plain = copyOf(file, "plain.ogg")
+        listOf(ByteArray(128), version1.copyOf(127), version1 + ByteArray(1), version1 + version1).forEachIndexed { index, data ->
+            val trailing = copyOf(plain, "trailing-$index.ogg").apply { appendBytes(data) }
+            assertThrows(AudioContainerMismatchException::class.java) { AudioContainerLayout.read(trailing, AudioContainerKind.OGG_VORBIS) }
+        }
+
+        file.appendBytes(version1)
+        assertTrue(AudioContainerLayout.contentPreserved(file, copyOf(file, "tagged.ogg"), AudioContainerKind.OGG_VORBIS))
+        assertFalse("The tag may not go", AudioContainerLayout.contentPreserved(file, plain, AudioContainerKind.OGG_VORBIS))
     }
 }

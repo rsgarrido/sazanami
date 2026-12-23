@@ -1,7 +1,6 @@
 package io.github.rsgarrido.sazanami.data
 
 import java.io.File
-import java.util.Locale
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag
 import org.jaudiotagger.tag.wav.WavTag
@@ -15,8 +14,7 @@ import org.jaudiotagger.tag.wav.WavTag
  * - Every value the editor shows and the edit did not change reads the same afterwards. A new
  *   ID3v2 tag hides the values of an ID3v1 tag, for example.
  * - ID3: nothing further here; the frames are compared as stored by [Id3Preservation].
- * - FLAC and Ogg Vorbis: the unedited comments keep their bytes. Text that is not UTF-8 and
- *   comments without a name are converted by the tag writer.
+ * - FLAC and Ogg Vorbis: likewise, by [VorbisPreservation].
  * - MP4: the unedited items keep their type and bytes, and chapters and other user data remain. The
  *   tag writer drops items of an unexpected type and further values of an item, and turns
  *   freeform values that are not text into text.
@@ -29,18 +27,8 @@ internal object UneditedMetadataCheck {
         kind: AudioContainerKind,
         editedKeys: Set<FieldKey>,
         editedIds: Set<String>
-    ): Boolean {
-        val edited = editedIds.mapTo(HashSet()) { it.uppercase(Locale.ROOT) }
-        return shownValuesPreserved(original, staged, editedKeys) &&
-            when (kind) {
-                AudioContainerKind.FLAC,
-                AudioContainerKind.OGG_VORBIS -> vorbisPreserved(original, staged, kind, edited)
-                AudioContainerKind.MP4 -> mp4Preserved(original, staged, editedIds)
-                AudioContainerKind.MP3,
-                AudioContainerKind.WAV,
-                AudioContainerKind.AIFF -> true
-            }
-    }
+    ): Boolean = shownValuesPreserved(original, staged, editedKeys) &&
+        (kind != AudioContainerKind.MP4 || mp4Preserved(original, staged, editedIds))
 
     /** Whether both files show the same values for every field but [editedKeys]. */
     fun shownValuesPreserved(original: File, staged: File, editedKeys: Set<FieldKey> = emptySet()): Boolean =
@@ -72,14 +60,6 @@ internal object UneditedMetadataCheck {
             FieldKey.COPYRIGHT to listOfNotNull(shown.copyright),
             FieldKey.BPM to listOfNotNull(shown.bpm)
         )
-    }
-
-    private fun vorbisPreserved(original: File, staged: File, kind: AudioContainerKind, edited: Set<String>): Boolean {
-        val before = AudioContainerLayout.vorbisComments(original, kind)
-        val after = AudioContainerLayout.vorbisComments(staged, kind)
-        // Ogg keeps pictures in comments; they are verified as pictures.
-        val left = if (kind == AudioContainerKind.OGG_VORBIS) edited + ArtworkMetadataFileWriter.VORBIS_PICTURE_FIELDS else edited
-        return (before.vendor == null || before.vendor == after.vendor) && before.comments - left == after.comments - left
     }
 
     private fun mp4Preserved(original: File, staged: File, editedIds: Set<String>): Boolean {

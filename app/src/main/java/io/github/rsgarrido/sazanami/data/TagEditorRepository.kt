@@ -155,7 +155,7 @@ class TagEditorRepository internal constructor(
             }
             val writer = metadataWriter ?: return TagEditorResult(TagEditorOutcome.ARTWORK_NOT_SAVED)
             // Opened only to read the current values; this target is never written.
-            val tag = MetadataTagIO.openForWrite(audioFileOnDisk).tag
+            val tag = openToRead(audioFileOnDisk)
             // As the writer asks again of its private copy; asked first for the reason in [couldLosePictures].
             val kind = AudioContainerKind.forExtension(audioFileOnDisk.extension)
             if (kind != null && EmbeddedPictureSafeguard.hasUnreadPictures(tag, audioFileOnDisk, kind)) {
@@ -189,7 +189,8 @@ class TagEditorRepository internal constructor(
         } catch (exception: Exception) {
             // Only reading and preparation throw here: the writer reports every failure, including
             // one after the music file was opened for writing, as a result.
-            tagWriteFailure(exception)
+            if (holdsMalformedComments(audioFileOnDisk)) TagEditorResult(TagEditorOutcome.ARTWORK_FORMAT_UNSUPPORTED)
+            else tagWriteFailure(exception)
         } catch (error: LinkageError) {
             tagWriteFailure(error)
         }
@@ -245,7 +246,8 @@ class TagEditorRepository internal constructor(
             )
         } catch (exception: Exception) {
             // Only reading and preparation throw here, as in [writeTagsWithArtworkLocked].
-            tagWriteFailure(exception)
+            if (holdsMalformedComments(audioFileOnDisk)) TagEditorResult(TagEditorOutcome.TEXT_LAYOUT_UNSUPPORTED)
+            else tagWriteFailure(exception)
         } catch (error: LinkageError) {
             tagWriteFailure(error)
         }
@@ -642,9 +644,31 @@ class TagEditorRepository internal constructor(
      * which asks again of its private copy: decoding the pictures fails on some that cannot be
      * read instead of leaving them out, and a layout the writer refuses may be due to one.
      */
-    private fun couldLosePictures(tag: Tag, file: File): Boolean =
+    private fun couldLosePictures(tag: Tag, file: File): Boolean = try {
         AudioContainerKind.forExtension(file.extension)
             ?.let { EmbeddedPictureSafeguard.couldLosePicturesInAnyLayout(tag, file, it) } == true
+    } catch (exhausted: OutOfMemoryError) {
+        throw java.io.IOException("Not enough memory to check this file's pictures.", exhausted)
+    }
+
+    /**
+     * Whether [file], whose tag could not be read, is a FLAC or Ogg Vorbis file damaged where its
+     * comments are. Another attempt would fail as well, unlike after a failure of the storage.
+     */
+    private fun holdsMalformedComments(file: File): Boolean {
+        val kind = AudioContainerKind.forExtension(file.extension)?.takeIf { it.holdsVorbisComments } ?: return false
+        return try {
+            AudioContainerLayout.read(file, kind)
+            AudioContainerLayout.vorbisComments(file, kind)
+            false
+        } catch (_: AudioContainerMismatchException) {
+            true
+        } catch (_: Exception) {
+            false
+        } catch (_: OutOfMemoryError) {
+            false
+        }
+    }
 
     /**
      * The text-only batch patch, committed through [metadataWriter] like one that changes artwork.
@@ -678,7 +702,7 @@ class TagEditorRepository internal constructor(
             ).toPatchResult(unsupported = textUnsupportedLayout())
         } catch (exception: Exception) {
             // Only reading and preparation throw here, as in [writeExplicitArtworkPatchLocked].
-            ExplicitMetadataPatchResult(
+            if (holdsMalformedComments(file)) textUnsupportedLayout() else ExplicitMetadataPatchResult(
                 false,
                 exception.message ?: "Could not save metadata.",
                 ExplicitPatchFailureKind.NOT_WRITTEN

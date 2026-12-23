@@ -4,7 +4,6 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
-import org.jaudiotagger.audio.ogg.OggVorbisTagReader
 
 /** The file is not the container its extension names, or its structure cannot be followed. */
 internal class AudioContainerMismatchException(message: String) : IOException(message)
@@ -50,11 +49,11 @@ internal val EmbeddedLyricsFileFormat.container: AudioContainerKind
  */
 internal data class AudioTagContents(val pictures: Int = 0, val id3Tags: Int = 0, val id3Bytes: Long = 0)
 
-/**
- * A file's Vorbis comments as stored: the raw vendor string (null without a comment header), and
- * per name (in capitals) a digest of each value's bytes, in order.
- */
-internal class StoredVorbisComments(val vendor: String?, val comments: Map<String, List<String>>)
+/** A Vorbis comment: its name in capitals (empty if it has none), and a digest of all its bytes, the name's included. */
+internal data class StoredVorbisComment(val name: String, val digest: String)
+
+/** A file's Vorbis comments as stored, in order; the raw vendor string before them, and the raw bytes after them. */
+internal class StoredVorbisComments(val vendor: String, val comments: List<StoredVorbisComment>, val trailing: String)
 
 /**
  * An MP4 file's metadata as stored.
@@ -71,8 +70,10 @@ internal class StoredMp4Metadata(val items: Map<String, List<String>>, val other
  *
  * - MP3: everything after the leading ID3v2 tag, except a trailing 128-byte ID3v1 tag (compared
  *   field by field instead, as the tag writer re-serializes it).
- * - FLAC: the audio frames after the last metadata block, and every metadata block other than
- *   padding, Vorbis comments and pictures (stream info, seek table, cue sheet, application).
+ * - FLAC: everything after the last metadata block, and in order every metadata block other than
+ *   Vorbis comments, pictures and zero-filled padding, whatever its type (stream info, seek table,
+ *   cue sheet, application, and types that are not defined). An ID3v2 tag directly before the
+ *   stream is preserved as it is. Several comment blocks (which applies is not certain) are refused.
  * - MP4: the contents of every top-level `mdat` box, in order, and the movie's structure: every
  *   box of `moov` outside its metadata (`udta`, `meta`, `free`, `skip`), in order, by digest. Chunk
  *   offset tables (`stco`, `co64`) are compared as (media data box, offset within it), because
@@ -94,8 +95,9 @@ internal class StoredMp4Metadata(val items: Map<String, List<String>>, val other
  *   the comment header changes size: the identification and setup headers and every audio
  *   packet are identical and in order, each audio packet keeps the granule position (and end of
  *   stream) of the page it completes on, and the stream keeps its serial number. Every page must
- *   carry a valid checksum and the next sequence number. Several logical streams, another codec,
- *   or anything after the pages are refused.
+ *   carry a valid checksum and the next sequence number. An ID3v1 tag after the last page is
+ *   preserved as it is. Several logical streams, another codec, or anything else after the pages
+ *   are refused.
  *
  * [payload] keeps file positions, so two layouts also tell whether the audio moved.
  */
@@ -263,9 +265,8 @@ internal class AudioContainerLayout(
             contentPreserved(before, after, format.container)
 
         /**
-         * Whether [after] carries exactly [before]'s audio and preserved structures. Preserved
-         * structures may be reordered by the tag writer (in WAV and AIFF, not even that) but never changed,
-         * added or dropped.
+         * Whether [after] carries exactly [before]'s audio and preserved structures. Those of an MP4
+         * file outside its movie may be reordered by the tag writer, but none is changed, added or dropped.
          */
         fun contentPreserved(before: File, after: File, kind: AudioContainerKind): Boolean {
             val first = read(before, kind)
@@ -317,39 +318,70 @@ internal class AudioContainerLayout(
             return AudioContainerLayout(listOf(FileRegion(start, end - start)), id3Bytes = id3Bytes)
         }
 
+        /** The metadata of a FLAC stream that starts at [streamStart]: each block's type and body, in order. */
+        private class FlacMetadata(val streamStart: Long, val blocks: List<Pair<Int, FileRegion>>, val audioStart: Long) {
+            fun ofType(type: Int): List<FileRegion> = blocks.filter { it.first == type }.map { it.second }
+        }
+
+        private fun flacMetadata(input: RandomAccessFile): FlacMetadata {
+            val length = input.length()
+            var start = 0L
+            if (length >= ID3_HEADER_BYTES && input.ascii(0, 3) == "ID3") {
+                input.seek(6)
+                repeat(4) { if (input.readUnsignedByte() and 0x80 != 0) throw AudioContainerMismatchException("Invalid ID3v2 size") }
+                start = ID3_HEADER_BYTES + id3ContentBytes(input, FileRegion(0, length))
+            }
+            if (start + 8 > length || input.ascii(start, 4) != "fLaC") throw AudioContainerMismatchException("Not native FLAC")
+            var position = start + 4
+            val blocks = mutableListOf<Pair<Int, FileRegion>>()
+            while (true) {
+                if (blocks.size >= MAX_STRUCTURES || position + 4 > length) throw AudioContainerMismatchException("Unterminated FLAC metadata")
+                input.seek(position)
+                val header = input.readInt()
+                val type = header ushr 24 and 0x7f
+                val body = FileRegion(position + 4, (header and 0xffffff).toLong())
+                if (blocks.isEmpty() && type != FLAC_STREAM_INFO) throw AudioContainerMismatchException("FLAC without stream info")
+                if (type == 127) throw AudioContainerMismatchException("Invalid FLAC metadata block")
+                if (body.start + body.length > length) throw AudioContainerMismatchException("Truncated FLAC metadata")
+                blocks += type to body
+                position = body.start + body.length
+                if (header < 0) return FlacMetadata(start, blocks, position)
+            }
+        }
+
         private fun flac(input: RandomAccessFile): AudioContainerLayout {
             val length = input.length()
-            if (length < 8 || input.ascii(0, 4) != "fLaC") throw AudioContainerMismatchException("Not native FLAC")
-            var position = 4L
-            val preserved = mutableListOf<Pair<String, FileRegion>>()
-            var pictures = 0
-            var index = 0
-            while (true) {
-                if (index >= MAX_STRUCTURES || position + 4 > length) {
-                    throw AudioContainerMismatchException("Unterminated FLAC metadata")
-                }
-                input.seek(position)
-                val header = input.readUnsignedByte()
-                val size = (input.readUnsignedByte().toLong() shl 16) or
-                    (input.readUnsignedByte().toLong() shl 8) or input.readUnsignedByte().toLong()
-                val type = header and 0x7f
-                if (index == 0 && type != 0) throw AudioContainerMismatchException("FLAC without stream info")
-                if (type == 127) throw AudioContainerMismatchException("Invalid FLAC metadata block")
-                val body = FileRegion(position + 4, size)
-                if (body.start + size > length) throw AudioContainerMismatchException("Truncated FLAC metadata")
-                if (type !in setOf(1, 4, 6)) preserved += "flac-$type" to body
-                if (type == 6) pictures++
-                position = body.start + size
-                index++
-                if (header and 0x80 != 0) break
+            val metadata = flacMetadata(input)
+            if (metadata.ofType(FLAC_COMMENTS).size > 1) throw AudioContainerMismatchException("Several FLAC comment blocks")
+            val structure = mutableListOf<String>()
+            if (metadata.streamStart > 0) structure += "flac-id3:" + digest(input, FileRegion(0, metadata.streamStart))
+            metadata.blocks.forEach { (type, body) ->
+                val edited = type == FLAC_COMMENTS || type == FLAC_PICTURE
+                val space = type == FLAC_PADDING && afterZeros(input, body.start) >= body.start + body.length
+                if (!edited && !space) structure += "flac-$type:" + digest(input, body)
             }
+            val position = metadata.audioStart
             if (position + 2 <= length) {
                 input.seek(position)
                 val first = input.readUnsignedByte()
                 val second = input.readUnsignedByte()
                 if (first != 0xff || second and 0xfe != 0xf8) throw AudioContainerMismatchException("No FLAC frame at audio start")
             }
-            return AudioContainerLayout(listOf(FileRegion(position, length - position)), preserved, pictureBlocks = pictures)
+            return AudioContainerLayout(
+                payload = listOf(FileRegion(position, length - position)),
+                structure = structure,
+                pictureBlocks = metadata.ofType(FLAC_PICTURE).size
+            )
+        }
+
+        private const val FLAC_STREAM_INFO = 0
+        private const val FLAC_PADDING = 1
+        private const val FLAC_COMMENTS = 4
+        private const val FLAC_PICTURE = 6
+
+        /** A digest of every picture block of a FLAC file, in order. */
+        fun flacPictures(file: File): List<String> = RandomAccessFile(file, "r").use { input ->
+            flacMetadata(input).ofType(FLAC_PICTURE).map { digest(input, it) }
         }
 
         private fun mp4(input: RandomAccessFile): AudioContainerLayout {
@@ -735,51 +767,69 @@ internal class AudioContainerLayout(
         }
 
         /**
-         * The Vorbis comments of a FLAC or Ogg Vorbis file. A comment that cannot be followed is an
-         * error, as the tag reader stops there and the tag writer drops what comes after it.
+         * The Vorbis comments of a FLAC or Ogg Vorbis file, or null for a FLAC file without a block of
+         * them. A comment that cannot be followed is an error, as is one the tag reader stops at: what
+         * comes after it would not be known. They are found here on their own, and not with the code
+         * that writes them.
          */
-        fun vorbisComments(file: File, kind: AudioContainerKind): StoredVorbisComments = RandomAccessFile(file, "r").use { input ->
-            val comments = LinkedHashMap<String, MutableList<String>>()
-            var vendor: String? = null
-            commentHeaders(input, kind).forEach { bytes ->
-                val header = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                fun next(): ByteArray {
-                    val size = if (header.remaining() >= 4) header.getInt() else -1
-                    if (size < 0 || size > header.remaining()) throw AudioContainerMismatchException("Truncated Vorbis comment")
-                    return ByteArray(size).also { header.get(it) }
+        fun vorbisComments(file: File, kind: AudioContainerKind): StoredVorbisComments? = RandomAccessFile(file, "r").use { input ->
+            val stored = when (kind) {
+                AudioContainerKind.FLAC -> {
+                    val blocks = flacMetadata(input).ofType(FLAC_COMMENTS)
+                    if (blocks.size > 1) throw AudioContainerMismatchException("Several FLAC comment blocks")
+                    blocks.singleOrNull()?.let { readBytes(input, it) }
                 }
-                vendor = vendor.orEmpty() + hex(next())
-                if (header.remaining() < 4) throw AudioContainerMismatchException("Truncated Vorbis comments")
-                repeat(header.getInt()) {
-                    val comment = next()
-                    val separator = comment.indexOf('='.code.toByte())
-                    // A comment without a name cannot be written back as it is; it never compares equal.
-                    val name = if (separator < 0) "" else String(comment, 0, separator, Charsets.UTF_8).uppercase(java.util.Locale.ROOT)
-                    val value = MessageDigest.getInstance("SHA-256").digest(comment.copyOfRange(separator + 1, comment.size))
-                    comments.getOrPut(name) { mutableListOf() } += hex(value)
-                }
+                AudioContainerKind.OGG_VORBIS -> oggCommentHeader(input)
+                else -> null
+            } ?: return null
+            val header = java.nio.ByteBuffer.wrap(stored).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            fun next(limit: Int): ByteArray {
+                val size = if (header.remaining() >= 4) header.getInt() else -1
+                if (size < 0 || size > minOf(limit, header.remaining())) throw AudioContainerMismatchException("Truncated Vorbis comment")
+                return ByteArray(size).also { header.get(it) }
             }
-            StoredVorbisComments(vendor, comments)
+            val vendor = hex(next(Int.MAX_VALUE))
+            val count = if (header.remaining() >= 4) header.getInt() else -1
+            if (count < 0) throw AudioContainerMismatchException("Truncated Vorbis comments")
+            val comments = mutableListOf<StoredVorbisComment>()
+            repeat(count) {
+                val comment = next(StoredVorbisHeader.MAX_COMMENT_BYTES)
+                val separator = comment.indexOf('='.code.toByte())
+                val name = if (separator < 0) "" else String(comment, 0, separator, Charsets.UTF_8).uppercase(java.util.Locale.ROOT)
+                comments += StoredVorbisComment(name, hex(MessageDigest.getInstance("SHA-256").digest(comment)))
+            }
+            val trailing = ByteArray(header.remaining()).also { header.get(it) }
+            if (kind == AudioContainerKind.OGG_VORBIS && (trailing.isEmpty() || trailing[0].toInt() and 1 == 0)) {
+                throw AudioContainerMismatchException("Vorbis comments without their framing bit")
+            }
+            StoredVorbisComments(vendor, comments, hex(trailing))
         }
 
-        /** Every Vorbis comment header of [input], from its vendor string on. */
-        private fun commentHeaders(input: RandomAccessFile, kind: AudioContainerKind): List<ByteArray> {
-            if (kind == AudioContainerKind.OGG_VORBIS) return listOf(OggVorbisTagReader().readRawPacketData(input))
-            val length = input.length()
-            if (length < 8 || input.ascii(0, 4) != "fLaC") throw AudioContainerMismatchException("Not native FLAC")
-            val headers = mutableListOf<ByteArray>()
-            var position = 4L
-            var blocks = 0
-            while (true) {
-                if (++blocks > MAX_STRUCTURES || position + 4 > length) throw AudioContainerMismatchException("Unterminated FLAC metadata")
-                input.seek(position)
-                val header = input.readInt()
-                val size = header and 0xffffff
-                if (position + 4 + size > length) throw AudioContainerMismatchException("Truncated FLAC metadata")
-                if (header ushr 24 and 0x7f == 4) headers += ByteArray(size).also { input.readFully(it) }
-                if (header < 0) return headers
-                position += 4 + size
+        /** The second packet of an Ogg Vorbis file, from its vendor string on. */
+        private fun oggCommentHeader(input: RandomAccessFile): ByteArray {
+            val packet = java.io.ByteArrayOutputStream()
+            var packets = 0
+            var position = 0L
+            while (packets < 2) {
+                if (position + OGG_HEADER_BYTES > input.length() || input.ascii(position, 4) != "OggS") {
+                    throw AudioContainerMismatchException("Not an Ogg page")
+                }
+                input.seek(position + OGG_HEADER_BYTES - 1)
+                val segments = ByteArray(input.readUnsignedByte())
+                input.readFully(segments)
+                position += OGG_HEADER_BYTES + segments.size
+                segments.forEach { segment ->
+                    val size = segment.toInt() and 0xff
+                    if (packets == 1) packet.write(readBytes(input, FileRegion(position, size.toLong())), 0, size)
+                    position += size
+                    if (size < 255) packets++
+                }
             }
+            val bytes = packet.toByteArray()
+            if (bytes.size < 7 || String(bytes, 0, 7, Charsets.ISO_8859_1) != "\u0003vorbis") {
+                throw AudioContainerMismatchException("No Vorbis comment header")
+            }
+            return bytes.copyOfRange(7, bytes.size)
         }
 
         /**
@@ -907,8 +957,13 @@ internal class AudioContainerLayout(
             var sequence = 0L
             var ended = false
             var position = 0L
+            var version1: String? = null
             val trailer = java.nio.ByteBuffer.allocate(17)
             while (position < length) {
+                if (position > 0 && length - position == VERSION1_TAG_BYTES && input.ascii(position, 3) == "TAG") {
+                    version1 = digest(input, FileRegion(position, VERSION1_TAG_BYTES))
+                    break
+                }
                 if (ended) throw AudioContainerMismatchException("Data after the end of the Ogg stream")
                 if (position + OGG_HEADER_BYTES > length) throw AudioContainerMismatchException("Truncated Ogg page")
                 input.seek(position)
@@ -993,11 +1048,12 @@ internal class AudioContainerLayout(
                     "ogg:identification:${headerPackets[0]}",
                     "ogg:setup:${headerPackets[2]}",
                     "ogg:audio:$audioPackets:" + audio.digest().joinToString("") { "%02x".format(it) }
-                )
+                ) + listOfNotNull(version1?.let { "ogg:id3v1:$it" })
             )
         }
 
         private const val OGG_HEADER_BYTES = 27
+        private const val VERSION1_TAG_BYTES = 128L
 
         private val OGG_CRC_TABLE = IntArray(256) { index ->
             var value = index shl 24

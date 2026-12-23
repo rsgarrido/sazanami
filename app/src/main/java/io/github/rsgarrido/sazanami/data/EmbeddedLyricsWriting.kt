@@ -18,7 +18,6 @@ import org.jaudiotagger.tag.id3.ID3v23Tag
 import org.jaudiotagger.tag.id3.ID3v24Tag
 import org.jaudiotagger.tag.id3.framebody.FrameBodyUSLT
 import org.jaudiotagger.tag.mp4.Mp4Tag
-import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTagField
 import org.jaudiotagger.tag.wav.WavTag
 
 /**
@@ -182,20 +181,15 @@ internal object EmbeddedLyricsFields {
     }
 
     /**
-     * Applies the lyrics-only change to a FLAC or MP4 tag opened for writing: the chosen field's
-     * text is set or the field is created. Nothing else in the tag is touched. Fails if the tag no
-     * longer matches the plan. An ID3 tag is edited as stored instead ([id3Change]).
+     * Applies the lyrics-only change to an MP4 tag opened for writing: the field's text is set or
+     * the field is created. Nothing else in the tag is touched. Fails if the tag no longer matches
+     * the plan. ID3 tags and Vorbis comments are edited as stored instead ([id3Change],
+     * [VorbisCommentEdit]).
      */
     fun apply(tag: Tag, field: EmbeddedLyricsField, text: String) {
         when (field) {
             is EmbeddedLyricsField.Id3Uslt -> error("ID3 lyrics are edited in the stored tag")
-            is EmbeddedLyricsField.VorbisComment -> {
-                val comments = checkNotNull((tag as FlacTag).vorbisCommentTag)
-                val existing = listOf(VORBIS_LYRICS, VORBIS_UNSYNCED_LYRICS).sumOf { comments.getFields(it).size }
-                check(existing == if (field.replacesExisting) 1 else 0) { "Lyrics changed after planning" }
-                // Replaces the one field with this key in place; a new key is appended.
-                comments.setField(VorbisCommentTagField(field.key, text))
-            }
+            is EmbeddedLyricsField.VorbisComment -> error("Vorbis comments are edited as stored")
             is EmbeddedLyricsField.Mp4Lyrics -> {
                 val mp4 = tag as Mp4Tag
                 check(mp4.getFields(FieldKey.LYRICS).size == if (field.replacesExisting) 1 else 0) { "Lyrics changed after planning" }

@@ -86,20 +86,21 @@ internal interface EmbeddedLyricsWriteHooks {
 
 /**
  * Writes one validated lyrics document into an audio file's existing lyrics field, as a
- * lyrics-only change made as the metadata editors make theirs: with the existing tag writer
- * ([MetadataTagIO]), or in the stored ID3 tag of an MP3 file ([Id3FileWriter]). The original file
- * is only modified by copying already-verified bytes:
+ * lyrics-only change made as the metadata editors make theirs: in the stored ID3 tag of an MP3
+ * file ([Id3FileWriter]) or the stored comments of a FLAC file ([FlacFileWriter]), and in an MP4 file
+ * with the existing tag writer ([MetadataTagIO]). The original file is only modified by copying
+ * already-verified bytes:
  *
  * 1. Under the file's metadata write lock, the file is inspected again and must match the
  *    confirmed [EmbeddedLyricsFileRevision]; a file with an unresolved interrupted write, or with
  *    a picture the tag reader skipped ([EmbeddedPictureSafeguard]), is refused.
  * 2. One read of the original produces two private copies and its digest: the recovery copy
- *    (synced) and a working copy the existing tag writer edits, so its temporary files are
- *    private too.
+ *    (synced) and a working copy that is edited, so temporary files are private too.
  * 3. The edited copy is verified: the lyrics field reads back exactly through the existing
  *    embedded lyrics reader, every other metadata item and the artwork are unchanged
- *    ([EmbeddedLyricsFields.fingerprint]; in ID3 also byte for byte, [Id3Preservation]), and the
- *    audio and preserved container structures are byte-identical ([AudioContainerLayout]).
+ *    ([EmbeddedLyricsFields.fingerprint]; in ID3 and FLAC also byte for byte, [Id3Preservation]
+ *    and [VorbisPreservation]), and the audio and preserved container structures are
+ *    byte-identical ([AudioContainerLayout]).
  * 4. Immediately before the commit boundary the original is read again and must have the same
  *    digest as the recovery copy (cancellable while reading). The write proceeds only if no
  *    playback source holds the file, under a [PlaybackFileUsage] fence that makes any source
@@ -160,6 +161,8 @@ internal class EmbeddedLyricsFileWriter(
                         return notWritable(EmbeddedLyricsWriteProblem.UNREADABLE_PICTURE)
                     }
                     if (format == EmbeddedLyricsFileFormat.MP3) Id3FileWriter.requireMp3Editable(file)
+                    // Fails for comments that cannot be followed, as writing them would.
+                    if (format == EmbeddedLyricsFileFormat.FLAC) AudioContainerLayout.vorbisComments(file, format.container)
                     val lyrics = reader.extract(tag, REVISION_KEY)
                     if (lyrics.issues.any { it.kind == LyricsSourceIssue.Kind.METADATA_FAILURE || it.kind == LyricsSourceIssue.Kind.INVALID_LYRICS }) {
                         return notWritable(EmbeddedLyricsWriteProblem.UNREADABLE_METADATA)
@@ -213,6 +216,10 @@ internal class EmbeddedLyricsFileWriter(
                     if (field is EmbeddedLyricsField.Id3Uslt) {
                         val change = EmbeddedLyricsFields.id3Change(MetadataTagIO.readTag(staged, extension), field, text)
                         Id3FileWriter.writeMp3(staged, Id3TagEdit(lyrics = change))
+                        return true
+                    }
+                    if (field is EmbeddedLyricsField.VorbisComment) {
+                        FlacFileWriter.write(staged, VorbisCommentEdit(lyrics = VorbisLyricsChange(field.key, field.replacesExisting, text)))
                         return true
                     }
                     val target = MetadataTagIO.openForWrite(staged)
@@ -284,6 +291,7 @@ internal class EmbeddedLyricsFileWriter(
             (!kind.holdsId3 ||
                 Id3Preservation.preserved(original, staged, kind, lyrics = true) &&
                 UneditedMetadataCheck.shownValuesPreserved(original, staged)) &&
+            (!kind.holdsVorbisComments || VorbisPreservation.preserved(original, staged, kind, lyrics = true)) &&
             AudioContainerLayout.contentPreserved(original, staged, inspection.format)
     } catch (failure: Exception) {
         logger.log(Level.WARNING, "Embedded lyrics verification failed", failure)

@@ -7,6 +7,17 @@ import org.jaudiotagger.tag.FieldKey
 internal val AudioContainerKind.holdsId3: Boolean
     get() = this == AudioContainerKind.MP3 || this == AudioContainerKind.WAV || this == AudioContainerKind.AIFF
 
+/** Whether [part] is [whole] with some entries left out. */
+internal fun occursIn(part: List<String>, whole: List<String>): Boolean {
+    var found = 0
+    whole.forEach { if (found < part.size && it == part[found]) found++ }
+    return found == part.size
+}
+
+/** Whether every entry of [after] but at most one is of [before], in the same order. */
+internal fun holdsAtMostOneNew(before: List<String>, after: List<String>): Boolean =
+    occursIn(after, before) || after.indices.any { index -> occursIn(after.filterIndexed { at, _ -> at != index }, before) }
+
 /**
  * Compares the ID3 tags of a file before and after an edit by the bytes of their frames. The other
  * checks compare tags as the tag library reads them, where frame flags, empty, repeated and
@@ -75,16 +86,7 @@ internal object Id3Preservation {
         val stored = before.filter { it.id == id }
         val left = after.filter { it.id == id }
         if (stored.count { it.content.isEmpty() } != left.count { it.content.isEmpty() }) return false
-        val old = stored.map { it.signature }
-        val new = left.map { it.signature }
-        return occursIn(new, old) || new.indices.any { index -> occursIn(new.filterIndexed { at, _ -> at != index }, old) }
-    }
-
-    /** Whether [part] is [whole] with some entries left out. */
-    private fun occursIn(part: List<String>, whole: List<String>): Boolean {
-        var found = 0
-        whole.forEach { if (found < part.size && it == part[found]) found++ }
-        return found == part.size
+        return holdsAtMostOneNew(stored.map { it.signature }, left.map { it.signature })
     }
 
     private fun promoted(original: File, kind: AudioContainerKind, version: Int, edited: Set<FieldKey>): List<Id3StoredFrame> =

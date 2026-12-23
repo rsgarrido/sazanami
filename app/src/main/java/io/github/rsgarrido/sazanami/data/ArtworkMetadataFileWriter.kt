@@ -98,13 +98,15 @@ internal sealed class ArtworkWriteResult {
  * The caller holds the file's metadata write lock and has refused a file with an unresolved
  * journal. Supported for the containers whose audio and preserved structures
  * [AudioContainerLayout] can prove unchanged ([AudioContainerKind]: MP3, FLAC, MP4/M4A, WAV,
- * AIFF and Ogg Vorbis); any other change is refused. WAV, AIFF and Ogg files, and every file whose
- * text alone is edited, are inspected before any copy is made, so a layout the check cannot follow
- * is refused as unsupported. The ID3 tags of MP3, WAV and AIFF files are edited frame by frame as
- * they are stored ([Id3TagEdit], [Id3FileWriter], [WavMetadataWriter]); every other tag is written by
- * the tag library. A file with pictures the tag reader skipped is refused before its private copy
- * is edited ([EmbeddedPictureSafeguard]). Every edit of an ID3 tag, and of text in any other, is
- * also held to what the tag reader cannot show ([Id3Preservation], [UneditedMetadataCheck]).
+ * AIFF and Ogg Vorbis); any other change is refused. FLAC, WAV, AIFF and Ogg files, and every file
+ * whose text alone is edited, are inspected before any copy is made, so a layout the check cannot
+ * follow is refused as unsupported. Tags are edited as they are stored: the ID3 tags of MP3, WAV and
+ * AIFF files frame by frame ([Id3TagEdit], [Id3FileWriter], [WavMetadataWriter]), and the comments and
+ * pictures of FLAC and Ogg Vorbis files one by one ([VorbisCommentEdit], [FlacFileWriter],
+ * [OggVorbisFileWriter]). Only an MP4 file is written by the tag library. A file with pictures the tag
+ * reader skipped is refused before its private copy is edited ([EmbeddedPictureSafeguard]). Every edit
+ * is also held to what the tag reader cannot show ([Id3Preservation], [VorbisPreservation]), as is
+ * text in an MP4 file ([UneditedMetadataCheck]).
  *
  * Blocking; call off the main thread.
  */
@@ -113,7 +115,8 @@ internal class ArtworkMetadataFileWriter(
     hooks: EmbeddedLyricsWriteHooks = EmbeddedLyricsWriteHooks.NONE,
     private val playback: PlaybackFileUsage = PlaybackFileUsage.shared,
     /** The largest WAV or AIFF file to write, if less than the container allows; for tests. */
-    private val maximumIffSize: Long = Long.MAX_VALUE
+    private val maximumIffSize: Long = Long.MAX_VALUE,
+    private val oggMemory: OggMemoryLimit = OggMemoryLimit()
 ) {
     private val logger = Logger.getLogger(ArtworkMetadataFileWriter::class.java.name)
     private val commit = JournaledFileCommit(workRoot, hooks, playback)
@@ -259,7 +262,7 @@ internal class ArtworkMetadataFileWriter(
     ): ArtworkWriteResult {
         val format = AudioContainerKind.forExtension(file.extension)
             ?: return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
-        if (!layoutSupported(file, format, operation)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
+        layoutRefusal(file, format, operation)?.let { return ArtworkWriteResult.NotWritten(it) }
         if (format == AudioContainerKind.WAV && !WavMetadataWriter.canStore(textEdits)) {
             return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.VALUE_NOT_STORABLE)
         }
@@ -271,12 +274,18 @@ internal class ArtworkMetadataFileWriter(
             override fun editStagedCopy(staged: File): Boolean = try {
                 edited(staged)
             } catch (exhausted: OutOfMemoryError) {
-                // The tag reader holds whole tags in memory, and the Ogg writer the rest of the file.
+                // The tag reader holds whole tags in memory.
                 throw java.io.IOException("Not enough memory to edit the private copy", exhausted)
             }
 
             private fun edited(staged: File): Boolean {
-                val target = MetadataTagIO.openForWrite(staged)
+                val target = try {
+                    MetadataTagIO.openForWrite(staged)
+                } catch (failure: Exception) {
+                    // Comments that cannot be followed fail for good, and as such.
+                    if (format.holdsVorbisComments) AudioContainerLayout.vorbisComments(staged, format)
+                    throw failure
+                }
                 if (EmbeddedPictureSafeguard.hasUnreadPictures(target.tag, staged, format)) {
                     refusal = FrontArtworkRefusal.UNREADABLE_PICTURE
                     return false
@@ -285,10 +294,18 @@ internal class ArtworkMetadataFileWriter(
                 pictures.inspect(tag)
                 val id3 = if (format.holdsId3) tag.id3v2TagOrNull() ?: throw AudioContainerMismatchException("No ID3v2 tag") else null
                 val picturesBefore = id3?.let(EmbeddedPictureInventory::id3PictureFrames).orEmpty()
-                if (id3 == null) applyMetadataTextEdits(tag, textEdits)
+                val listedBefore = StoredPictureChange.listed(tag)
+                val legacyBefore = StoredPictureChange.hasLegacy(tag)
+                if (format == AudioContainerKind.MP4) applyMetadataTextEdits(tag, textEdits)
                 if (!pictures.apply(tag)) {
                     refusal = pictures.refusal
                     return false
+                }
+                if (format.holdsVorbisComments) {
+                    // As for ID3, the library's tag only says which pictures to keep.
+                    val change = StoredPictureChange(listedBefore, StoredPictureChange.listed(tag), legacyBefore && !StoredPictureChange.hasLegacy(tag))
+                    writeVorbisComments(staged, format, textEdits, change.takeIf { operation == JournaledWriteOperation.ARTWORK })
+                    return true
                 }
                 if (id3 == null) {
                     target.write()
@@ -311,6 +328,10 @@ internal class ArtworkMetadataFileWriter(
                     unrelatedMetadataPreserved(original, staged, format, textEdits.keys) &&
                     (!format.holdsId3 ||
                         Id3Preservation.preserved(
+                            original, staged, format, textEdits.keys, pictures = operation == JournaledWriteOperation.ARTWORK
+                        )) &&
+                    (!format.holdsVorbisComments ||
+                        VorbisPreservation.preserved(
                             original, staged, format, textEdits.keys, pictures = operation == JournaledWriteOperation.ARTWORK
                         )) &&
                     (format != AudioContainerKind.WAV || trackCopiesFollowed(original, staged, textEdits[FieldKey.TRACK])) &&
@@ -367,6 +388,19 @@ internal class ArtworkMetadataFileWriter(
         }
     }
 
+    private fun writeVorbisComments(
+        staged: File,
+        format: AudioContainerKind,
+        textEdits: Map<FieldKey, MetadataTextEdit>,
+        pictures: StoredPictureChange?
+    ) {
+        if (format == AudioContainerKind.FLAC) {
+            FlacFileWriter.write(staged, if (textEdits.isEmpty()) null else VorbisCommentEdit(textEdits), pictures)
+        } else {
+            OggVorbisFileWriter.write(staged, VorbisCommentEdit(textEdits, pictures = pictures), oggMemory)
+        }
+    }
+
     /** What cannot be checked for lack of memory is not verified. */
     private inline fun withinMemory(check: () -> Boolean): Boolean = try {
         check()
@@ -376,29 +410,27 @@ internal class ArtworkMetadataFileWriter(
     }
 
     /**
-     * For the containers added after the first three, and for every text-only edit, the original's
-     * layout is checked before anything is copied: one the check cannot follow (another codec in
-     * `.ogg`, RF64, several tags) is refused as unsupported rather than as a failed verification.
-     * An Ogg file whose rest the tag writer could not hold in memory twice is refused. A
-     * read failure is left to the commit, which reports it.
+     * For all containers but MP3 and MP4, and for every text-only edit, the original's layout is
+     * checked before anything is copied: one the check cannot follow (another codec in `.ogg`, RF64,
+     * several tags) is refused as unsupported rather than as a failed verification. So is an Ogg
+     * file with larger headers than are ever edited; headers there is no memory for at the moment
+     * may be edited another time. A read failure is left to the commit, which reports it.
      */
-    private fun layoutSupported(file: File, format: AudioContainerKind, operation: JournaledWriteOperation): Boolean {
-        if (operation == JournaledWriteOperation.ARTWORK && format in CHECKED_IN_VERIFICATION) return true
-        if (format == AudioContainerKind.OGG_VORBIS && !oggFitsInMemory(file.length())) return false
+    private fun layoutRefusal(file: File, format: AudioContainerKind, operation: JournaledWriteOperation): ArtworkWriteRefusal? {
+        if (operation == JournaledWriteOperation.ARTWORK && format in CHECKED_IN_VERIFICATION) return null
         return try {
             AudioContainerLayout.read(file, format)
-            true
+            val headerBytes = if (format == AudioContainerKind.OGG_VORBIS) OggVorbisFileWriter.headerBytes(file) else 0L
+            when {
+                headerBytes > oggMemory.maximumHeaderBytes -> ArtworkWriteRefusal.UNSUPPORTED_FORMAT
+                headerBytes > 0 && !oggMemory.allows(headerBytes) -> ArtworkWriteRefusal.WRITE_FAILED
+                else -> null
+            }
         } catch (_: AudioContainerMismatchException) {
-            false
+            ArtworkWriteRefusal.UNSUPPORTED_FORMAT
         } catch (_: Exception) {
-            true
+            null
         }
-    }
-
-    private fun oggFitsInMemory(length: Long): Boolean {
-        val runtime = Runtime.getRuntime()
-        val available = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory())
-        return length <= MAX_OGG_BYTES && length * 2 <= available / 2
     }
 
     private fun isAccessFailure(cause: Throwable?): Boolean =
@@ -420,11 +452,8 @@ internal class ArtworkMetadataFileWriter(
     }
 
     internal companion object {
-        /** Artwork writes to MP3, FLAC and MP4 keep their earlier behaviour: an unfollowable layout fails verification. */
-        private val CHECKED_IN_VERIFICATION = setOf(AudioContainerKind.MP3, AudioContainerKind.FLAC, AudioContainerKind.MP4)
-
-        /** Above this, an Ogg file is refused whatever the free memory (the writer copies it twice). */
-        private const val MAX_OGG_BYTES = 64L * 1024 * 1024
+        /** Artwork writes to MP3 and MP4 keep their earlier behaviour: an unfollowable layout fails verification. */
+        private val CHECKED_IN_VERIFICATION = setOf(AudioContainerKind.MP3, AudioContainerKind.MP4)
 
         /** Whether a file can be changed by this writer at all, judged by its extension. */
         fun supportsExtension(extension: String): Boolean = AudioContainerKind.forExtension(extension) != null

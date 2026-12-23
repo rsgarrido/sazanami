@@ -28,9 +28,6 @@ import org.jaudiotagger.tag.wav.WavTag
  * an artwork or lyrics write is offered.
  */
 internal object EmbeddedPictureSafeguard {
-    /** Above this the tag reader stops at a Vorbis comment (jaudiotagger's `VorbisCommentReader`). */
-    private const val MAX_VORBIS_COMMENT_BYTES = 10_000_000
-
     private const val ID3_HEADER_BYTES = 10L
 
     /**
@@ -119,7 +116,7 @@ internal object EmbeddedPictureSafeguard {
         }
         if (!skip(Int.MAX_VALUE) || header.remaining() < Int.SIZE_BYTES) return true
         val comments = header.getInt()
-        for (index in 0 until comments) if (!skip(MAX_VORBIS_COMMENT_BYTES)) return true
+        for (index in 0 until comments) if (!skip(StoredVorbisHeader.MAX_COMMENT_BYTES)) return true
         return false
     }
 }
