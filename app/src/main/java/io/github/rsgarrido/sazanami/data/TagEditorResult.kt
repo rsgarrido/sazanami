@@ -4,7 +4,9 @@ data class TagEditorResult(
     val outcome: TagEditorOutcome,
     val extension: String? = null,
     /** For [TagEditorOutcome.EXTENSION_MISMATCH], the name of the format the file really has. */
-    val container: String? = null
+    val container: String? = null,
+    /** The file as this save itself left it and verified it (written, or restored); null when it was not modified. */
+    val settled: AudioFileBaseline? = null
 ) {
     val wasSuccessful: Boolean get() = outcome.successful
 }
@@ -24,7 +26,16 @@ enum class TagEditorOutcome(val successful: Boolean = false) {
     ARTWORK_PREPARATION_FAILED,
     ARTWORK_VERIFICATION_FAILED,
     PERMISSION_DENIED,
+
+    /** The system could not be asked for access to the file; nothing was written. */
+    PERMISSION_REQUEST_FAILED,
     WRITE_FAILED,
+
+    /**
+     * It is not the file whose values were reviewed: replaced or changed since, or never read.
+     * Nothing was written, and nothing is until its current values were reviewed.
+     */
+    FILE_CHANGED,
     /** An interrupted write to the file is unresolved; nothing was written. */
     RECOVERY_PENDING,
     /**

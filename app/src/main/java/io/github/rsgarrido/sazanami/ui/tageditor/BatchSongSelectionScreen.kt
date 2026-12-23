@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,12 +54,14 @@ import io.github.rsgarrido.sazanami.ui.library.LibrarySearchBar
 @Composable
 fun BatchSongSelectionScreen(
     songs: List<Song>,
+    /** [Song.membershipKey] of each selected track. */
+    selectedKeys: Set<String>,
+    onSelectionChanged: (Set<String>) -> Unit,
     isPreparing: Boolean,
     onDismiss: () -> Unit,
     onContinue: (List<Song>) -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     val uniqueSongs = remember(songs) { songs.distinctBy(Song::membershipKey) }
     val filteredSongs = remember(uniqueSongs, searchQuery) {
         filterSongsForSearch(uniqueSongs, searchQuery)
@@ -117,7 +120,7 @@ fun BatchSongSelectionScreen(
                 ) {
                     TextButton(
                         onClick = {
-                            selectedKeys = selectedKeys + filteredSongs.map(Song::membershipKey)
+                            onSelectionChanged(selectedKeys + filteredSongs.map(Song::membershipKey))
                         },
                         enabled = filteredSongs.isNotEmpty() && !isPreparing
                     ) {
@@ -125,7 +128,7 @@ fun BatchSongSelectionScreen(
                             R.string.metadata_select_all else R.string.metadata_select_results))
                     }
                     TextButton(
-                        onClick = { selectedKeys = emptySet() },
+                        onClick = { onSelectionChanged(emptySet()) },
                         enabled = selectedKeys.isNotEmpty() && !isPreparing
                     ) {
                         Text(stringResource(R.string.metadata_clear))
@@ -174,11 +177,7 @@ fun BatchSongSelectionScreen(
                                     Checkbox(checked = isSelected, onCheckedChange = null)
                                 },
                                 modifier = Modifier.clickable(enabled = !isPreparing) {
-                                    selectedKeys = if (isSelected) {
-                                        selectedKeys - key
-                                    } else {
-                                        selectedKeys + key
-                                    }
+                                    onSelectionChanged(if (isSelected) selectedKeys - key else selectedKeys + key)
                                 }
                             )
                         }

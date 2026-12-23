@@ -5,9 +5,6 @@ import android.net.Uri
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
@@ -50,9 +47,9 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkOrigin
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkTarget
 import io.github.rsgarrido.sazanami.data.AlbumArtworkTracks
+import io.github.rsgarrido.sazanami.data.AudioFileBaseline
 import io.github.rsgarrido.sazanami.data.AudioFileRevision
 import io.github.rsgarrido.sazanami.data.BatchEditIntent
-import io.github.rsgarrido.sazanami.data.BatchMetadataEditorState
 import io.github.rsgarrido.sazanami.data.BatchMetadataField
 import io.github.rsgarrido.sazanami.data.BatchMetadataPlan
 import io.github.rsgarrido.sazanami.data.EditableSongTags
@@ -62,10 +59,11 @@ import io.github.rsgarrido.sazanami.data.FrontArtworkFiles
 import io.github.rsgarrido.sazanami.data.FrontArtworkImageData
 import io.github.rsgarrido.sazanami.data.FrontArtworkInspection
 import io.github.rsgarrido.sazanami.data.ResolvedAlbumArtwork
+import io.github.rsgarrido.sazanami.data.ReviewedSongTags
 import io.github.rsgarrido.sazanami.data.Song
-import io.github.rsgarrido.sazanami.data.deriveBatchMetadataEditorState
 import io.github.rsgarrido.sazanami.testing.EnglishComposeTestActivity
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorContext
+import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorController
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorScreen
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -73,6 +71,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -256,18 +255,21 @@ class LocalAlbumArtworkEmbeddingUiTest {
         val written = mutableListOf<Pair<AlbumArtworkSide, ByteArray>>()
 
         override fun inspect(song: Song, side: AlbumArtworkSide): FrontArtworkInspection =
-            FrontArtworkInspection.Writable(AudioFileRevision.of(File(song.filePath))!!, hasFrontCover = true)
+            FrontArtworkInspection.Writable(AudioFileBaseline(AudioFileRevision.of(File(song.filePath))!!), hasFrontCover = true)
 
         override fun embed(
             song: Song,
             side: AlbumArtworkSide,
             artwork: FrontArtworkImageData,
-            reviewed: AudioFileRevision,
-            guard: EmbeddedLyricsWriteGuard
+            reviewed: AudioFileBaseline,
+            guard: EmbeddedLyricsWriteGuard,
+            onSettled: (AudioFileBaseline) -> Unit
         ): FrontArtworkEmbedResult {
             if (!guard.beginCommit()) return FrontArtworkEmbedResult.CANCELLED
             written += side to artwork.bytes
-            File(song.filePath).appendBytes(artwork.bytes)
+            val file = File(song.filePath)
+            file.appendBytes(artwork.bytes)
+            onSettled(AudioFileBaseline(AudioFileRevision.of(file)!!, contentSha256 = "written"))
             return FrontArtworkEmbedResult.WRITTEN
         }
     }
@@ -284,8 +286,22 @@ class LocalAlbumArtworkEmbeddingUiTest {
             filePath = file.absolutePath, fileSizeBytes = file.length(), dateModifiedEpochSeconds = file.lastModified() / 1_000L
         )
         val files = GrowingFiles()
+        val reviewed = AudioFileBaseline(AudioFileRevision.of(file)!!, metadataDigest = "reviewed")
+        // Owned outside the screen, as the ViewModel does; the writes reach it without the screen.
+        val batch = BatchMetadataEditorController(
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            read = {
+                ReviewedSongTags(
+                    EditableSongTags(title = it.title, artist = it.artist, album = it.album, trackNumber = "1", year = "2001"), reviewed
+                )
+            },
+            ioDispatcher = Dispatchers.Main.immediate
+        )
         val embedding = LocalAlbumArtworkEmbedding(
-            AlbumArtworkEmbedder(files, { AlbumArtworkTracks(album, listOf(song)) }, { true }, scope),
+            AlbumArtworkEmbedder(files, { AlbumArtworkTracks(album, listOf(song)) }, { changes ->
+                withContext(Dispatchers.Main.immediate) { batch.followOwnWrites(changes.ownWrites) }
+                true
+            }, scope),
             LocalAlbumArtworkImages({ pictureBytes.inputStream() }, { picture.asImageBitmap() }),
             scope
         )
@@ -299,10 +315,11 @@ class LocalAlbumArtworkEmbeddingUiTest {
                 )
             }
         )
-        val edited = deriveBatchMetadataEditorState(listOf(song)) {
-            EditableSongTags(title = it.title, artist = it.artist, album = it.album, trackNumber = "1", year = "2001")
-        }.set(BatchMetadataField.ALBUM, "Unsaved title")
-        var editor: BatchMetadataEditorState by mutableStateOf(edited)
+        val edited = compose.runOnUiThread {
+            batch.prepare(listOf(song), BatchMetadataEditorContext.Album("album", "Synthetic Tides", artworkUri = null))
+            batch.update(batch.editor!!.set(BatchMetadataField.ALBUM, "Unsaved title"))
+            batch.editor!!
+        }
         val applied = mutableListOf<BatchMetadataPlan>()
         show {
             CompositionLocalProvider(
@@ -310,9 +327,9 @@ class LocalAlbumArtworkEmbeddingUiTest {
                 LocalDeviceArtworkEmbedding provides embeddingUi
             ) {
                 BatchMetadataEditorScreen(
-                    state = editor,
-                    context = BatchMetadataEditorContext.Album("album", "Synthetic Tides", artworkUri = null),
-                    onStateChanged = { editor = it },
+                    state = batch.editor!!,
+                    context = batch.context,
+                    onStateChanged = batch::update,
                     onChooseArtwork = {},
                     onApply = { applied += it },
                     onBack = { calls += "back" }
@@ -332,20 +349,24 @@ class LocalAlbumArtworkEmbeddingUiTest {
         compose.waitUntil(TIMEOUT) { compose.onAllNodesWithTag(AlbumArtworkEmbedConfirmTag).fetchSemanticsNodes().isNotEmpty() }
         compose.runOnIdle {
             assertTrue("Choosing and reviewing write nothing", files.written.isEmpty())
-            assertEquals(edited, editor)
+            assertEquals(edited, batch.editor)
         }
         compose.onNodeWithTag(AlbumArtworkEmbedConfirmTag).assertIsEnabled().performClick()
         compose.waitUntil(TIMEOUT) { embedding.state.value?.embed is AlbumArtworkEmbedStatus.Finished }
         compose.onNodeWithTag(LocalAlbumArtworkEmbeddingCloseTag).performClick()
 
         compose.runOnIdle {
+            val editor = batch.editor!!
             assertNull(embedding.state.value)
             assertEquals(AlbumArtworkSide.BACK, files.written.single().first)
             assertArrayEquals(pictureBytes, files.written.single().second)
             assertEquals("The unsaved text is as it was entered", edited.fields, editor.fields)
             assertTrue(editor.fields.getValue(BatchMetadataField.ALBUM).intent is BatchEditIntent.Set)
             assertEquals(edited.artwork, editor.artwork)
-            assertEquals("It can still be applied to the file", file.length(), editor.targets.single().id.fileSizeBytes)
+            assertEquals(
+                "It can still be applied to exactly the file the embedding left",
+                AudioFileBaseline(AudioFileRevision.of(file)!!, "reviewed", "written"), editor.targets.single().id.baseline
+            )
             assertTrue("Nothing was applied, and the editor is still open", applied.isEmpty() && calls.isEmpty())
         }
         // The planned changes name it too.
@@ -353,7 +374,7 @@ class LocalAlbumArtworkEmbeddingUiTest {
     }
 
     @Test fun theEditorOffersNothingWhereEmbeddingIsNotComposed() {
-        show { AlbumBackCoverEmbeddingCard("album", onFilesWritten = { calls += "written" }) }
+        show { AlbumBackCoverEmbeddingCard("album") }
         compose.onAllNodesWithTag(AlbumBackCoverCardTag).assertCountEquals(0)
     }
 

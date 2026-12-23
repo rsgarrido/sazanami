@@ -4,7 +4,7 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkCompatibility
 import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkTracks
-import io.github.rsgarrido.sazanami.data.AudioFileRevision
+import io.github.rsgarrido.sazanami.data.AudioFileBaseline
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteGuard
 import io.github.rsgarrido.sazanami.data.FrontArtworkEmbedResult
 import io.github.rsgarrido.sazanami.data.FrontArtworkFiles
@@ -13,7 +13,6 @@ import io.github.rsgarrido.sazanami.data.FrontArtworkInspection
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.data.sortSongsInAlbumOrder
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -142,7 +141,7 @@ internal class AlbumArtworkEmbedder(
             currentCoroutineContext().ensureActive()
             when (val found = files.inspect(song, side)) {
                 is FrontArtworkInspection.Writable ->
-                    AlbumArtworkEmbeddingTrack(song, found.revision, found.hasFrontCover, obstacle = null, hasBackCover = found.hasBackCover)
+                    AlbumArtworkEmbeddingTrack(song, found.baseline, found.hasFrontCover, obstacle = null, hasBackCover = found.hasBackCover)
                 FrontArtworkInspection.UnsupportedFormat -> unavailable(song, AlbumArtworkTrackObstacle.UNSUPPORTED_FORMAT)
                 FrontArtworkInspection.Missing -> unavailable(song, AlbumArtworkTrackObstacle.MISSING)
                 FrontArtworkInspection.Unreadable -> unavailable(song, AlbumArtworkTrackObstacle.UNREADABLE)
@@ -156,7 +155,7 @@ internal class AlbumArtworkEmbedder(
     }
 
     private fun unavailable(song: Song, obstacle: AlbumArtworkTrackObstacle) =
-        AlbumArtworkEmbeddingTrack(song, revision = null, hasFrontCover = false, obstacle = obstacle)
+        AlbumArtworkEmbeddingTrack(song, baseline = null, hasFrontCover = false, obstacle = obstacle)
 
     /**
      * Embeds the reviewed image in the files of the [chosen] tracks, as the user explicitly
@@ -282,7 +281,7 @@ internal class AlbumArtworkEmbedder(
     ): AlbumArtworkTrackResult {
         fun current(): Song? = currentAlbum(attempt.review.album)?.songs?.firstOrNull(target::isStill)
         val changedMeanwhile = AlbumArtworkTrackResult(target, FrontArtworkEmbedResult.FILE_CHANGED)
-        val revision = target.revision ?: return changedMeanwhile
+        val reviewed = target.baseline ?: return changedMeanwhile
         val song = current() ?: return changedMeanwhile
         var moved = false
         val guard = object : EmbeddedLyricsWriteGuard {
@@ -293,12 +292,12 @@ internal class AlbumArtworkEmbedder(
                 return !moved && isCurrent()
             }
         }
-        val result = files.embed(song, attempt.review.side, artwork, revision, guard)
+        var settled: AudioFileBaseline? = null
+        val result = files.embed(song, attempt.review.side, artwork, reviewed, guard) { settled = it }
         // Not cancelled by anyone: the track left the album while its write was prepared.
         if (result == FrontArtworkEmbedResult.CANCELLED && moved) return changedMeanwhile
-        return AlbumArtworkTrackResult(
-            target, result, leftAs = if (result.isSettledWrite) AudioFileRevision.of(File(song.filePath)) else null
-        )
+        // A restored file is the reviewed one again, but nothing was embedded in it: it is not vouched for.
+        return AlbumArtworkTrackResult(target, result, leftAs = settled.takeIf { result == FrontArtworkEmbedResult.WRITTEN })
     }
 
     /** The library's current album that [album] was, or null. */
@@ -325,7 +324,8 @@ internal class AlbumArtworkEmbedder(
             settled = results.filter { it.result.isSettledWrite }.map { it.track.song },
             needsRecovery = results.any {
                 it.result == FrontArtworkEmbedResult.RECOVERY_REQUIRED || it.result == FrontArtworkEmbedResult.RECOVERY_PENDING
-            }
+            },
+            ownWrites = results.ownWrites()
         )
     }
 

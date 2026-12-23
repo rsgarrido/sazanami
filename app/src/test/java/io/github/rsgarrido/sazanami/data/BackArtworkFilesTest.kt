@@ -265,7 +265,7 @@ class BackArtworkFilesTest {
 
     @Test fun onlyTheReviewedFileIsWritten() {
         val file = mp3(front)
-        val reviewed = (inspect(file) as FrontArtworkInspection.Writable).revision
+        val reviewed = (inspect(file) as FrontArtworkInspection.Writable).baseline.revision
         file.appendBytes(byteArrayOf(0))
         assertUntouched(FrontArtworkEmbedResult.FILE_CHANGED, file) { embed(file, revision = reviewed) }
         assertTrue(file.delete())

@@ -912,6 +912,17 @@ class OnlineNetworkingArchitectureTest {
             "data/Mp4ItemEdit.kt",
             "data/Mp4Preservation.kt",
             "data/FrontArtworkFiles.kt",
+            "data/AudioFileBaseline.kt",
+            // What finishes and publishes metadata writes, whichever interface they were started from.
+            "controller/MetadataEdits.kt",
+            "data/SettledWritePublisher.kt",
+            "data/StoredLibraryRefresh.kt",
+            // The local metadata editors, which outlive a screen, and what they keep of an edit.
+            "ui/tageditor/SongTagEditorController.kt",
+            "ui/tageditor/BatchMetadataEditorController.kt",
+            "ui/tageditor/SavedEditorDrafts.kt",
+            "ui/tageditor/EditorRetention.kt",
+            "ui/tageditor/TagEditorActions.kt",
             "data/EmbeddedBackArtworkEditor.kt",
             "data/EmbeddedPictureSafeguard.kt",
             "data/EmbeddedLyricsRecovery.kt",

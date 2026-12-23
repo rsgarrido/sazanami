@@ -5,7 +5,6 @@ import io.github.rsgarrido.sazanami.data.PocketHorizonConsoleFinish
 import io.github.rsgarrido.sazanami.data.PocketHorizonLcdPalette
 import io.github.rsgarrido.sazanami.data.PocketHorizonWaveTreatment
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyListState
@@ -32,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -52,12 +52,10 @@ import androidx.compose.ui.unit.DpSize
 import android.content.Intent
 import android.net.Uri
 import io.github.rsgarrido.sazanami.R
-import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.BatchArtworkReference
-import io.github.rsgarrido.sazanami.data.BatchMetadataEditorState
 import io.github.rsgarrido.sazanami.data.BatchMetadataOperationState
 import io.github.rsgarrido.sazanami.data.BatchMetadataPlan
-import io.github.rsgarrido.sazanami.data.deriveBatchMetadataEditorState
+import io.github.rsgarrido.sazanami.data.BatchTargetStatus
 import io.github.rsgarrido.sazanami.data.LibraryFolder
 import io.github.rsgarrido.sazanami.data.FolderSelectionMode
 import io.github.rsgarrido.sazanami.data.buildFolderBrowseIndex
@@ -75,7 +73,6 @@ import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
 import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.PlaylistSong
-import io.github.rsgarrido.sazanami.data.TagEditorResult
 import io.github.rsgarrido.sazanami.player.RepeatMode
 import io.github.rsgarrido.sazanami.player.audio.AudioOffloadPreference
 import io.github.rsgarrido.sazanami.player.audio.AudioOutputUiState
@@ -148,7 +145,11 @@ import io.github.rsgarrido.sazanami.ui.equalizer.EqualizerScreenState
 import io.github.rsgarrido.sazanami.ui.equalizer.EqualizerUiActions
 import io.github.rsgarrido.sazanami.ui.queue.rememberQueueSnackbarActions
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorContext
-import io.github.rsgarrido.sazanami.ui.tageditor.rememberTagEditorActions
+import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorController
+import io.github.rsgarrido.sazanami.ui.tageditor.RetainEditorDrafts
+import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorController
+import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorEffects
+import io.github.rsgarrido.sazanami.ui.tageditor.rememberEditorArtworkPicker
 import io.github.rsgarrido.sazanami.ui.tageditor.rememberBatchMetadataActions
 import io.github.rsgarrido.sazanami.controller.SpotifyImportUiState
 import io.github.rsgarrido.sazanami.ui.settings.SpotifyImportUiActions
@@ -157,7 +158,6 @@ import io.github.rsgarrido.sazanami.controller.ListeningHistoryReconciliationUiS
 import io.github.rsgarrido.sazanami.controller.PlaybackQueueHubUiState
 import io.github.rsgarrido.sazanami.widget.WidgetPlayerLaunch
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.Dispatchers
 import io.github.rsgarrido.sazanami.widget.NowPlayingWidgetLiveState
 import io.github.rsgarrido.sazanami.widget.WidgetPlayerDestination
 import io.github.rsgarrido.sazanami.widget.widgetPlayerDestination
@@ -165,7 +165,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.withContext
 import io.github.rsgarrido.sazanami.mediaaccess.MediaAccessState
 import io.github.rsgarrido.sazanami.lyrics.LyricsPlaybackUiState
 import java.time.LocalDate
@@ -277,10 +276,8 @@ internal fun MusicScreen(
     onPlaylistCleared: () -> Unit,
     onRemovePlaylistSongClick: (PlaylistSong) -> Unit,
     onReorderPlaylistSongs: (Long, PlaylistOrderChange) -> Unit,
-    onTagsEdited: (Song, EditableSongTags) -> Unit,
-    onReadEditableSongTags: (Song) -> EditableSongTags,
-    onGetTagEditingIssue: (Song) -> TagEditorResult?,
-    onWriteTagsAndArtwork: suspend (Song, EditableSongTags, Uri?) -> TagEditorResult,
+    songTagEditor: SongTagEditorController,
+    batchMetadataEditor: BatchMetadataEditorController,
     batchMetadataOperationState: BatchMetadataOperationState?,
     onBeginBatchMetadata: (BatchMetadataPlan, List<Song>, Uri?, Boolean) -> Unit,
     onConsumeBatchPermissionRequest: (String, Int) -> List<Uri>?,
@@ -481,20 +478,11 @@ internal fun MusicScreen(
     var isSleepTimerDialogVisible by overlayState.isSleepTimerDialogVisible
     var songPendingPlaylistAdd by playlistPickerRequests.singleSong
     var songsPendingPlaylistAdd by playlistPickerRequests.bulkSongs
-    var songPendingTagEdit by remember { mutableStateOf<Song?>(null) }
-    var isBatchSongSelectionVisible by remember { mutableStateOf(false) }
-    var isBatchPreparationInProgress by remember { mutableStateOf(false) }
-    var batchMetadataEditorState by remember {
-        mutableStateOf<BatchMetadataEditorState?>(null)
-    }
-    var batchMetadataEditorContext by remember {
-        mutableStateOf<BatchMetadataEditorContext>(BatchMetadataEditorContext.SongSelection)
-    }
-
-    var isTagSaveInProgress by remember { mutableStateOf(false) }
-    var hasUnsavedTagChanges by remember { mutableStateOf(false) }
-    var isDiscardTagChangesDialogVisible by remember { mutableStateOf(false) }
-    var selectedArtworkUriForTagEdit by remember { mutableStateOf<Uri?>(null) }
+    // Only what the shell needs of the editors: typing in one must not recompose everything around it.
+    val songForTagEdit by remember(songTagEditor) { derivedStateOf { songTagEditor.state?.song } }
+    val tagArtworkOwner by remember(songTagEditor) { derivedStateOf { songTagEditor.state?.artworkOwner } }
+    val isBatchEditorOpen by remember(batchMetadataEditor) { derivedStateOf { batchMetadataEditor.editor != null } }
+    val batchArtworkOwner by remember(batchMetadataEditor) { derivedStateOf { batchMetadataEditor.artworkOwner } }
 
     val playerEnvironment = if (selectedTabletLandscapeTheme != TabletLandscapeTheme.NORMAL_PLAYER)
         rememberTabletLandscapePlayerEnvironment() else null
@@ -541,7 +529,7 @@ internal fun MusicScreen(
     val canPresentNowPlayingMore = playerBoundary.inputEnabled && supportsNowPlayingMore(resolvedPlayerPresentation.identity) &&
             playerMorphState.targetPresentation == PlayerPresentation.Expanded &&
             !isLyricsVisible && !lyricsTransitionState.lyricsOwnsInput &&
-            songPendingTagEdit == null && batchMetadataEditorState == null &&
+            songForTagEdit == null && !isBatchEditorOpen &&
             songPendingPlaylistAdd == null && songsPendingPlaylistAdd.isEmpty()
     val onTrackInfoClick = rememberNowPlayingTrackInfoOpener(currentSong, overlayState, canPresentNowPlayingMore)
     val workflowOpeners = rememberNowPlayingWorkflowOpeners(currentSong, canPresentNowPlayingMore) { target ->
@@ -576,23 +564,21 @@ internal fun MusicScreen(
         onActiveChanged = onListeningAnalyticsActiveChanged
     )
 
-    val tagEditorActions = rememberTagEditorActions(
-        snackbarHostState = snackbarHostState,
-        onGetTagEditingIssue = onGetTagEditingIssue,
-        onWriteTagsAndArtwork = onWriteTagsAndArtwork,
-        onTagsSaved = { originalSong, editedTags ->
-            onTagsEdited(originalSong, editedTags)
-        },
-        onSavingChanged = { isSaving ->
-            isTagSaveInProgress = isSaving
-        },
-        onCloseEditor = {
-            songPendingTagEdit = null
-            isTagSaveInProgress = false
-            hasUnsavedTagChanges = false
-            selectedArtworkUriForTagEdit = null
-        }
+    SongTagEditorEffects(songTagEditor, snackbarHostState)
+    val latestBatchOperation = rememberUpdatedState(batchMetadataOperationState)
+    RetainEditorDrafts(
+        songTagEditor = songTagEditor,
+        batchEditor = batchMetadataEditor,
+        hasBatchOperation = { latestBatchOperation.value != null },
+        songs = songs
     )
+    val batchPreparationFailedText = stringResource(R.string.metadata_batch_preparation_failed)
+    LaunchedEffect(batchMetadataEditor.hasPreparationFailed) {
+        if (batchMetadataEditor.hasPreparationFailed) {
+            snackbarHostState.showSnackbar(batchPreparationFailedText)
+            batchMetadataEditor.onPreparationFailureShown()
+        }
+    }
 
     val batchMetadataActions = rememberBatchMetadataActions(
         state = batchMetadataOperationState,
@@ -635,100 +621,65 @@ internal fun MusicScreen(
         onRemovePlaylistSongClick = onRemovePlaylistSongClick
     )
 
-    val artworkPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { selectedUri ->
-        if (selectedUri != null) {
-            selectedArtworkUriForTagEdit = selectedUri
-        }
-    }
+    val chooseTagArtwork = rememberEditorArtworkPicker(
+        contract = ActivityResultContracts.GetContent(),
+        input = "image/*",
+        owner = tagArtworkOwner,
+        onPicked = songTagEditor::chooseArtwork
+    )
 
-    val batchArtworkPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { selectedUri ->
-        if (selectedUri != null) {
+    val chooseBatchArtwork = rememberEditorArtworkPicker(
+        contract = ActivityResultContracts.OpenDocument(),
+        input = arrayOf("image/*"),
+        owner = batchArtworkOwner,
+        onPicked = { selectedUri ->
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     selectedUri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            batchMetadataEditorState = batchMetadataEditorState?.replaceArtwork(
+            batchMetadataEditor.chooseArtwork(
                 BatchArtworkReference(
                     identity = selectedUri.toString(),
                     previewUri = selectedUri.toString()
                 )
             )
         }
-    }
-
-    val prepareBatchMetadataEditor: (List<Song>, BatchMetadataEditorContext) -> Unit =
-        { selectedSongs, editorContext ->
-            if (!isBatchPreparationInProgress && selectedSongs.isNotEmpty()) {
-                isBatchPreparationInProgress = true
-                coroutineScope.launch {
-                    val editorState = runCatching {
-                        withContext(Dispatchers.IO) {
-                            deriveBatchMetadataEditorState(
-                                songs = selectedSongs,
-                                readTags = onReadEditableSongTags
-                            )
-                        }
-                    }.getOrElse {
-                        isBatchPreparationInProgress = false
-                        snackbarHostState.showSnackbar(
-                            "Could not prepare the selected metadata."
-                        )
-                        return@launch
-                    }
-                    batchMetadataEditorContext = editorContext
-                    batchMetadataEditorState = editorState
-                    isBatchPreparationInProgress = false
-                    isBatchSongSelectionVisible = false
-                }
-            }
-        }
+    )
 
     val recentlyAddedSongIds = queueSnackbarActions.recentlyAddedSongIds
 
-    fun requestCloseTagEditor() {
-        if (isTagSaveInProgress) {
-            return
-        }
-
-        if (hasUnsavedTagChanges || selectedArtworkUriForTagEdit != null) {
-            isDiscardTagChangesDialogVisible = true
-        } else {
-            songPendingTagEdit = null
-            hasUnsavedTagChanges = false
-            selectedArtworkUriForTagEdit = null
-        }
-    }
-
     fun closeBatchMetadataResults() {
+        val albumContext = batchMetadataEditor.context as? BatchMetadataEditorContext.Album
         batchMetadataActions.closeResults()
-        batchMetadataEditorState = null
-        val albumContext = batchMetadataEditorContext as? BatchMetadataEditorContext.Album
+        batchMetadataEditor.close()
         if (albumContext != null && !isAlbumGroupAvailable(albumContext.albumKey, songs)) {
             navigationState.clearAlbum()
             selectedLibraryTab = LibraryTab.ALBUMS
         }
-        batchMetadataEditorContext = BatchMetadataEditorContext.SongSelection
     }
 
-    val onEditSongTagsClick: (Song) -> Unit = remember {
-        { song ->
-            isTagSaveInProgress = false
-            hasUnsavedTagChanges = false
-            isDiscardTagChangesDialogVisible = false
-            selectedArtworkUriForTagEdit = null
-            songPendingTagEdit = song
-        }
+    // Reads the refused files as they are now and opens the editor with the same changes, to be reviewed again.
+    fun reviewChangedBatchFiles() {
+        val complete = batchMetadataOperationState as? BatchMetadataOperationState.Complete ?: return
+        val changed = complete.result.targetResults
+            .filter { it.status == BatchTargetStatus.IDENTITY_MISMATCH }
+            .mapTo(mutableSetOf()) { it.target.referenceKey }
+        batchMetadataEditor.prepare(
+            songs = songs.filter { it.membershipKey() in changed },
+            context = batchMetadataEditor.context,
+            changes = complete.plan,
+            onOpened = batchMetadataActions.closeResults
+        )
     }
-    val latestPrepareBatchMetadataEditor = rememberUpdatedState(prepareBatchMetadataEditor)
-    val onEditAlbumMetadataClick: (LibraryAlbumGroup) -> Unit = remember {
+
+    val onEditSongTagsClick: (Song) -> Unit = remember(songTagEditor) {
+        { song -> songTagEditor.open(song) }
+    }
+    val onEditAlbumMetadataClick: (LibraryAlbumGroup) -> Unit = remember(batchMetadataEditor) {
         { album ->
-            latestPrepareBatchMetadataEditor.value(
+            batchMetadataEditor.prepare(
                 album.metadataEditingSongs(),
                 BatchMetadataEditorContext.Album(
                     albumKey = album.key,
@@ -739,56 +690,24 @@ internal fun MusicScreen(
             )
         }
     }
-    val onBatchMetadataClick: () -> Unit = remember {
-        { isBatchSongSelectionVisible = true }
-    }
+    val onBatchMetadataClick: () -> Unit = remember(batchMetadataEditor) { batchMetadataEditor::startSelecting }
 
     // Prepare these slots outside PlayerMorphHost; invoke them at the original screen/dialog positions.
     val metadataEditorContent: @Composable () -> Unit = {
         MusicMetadataPresentation(
-            songForTagEdit = songPendingTagEdit,
-            batchEditorState = batchMetadataEditorState,
+            songTagEditor = songTagEditor,
+            batchEditor = batchMetadataEditor,
             batchExecutionState = batchMetadataOperationState,
-            batchEditorContext = batchMetadataEditorContext,
             currentSongId = currentSong?.id,
-            isTagSaveInProgress = isTagSaveInProgress,
-            selectedArtworkUri = selectedArtworkUriForTagEdit,
-            tagEditorActions = tagEditorActions,
             batchMetadataActions = batchMetadataActions,
-            onReadEditableSongTags = onReadEditableSongTags,
-            onGetTagEditingIssue = onGetTagEditingIssue,
-            onRequestCloseTagEditor = ::requestCloseTagEditor,
-            onChooseTagArtwork = { artworkPickerLauncher.launch("image/*") },
-            onUnsavedTagChangesChanged = { hasUnsavedTagChanges = it },
-            onBatchEditorStateChanged = { batchMetadataEditorState = it },
-            onChooseBatchArtwork = { batchArtworkPickerLauncher.launch(arrayOf("image/*")) },
-            onCloseBatchEditor = {
-                batchMetadataEditorState = null
-                batchMetadataEditorContext = BatchMetadataEditorContext.SongSelection
-            },
+            onChooseTagArtwork = chooseTagArtwork,
+            onChooseBatchArtwork = chooseBatchArtwork,
+            onReviewChangedBatchFiles = ::reviewChangedBatchFiles,
             onCloseBatchResults = ::closeBatchMetadataResults
         )
     }
     val metadataDialogContent: @Composable () -> Unit = {
-        MusicMetadataDialogs(
-            isBatchSongSelectionVisible = isBatchSongSelectionVisible,
-            songs = songs,
-            isBatchPreparationInProgress = isBatchPreparationInProgress,
-            isDiscardTagChangesDialogVisible = isDiscardTagChangesDialogVisible,
-            onDismissBatchSelection = {
-                if (!isBatchPreparationInProgress) isBatchSongSelectionVisible = false
-            },
-            onContinueBatchSelection = { selectedSongs ->
-                prepareBatchMetadataEditor(selectedSongs, BatchMetadataEditorContext.SongSelection)
-            },
-            onDismissTagDiscard = { isDiscardTagChangesDialogVisible = false },
-            onConfirmTagDiscard = {
-                isDiscardTagChangesDialogVisible = false
-                hasUnsavedTagChanges = false
-                selectedArtworkUriForTagEdit = null
-                songPendingTagEdit = null
-            }
-        )
+        MusicMetadataDialogs(songTagEditor = songTagEditor, batchEditor = batchMetadataEditor, songs = songs)
     }
 
     fun closeSettings() {
@@ -932,8 +851,8 @@ internal fun MusicScreen(
     }
 
     BackHandler(
-        enabled = songPendingTagEdit != null ||
-                batchMetadataEditorState != null ||
+        enabled = songForTagEdit != null ||
+                isBatchEditorOpen ||
                 batchMetadataOperationState != null ||
                 isFolderScreenVisible ||
                 isDiagnosticsScreenVisible ||
@@ -967,13 +886,12 @@ internal fun MusicScreen(
                 closeBatchMetadataResults()
             }
 
-            batchMetadataEditorState != null -> {
-                batchMetadataEditorState = null
-                batchMetadataEditorContext = BatchMetadataEditorContext.SongSelection
+            batchMetadataEditor.editor != null -> {
+                batchMetadataEditor.close()
             }
 
-            songPendingTagEdit != null -> {
-                requestCloseTagEditor()
+            songTagEditor.state != null -> {
+                songTagEditor.requestClose()
             }
 
             librarySelectionUi.state.isActive -> {
@@ -1221,8 +1139,6 @@ internal fun MusicScreen(
         listeningHistoryReconciliationVisible = overlayState.isListeningHistoryReconciliationVisible
     )
 
-    val selectedSongForTagEdit = songPendingTagEdit
-    val selectedBatchEditorState = batchMetadataEditorState
     val selectedBatchExecutionState = batchMetadataOperationState
     val isLibrarySelectionActive = librarySelectionUi.state.isActive
     val shouldShowBottomMiniPlayer = currentSong != null &&
@@ -1236,8 +1152,8 @@ internal fun MusicScreen(
             !isSettingsScreenVisible &&
             !isTipsHelpScreenVisible &&
             !isAboutScreenVisible &&
-            selectedSongForTagEdit == null &&
-            selectedBatchEditorState == null &&
+            songForTagEdit == null &&
+            !isBatchEditorOpen &&
             selectedBatchExecutionState == null
     val shouldShowBottomNavigation = shouldShowPrimaryBottomNavigation(
         isPlayerExpanded = isPlayerExpanded,
@@ -1250,14 +1166,14 @@ internal fun MusicScreen(
             isListeningHistoryReconciliationVisible,
         isSettingsScreenVisible = isSettingsScreenVisible ||
             isTipsHelpScreenVisible || isAboutScreenVisible,
-        isTagEditorVisible = selectedSongForTagEdit != null ||
-                selectedBatchEditorState != null ||
+        isTagEditorVisible = songForTagEdit != null ||
+                isBatchEditorOpen ||
                 selectedBatchExecutionState != null,
         isLibrarySelectionActive = isLibrarySelectionActive
     )
     val shouldShowMetadataEditor = selectedBatchExecutionState != null ||
-        selectedBatchEditorState != null || selectedSongForTagEdit != null
-    val shouldComposePlayerOverlays = selectedSongForTagEdit == null && selectedBatchEditorState == null
+        isBatchEditorOpen || songForTagEdit != null
+    val shouldComposePlayerOverlays = songForTagEdit == null && !isBatchEditorOpen
     val navigationBarInset = WindowInsets.navigationBars
         .asPaddingValues()
         .calculateBottomPadding()

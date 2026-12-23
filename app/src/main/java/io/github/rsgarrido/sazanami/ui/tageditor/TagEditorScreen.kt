@@ -28,11 +28,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,29 +47,24 @@ import io.github.rsgarrido.sazanami.data.isValidMetadataBpm
 fun TagEditorScreen(
     song: Song,
     initialTags: EditableSongTags,
+    currentTags: EditableSongTags,
+    onTagsChanged: (EditableSongTags) -> Unit,
+    isAdvancedMetadataExpanded: Boolean,
+    onAdvancedMetadataExpandedChanged: (Boolean) -> Unit,
     selectedArtworkUri: Uri?,
     isSaving: Boolean,
     unsupportedMessage: String?,
     isCurrentSong: Boolean,
     onBackClick: () -> Unit,
     onChangeArtworkClick: () -> Unit,
-    onSaveClick: (EditableSongTags) -> Unit,
-    onUnsavedChangesChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    onSaveClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** The file is no longer the one [initialTags] were read from: nothing is saved until it is reloaded. */
+    isStale: Boolean = false,
+    isArtworkChoiceLost: Boolean = false,
+    onReloadClick: () -> Unit = {}
 ) {
-    var currentTags by remember(song.id, initialTags) {
-        mutableStateOf(initialTags)
-    }
-
-    var isAdvancedMetadataExpanded by remember(song.id) {
-        mutableStateOf(false)
-    }
-
     val hasUnsavedTagChanges = currentTags != initialTags
-
-    LaunchedEffect(hasUnsavedTagChanges) {
-        onUnsavedChangesChanged(hasUnsavedTagChanges)
-    }
 
     val artworkPreviewUri = selectedArtworkUri ?: song.albumArtUri
 
@@ -90,6 +80,7 @@ fun TagEditorScreen(
     val canEditFields = !isSaving && unsupportedMessage == null
     val canSave =
         canEditFields &&
+                !isStale &&
                 !hasValidationError &&
                 (hasUnsavedTagChanges || selectedArtworkUri != null)
 
@@ -115,6 +106,15 @@ fun TagEditorScreen(
             Text(
                 text = stringResource(R.string.metadata_edit_tags),
                 style = MaterialTheme.typography.headlineSmall
+            )
+        }
+
+        if (isStale) {
+            Spacer(modifier = Modifier.height(16.dp))
+            ChangedFileCard(
+                message = stringResource(R.string.metadata_file_changed_reload_body),
+                onReload = onReloadClick,
+                enabled = !isSaving
             )
         }
 
@@ -178,6 +178,11 @@ fun TagEditorScreen(
             )
         }
 
+        if (isArtworkChoiceLost) {
+            Spacer(modifier = Modifier.height(8.dp))
+            ArtworkChoiceLostNote()
+        }
+
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
@@ -211,7 +216,7 @@ fun TagEditorScreen(
         OutlinedTextField(
             value = currentTags.title,
             onValueChange = { value ->
-                currentTags = currentTags.copy(title = value)
+                onTagsChanged(currentTags.copy(title = value))
             },
             label = {
                 Text(text = stringResource(R.string.metadata_title))
@@ -232,7 +237,7 @@ fun TagEditorScreen(
         OutlinedTextField(
             value = currentTags.artist,
             onValueChange = { value ->
-                currentTags = currentTags.copy(artist = value)
+                onTagsChanged(currentTags.copy(artist = value))
             },
             label = {
                 Text(text = stringResource(R.string.metadata_artist))
@@ -255,7 +260,7 @@ fun TagEditorScreen(
         OutlinedTextField(
             value = currentTags.album,
             onValueChange = { value ->
-                currentTags = currentTags.copy(album = value)
+                onTagsChanged(currentTags.copy(album = value))
             },
             label = {
                 Text(text = stringResource(R.string.metadata_album))
@@ -276,7 +281,7 @@ fun TagEditorScreen(
         OutlinedTextField(
             value = currentTags.trackNumber,
             onValueChange = { value ->
-                currentTags = currentTags.copy(trackNumber = value)
+                onTagsChanged(currentTags.copy(trackNumber = value))
             },
             label = {
                 Text(text = stringResource(R.string.metadata_track_number))
@@ -294,7 +299,7 @@ fun TagEditorScreen(
         OutlinedTextField(
             value = currentTags.year,
             onValueChange = { value ->
-                currentTags = currentTags.copy(year = value)
+                onTagsChanged(currentTags.copy(year = value))
             },
             label = {
                 Text(text = stringResource(R.string.metadata_date_year))
@@ -311,7 +316,7 @@ fun TagEditorScreen(
 
         OutlinedButton(
             onClick = {
-                isAdvancedMetadataExpanded = !isAdvancedMetadataExpanded
+                onAdvancedMetadataExpandedChanged(!isAdvancedMetadataExpanded)
             },
             enabled = !isSaving,
             modifier = Modifier.fillMaxWidth()
@@ -338,7 +343,7 @@ fun TagEditorScreen(
                 tags = currentTags,
                 canEditFields = canEditFields,
                 bpmError = bpmError,
-                onTagsChanged = { updated -> currentTags = updated }
+                onTagsChanged = onTagsChanged
             )
         }
 
@@ -356,9 +361,7 @@ fun TagEditorScreen(
             Spacer(modifier = Modifier.width(12.dp))
 
             Button(
-                onClick = {
-                    onSaveClick(currentTags)
-                },
+                onClick = onSaveClick,
                 enabled = canSave,
                 modifier = Modifier.weight(1f)
             ) {

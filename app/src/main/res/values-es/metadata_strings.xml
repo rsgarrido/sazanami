@@ -220,4 +220,14 @@
     <string name="metadata_status_restored">Error — original restaurado y verificado</string>
     <string name="metadata_tag_write_failed">No se pudieron guardar los cambios en este archivo de audio.</string>
     <string name="metadata_recovery_pending">Una escritura anterior en este archivo de audio se interrumpió y aún no está resuelta. Restaura, exporta o descarta su copia guardada antes de editar este archivo.</string>
+    <string name="metadata_file_changed">El archivo cambió después de abrirlo aquí, así que no se guardó nada. Vuelve a cargarlo y revisa sus metadatos actuales.</string>
+    <string name="metadata_file_changed_title">El archivo cambió</string>
+    <string name="metadata_file_changed_reload_body">Este archivo de música se modificó fuera de este editor. No se puede guardar nada hasta que lo vuelvas a cargar. Al hacerlo se muestran sus metadatos actuales y se reemplaza lo que ingresaste aquí.</string>
+    <string name="metadata_files_changed_review_body">Algunos de estos archivos de música cambiaron desde que los revisaste. Vuelve a cargarlos para continuar. Los cambios que ingresaste se conservan para que los revises.</string>
+    <string name="metadata_reload">Volver a cargar</string>
+    <string name="metadata_artwork_choice_lost">La imagen que elegiste ya no está disponible. Elígela de nuevo si todavía quieres usarla.</string>
+    <string name="metadata_reading">Leyendo metadatos</string>
+    <string name="metadata_batch_preparation_failed">No se pudieron preparar los metadatos seleccionados.</string>
+    <string name="metadata_batch_changed_detail">Algunos archivos cambiaron después de que los revisaste, así que se dejaron como están. Revisa sus metadatos actuales antes de volver a aplicar los cambios.</string>
+    <string name="metadata_review_changed">Revisar archivos modificados</string>
 </resources>

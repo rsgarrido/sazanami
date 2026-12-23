@@ -33,18 +33,22 @@ class PreferencesBatchInterruptionStore(context: Context) : BatchInterruptionSto
     }
 }
 
-suspend fun scanBatchMetadataFiles(
+internal suspend fun scanBatchMetadataFiles(context: Context, songs: List<Song>): BatchPostWriteStageResult =
+    scanMusicFiles(context, songs.map(Song::filePath))
+
+/** Has MediaStore read the files at [paths] again, and waits for its answers. */
+internal suspend fun scanMusicFiles(
     context: Context,
-    songs: List<Song>,
+    paths: List<String>,
     timeoutMs: Long = DEFAULT_BATCH_SCAN_TIMEOUT_MS
 ): BatchPostWriteStageResult {
-    if (songs.isEmpty()) return BatchPostWriteStageResult.NotRequired
+    if (paths.isEmpty()) return BatchPostWriteStageResult.NotRequired
     val completed = withTimeoutOrNull(timeoutMs) {
         suspendCancellableCoroutine { continuation ->
-            val remaining = AtomicInteger(songs.size)
+            val remaining = AtomicInteger(paths.size)
             MediaScannerConnection.scanFile(
                 context.applicationContext,
-                songs.map(Song::filePath).toTypedArray(),
+                paths.toTypedArray(),
                 null
             ) { _, _ ->
                 if (remaining.decrementAndGet() == 0 && continuation.isActive) {

@@ -205,7 +205,7 @@ class FrontArtworkFilesTest {
 
     @Test fun onlyTheReviewedFileIsWritten() {
         val file = mp3()
-        val reviewed = files().reviewed(file).revision
+        val reviewed = files().reviewed(file).baseline.revision
         append(file)
         assertUntouched(FrontArtworkEmbedResult.FILE_CHANGED, file) { embed(file, revision = reviewed) }
 
@@ -232,7 +232,7 @@ class FrontArtworkFilesTest {
 
     @Test fun itWaitsForAnotherMetadataWriteAndThenSeesItsChange() {
         val file = mp3()
-        val reviewed = files().reviewed(file).revision
+        val reviewed = files().reviewed(file).baseline.revision
         var result: FrontArtworkEmbedResult? = null
         val lock = MetadataFileWriteLocks.shared.acquire(file)
         val embedding = lock.use {

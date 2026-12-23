@@ -12,7 +12,9 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkSide.FRONT
 import io.github.rsgarrido.sazanami.data.AlbumArtworkTracks
 import io.github.rsgarrido.sazanami.data.ArtworkContainerFixtures
 import io.github.rsgarrido.sazanami.data.ArtworkMetadataFileWriter
+import io.github.rsgarrido.sazanami.data.AudioFileBaseline
 import io.github.rsgarrido.sazanami.data.AudioFileRevision
+import io.github.rsgarrido.sazanami.data.EmbeddedLyricsFileDigests
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecovery
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteHooks
 import io.github.rsgarrido.sazanami.data.EmbeddedPictureInventory
@@ -291,9 +293,11 @@ class LocalAlbumArtworkEmbeddingTest {
         }
         embedding.onFileAccess(confirm(review(FRONT).review).id, granted = true)
         withTimeout(TIMEOUT) { committed.await() }
+        withTimeout(TIMEOUT) { while (changes.isEmpty()) delay(5) }
         delay(50)
         assertEquals(listOf(1L), fakes.committed.map { it.first })
         assertEquals(listOf(1L), fakes.asked.toList())
+        assertEquals("What was written is still published, once", listOf(1L), changes.single().settled.map { it.id })
     }
 
     // --- Real files, through the journaled writer -----------------------------------------------------------
@@ -372,8 +376,10 @@ class LocalAlbumArtworkEmbeddingTest {
         others.zip(othersBefore).forEach { (file, before) -> assertArrayEquals(file.name, before, file.readBytes()) }
         assertTrue("Nothing is left behind", work.list()!!.isEmpty())
         // What an open metadata editor needs to recognize the files again.
-        assertEquals(tagged.map { AudioFileRevision.of(it) }, finished.ownWrites().map { it.to })
-        assertEquals(review.tracks.take(2).map { it.key }, finished.ownWrites().map { it.referenceKey })
+        assertEquals(tagged.map { AudioFileRevision.of(it) }, finished.results.ownWrites().map { it.to.revision })
+        assertEquals(review.tracks.take(2).map { it.key }, finished.results.ownWrites().map { it.referenceKey })
+        assertEquals(tagged.map { EmbeddedLyricsFileDigests.sha256(it) }, finished.results.ownWrites().map { it.to.contentSha256 })
+        assertEquals(review.tracks.take(2).map { it.baseline }, finished.results.ownWrites().map { it.from })
     }
 
     @Test fun aFrontCoverIsWrittenToEverySupportedFormatAndKeepsTheBack() = embeddingTest(realFiles()) {
@@ -394,6 +400,20 @@ class LocalAlbumArtworkEmbeddingTest {
         assertAudioKept(tagged)
     }
 
+    @Test fun onlyWrittenFilesAreVouchedForWhateverBecameOfTheOthers() = embeddingTest {
+        fakes.results[2L] = FrontArtworkEmbedResult.RESTORED
+        fakes.results[3L] = RECOVERY_REQUIRED
+        val review = review(BACK).review
+        embedding.onFileAccess(confirm(review).id, granted = true)
+        val finished = finished()
+        val write = finished.results.ownWrites().single()
+        assertEquals(key(1), write.referenceKey)
+        assertEquals(AudioFileBaseline(AudioFileRevision(1L, 1L)), write.from)
+        assertEquals("As the write reported it", FakeFrontArtworkFiles.settled, write.to)
+        // The editor's owner is told with the writes themselves, whether or not a screen is there.
+        assertEquals(listOf(key(1)), changes.single().ownWrites.map { it.referenceKey })
+    }
+
     @Test fun aFileInPlaybackOrChangedSinceTheReviewIsLeftAloneAndTheOthersAreWritten() = embeddingTest(realFiles()) {
         val paths = listOf("playing.flac", "changed.flac", "free.flac").map { LyricsAudioFixtures.flac(music, it) }
         use(paths)
@@ -406,7 +426,7 @@ class LocalAlbumArtworkEmbeddingTest {
         }
         paths.zip(before).forEach { (file, bytes) -> assertArrayEquals(file.name, bytes, file.readBytes()) }
         assertArrayEquals(chosenImage, pictures(paths[2]).single { it.pictureType == 4 }.data)
-        assertEquals(1, finished().ownWrites().size)
+        assertEquals(1, finished().results.ownWrites().size)
     }
 
     private companion object {

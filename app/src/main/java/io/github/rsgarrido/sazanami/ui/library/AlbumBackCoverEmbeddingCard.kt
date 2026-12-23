@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.ui.library
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,7 +20,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -31,14 +31,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import io.github.rsgarrido.sazanami.R
-import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbedStatus
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagedSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkManagementSnapshot
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
-import io.github.rsgarrido.sazanami.data.OwnAudioFileWrite
 import kotlinx.coroutines.CancellationException
 
 internal const val AlbumBackCoverCardTag = "album_back_cover_card"
@@ -49,13 +46,12 @@ internal const val AlbumBackCoverChooseTag = "album_back_cover_choose"
  * changes: choosing an image opens its own review ([LocalAlbumArtworkEmbeddingDialogHost]), which
  * writes on its own confirmation and neither applies nor drops anything entered in the editor.
  *
- * [onFilesWritten] receives the files it wrote, so that the editor still recognizes them. Shows
+ * What it wrote reaches the editor's owner with the writes themselves, not through this card. Shows
  * nothing where embedding is not composed.
  */
 @Composable
 internal fun AlbumBackCoverEmbeddingCard(
     albumKey: String,
-    onFilesWritten: (List<OwnAudioFileWrite>) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val embedding = LocalDeviceArtworkEmbedding.current?.embedding ?: return
@@ -63,32 +59,35 @@ internal fun AlbumBackCoverEmbeddingCard(
     // Kept while the picker is open; the album is compared with it when an image is returned.
     var pendingOwner by rememberSaveable { mutableStateOf<String?>(null) }
     var message by rememberSaveable { mutableStateOf<Int?>(null) }
-    val snapshot = produceState<AlbumArtworkManagementSnapshot?>(null, albumKey, ui.revision) {
-        value = try {
-            ui.readManagement?.invoke(albumKey)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
+    // Kept until the album was read, which starts over when the screen is recreated behind the picker.
+    var picked by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val read = produceState<ReadManagement?>(null, albumKey, ui.revision) {
+        value = ReadManagement(
+            try {
+                ui.readManagement?.invoke(albumKey)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        )
     }.value
+    val snapshot = read?.snapshot
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) pendingOwner = null else picked = uri
+    }
+    LaunchedEffect(picked, read) {
+        val uri = picked ?: return@LaunchedEffect
+        if (read == null) return@LaunchedEffect
         val owner = pendingOwner
+        picked = null
         pendingOwner = null
-        if (uri == null) return@rememberLauncherForActivityResult
         val album = snapshot?.identity?.takeIf { it.ownerKey == owner }
         message = when {
             album == null -> R.string.album_artwork_pick_stale
             embedding.open(album, AlbumArtworkSide.BACK, uri) -> null
             else -> R.string.online_album_artwork_embed_problem_busy
         }
-    }
-
-    val state by embedding.state.collectAsStateWithLifecycle()
-    val currentOnFilesWritten by rememberUpdatedState(onFilesWritten)
-    val finished = (state?.embed as? AlbumArtworkEmbedStatus.Finished)?.outcome
-    LaunchedEffect(finished) {
-        finished?.ownWrites()?.takeIf { it.isNotEmpty() }?.let { currentOnFilesWritten(it) }
     }
 
     AlbumBackCoverContent(
@@ -104,6 +103,9 @@ internal fun AlbumBackCoverEmbeddingCard(
     )
     LocalAlbumArtworkEmbeddingDialogHost()
 }
+
+/** What was read about the album; its [snapshot] is null when it is no longer in the library. */
+private class ReadManagement(val snapshot: AlbumArtworkManagementSnapshot?)
 
 /** Stateless; [back] is null until the album was read, or when it no longer is in the library. */
 @Composable

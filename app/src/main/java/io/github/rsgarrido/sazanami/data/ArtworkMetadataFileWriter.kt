@@ -59,8 +59,8 @@ internal enum class ArtworkWriteRefusal(
     /** A playback source holds the file (playing, paused or preloaded). */
     PLAYBACK_CONFLICT(true),
 
-    /** The file changed while the edit was being prepared. */
-    FILE_CHANGED(true),
+    /** It is not, or no longer, the file the edit was decided for; that takes a new decision. */
+    FILE_CHANGED(false),
 
     /** The file could not be opened for writing. */
     PERMISSION_DENIED(true),
@@ -126,34 +126,37 @@ internal class ArtworkMetadataFileWriter(
     private val commit = JournaledFileCommit(workRoot, hooks, playback)
 
     /**
-     * Applies [textEdits] and [change] to [file]. [textEditsMatch] is the editor's own read-back
-     * check of the text edits, asked of the private copy and again of the written music file.
+     * Applies [textEdits] and [change] to [file], if it is still the [reviewed] one. [textEditsMatch]
+     * is the editor's own read-back check of the text edits, asked of the private copy and again of
+     * the written music file. [onSettled] is told what a write or restoration left ([JournaledFileCommit.commit]).
      */
     fun write(
         file: File,
         identity: EmbeddedLyricsTargetIdentity,
         textEdits: Map<FieldKey, MetadataTextEdit>,
         change: FrontArtworkChange,
+        reviewed: AudioFileBaseline,
+        onSettled: (AudioFileBaseline) -> Unit = {},
         textEditsMatch: (File) -> Boolean
     ): ArtworkWriteResult = commitChange(
-        file, identity, textEdits, FrontPictureEdit(change), AudioFileRevision(file.length(), file.lastModified()),
-        NotCancellable, textEditsMatch
+        file, identity, textEdits, FrontPictureEdit(change), reviewed, NotCancellable, onSettled, textEditsMatch
     )
 
     /**
      * Applies [textEdits] alone to [file], keeping every embedded picture as it is; journaled as
-     * [JournaledWriteOperation.METADATA]. [textEditsMatch] is asked as in [write], and [guard] may
-     * end the write until its commit boundary, as in [writeReviewed].
+     * [JournaledWriteOperation.METADATA]. [reviewed], [onSettled] and [textEditsMatch] are as in
+     * [write], and [guard] may end the write until its commit boundary, as in [writeReviewed].
      */
     fun writeText(
         file: File,
         identity: EmbeddedLyricsTargetIdentity,
         textEdits: Map<FieldKey, MetadataTextEdit>,
+        reviewed: AudioFileBaseline,
         guard: EmbeddedLyricsWriteGuard = NotCancellable,
+        onSettled: (AudioFileBaseline) -> Unit = {},
         textEditsMatch: (File) -> Boolean
     ): ArtworkWriteResult = commitChange(
-        file, identity, textEdits, UnchangedPictures(), AudioFileRevision(file.length(), file.lastModified()),
-        guard, textEditsMatch, JournaledWriteOperation.METADATA
+        file, identity, textEdits, UnchangedPictures(), reviewed, guard, onSettled, textEditsMatch, JournaledWriteOperation.METADATA
     )
 
     /**
@@ -165,9 +168,12 @@ internal class ArtworkMetadataFileWriter(
         file: File,
         identity: EmbeddedLyricsTargetIdentity,
         change: FrontArtworkChange,
-        reviewed: AudioFileRevision,
-        guard: EmbeddedLyricsWriteGuard
-    ): ArtworkWriteResult = commitChange(file, identity, emptyMap(), FrontPictureEdit(change), reviewed, guard, textEditsMatch = { true })
+        reviewed: AudioFileBaseline,
+        guard: EmbeddedLyricsWriteGuard,
+        onSettled: (AudioFileBaseline) -> Unit = {}
+    ): ArtworkWriteResult = commitChange(
+        file, identity, emptyMap(), FrontPictureEdit(change), reviewed, guard, onSettled, textEditsMatch = { true }
+    )
 
     /**
      * [writeReviewed] for making [artwork] the typed back cover of [file] beside its front cover
@@ -177,11 +183,14 @@ internal class ArtworkMetadataFileWriter(
         file: File,
         identity: EmbeddedLyricsTargetIdentity,
         artwork: FrontArtworkImageData,
-        reviewed: AudioFileRevision,
-        guard: EmbeddedLyricsWriteGuard
+        reviewed: AudioFileBaseline,
+        guard: EmbeddedLyricsWriteGuard,
+        onSettled: (AudioFileBaseline) -> Unit = {}
     ): ArtworkWriteResult {
         if (!supportsBackCover(file.extension)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.UNSUPPORTED_FORMAT)
-        return commitChange(file, identity, emptyMap(), BackPictureEdit(artwork), reviewed, guard, textEditsMatch = { true })
+        return commitChange(
+            file, identity, emptyMap(), BackPictureEdit(artwork), reviewed, guard, onSettled, textEditsMatch = { true }
+        )
     }
 
     /** The picture part of an edit: applied to the private copy's tag, then checked in what was written. */
@@ -259,8 +268,9 @@ internal class ArtworkMetadataFileWriter(
         identity: EmbeddedLyricsTargetIdentity,
         textEdits: Map<FieldKey, MetadataTextEdit>,
         pictures: PictureEdit,
-        expectedState: AudioFileRevision,
+        reviewed: AudioFileBaseline,
         guard: EmbeddedLyricsWriteGuard,
+        onSettled: (AudioFileBaseline) -> Unit,
         textEditsMatch: (File) -> Boolean,
         operation: JournaledWriteOperation = JournaledWriteOperation.ARTWORK
     ): ArtworkWriteResult {
@@ -277,6 +287,7 @@ internal class ArtworkMetadataFileWriter(
         if (playback.isHeld(playbackKeys)) return ArtworkWriteResult.NotWritten(ArtworkWriteRefusal.PLAYBACK_CONFLICT)
 
         var refusal: FrontArtworkRefusal? = null
+        var writtenPictures: String? = null
         val edit = object : JournaledCommitEdit {
             override fun editStagedCopy(staged: File): Boolean = try {
                 edited(staged)
@@ -346,11 +357,21 @@ internal class ArtworkMetadataFileWriter(
             }
 
             override fun verifyCommitted(target: File): Boolean = withinMemory {
-                textEditsMatch(target) && pictures.verify(readTagOrNull(target))
+                val tag = readTagOrNull(target)
+                (textEditsMatch(target) && pictures.verify(tag)).also { verified ->
+                    if (verified) writtenPictures = embeddedPicturesDigest(tag)
+                }
             }
         }
-        val stillExpected = { expectedState.matches(file) }
-        return when (val result = commit.commit(file, identity, operation, guard, stillExpected, edit)) {
+        val result = commit.commit(
+            file, identity, operation, guard,
+            stillExpected = { reviewed.revision.matches(file) },
+            edit = edit,
+            isReviewed = { copy, sha256 -> withinMemory { reviewed.describes(copy, sha256) } },
+            // A restored file holds the pictures that were reviewed.
+            onSettled = { settled -> onSettled(settled.copy(picturesDigest = writtenPictures ?: reviewed.picturesDigest)) }
+        )
+        return when (result) {
             JournaledCommitResult.Written,
             // The verified edit left every byte as it was: the file already holds it.
             JournaledCommitResult.Unchanged -> ArtworkWriteResult.Written

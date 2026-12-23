@@ -487,7 +487,7 @@ class JournaledTextWriteTest {
                 ?: BatchTargetResolution.Missing("missing")
         },
         capabilityReader = BatchCapabilityReader { MetadataFormatCapabilities.ALL_EDITABLE },
-        writer = BatchTargetPatchWriter { song, edits, artwork ->
+        writer = BatchTargetPatchWriter { _, song, edits, artwork ->
             repository.writeExplicitMetadataPatch(mock(Context::class.java), song, edits, artwork)
         }
     )

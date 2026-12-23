@@ -12,6 +12,7 @@ import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkTrackResult
 import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.identityOf
 import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.song
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import io.github.rsgarrido.sazanami.data.AudioFileBaseline
 import io.github.rsgarrido.sazanami.data.AudioFileRevision
 import io.github.rsgarrido.sazanami.data.FrontArtworkEmbedResult
 import io.github.rsgarrido.sazanami.online.OnlineRetryAfter
@@ -203,7 +204,7 @@ class OnlineAlbumArtworkPresentationTest {
         hasBackCover: Boolean = false
     ) =
         AlbumArtworkEmbeddingTrack(
-            song(id, "Music/Artist/Album"), AudioFileRevision(1L, 1L).takeIf { obstacle == null }, hasFrontCover, obstacle, hasBackCover
+            song(id, "Music/Artist/Album"), AudioFileBaseline(AudioFileRevision(1L, 1L)).takeIf { obstacle == null }, hasFrontCover, obstacle, hasBackCover
         )
 
     private fun finished(vararg results: FrontArtworkEmbedResult, endedBy: AlbumArtworkEmbeddingProblem? = null) =

@@ -21,7 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -47,7 +47,9 @@ fun BatchMetadataExecutionScreen(
     onContinueUnprocessed: () -> Unit,
     onRetryRefresh: () -> Unit,
     onDone: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isReviewing: Boolean = false,
+    onReviewChanged: () -> Unit = {}
 ) {
     BackHandler {
         when (state) {
@@ -77,6 +79,8 @@ fun BatchMetadataExecutionScreen(
                 onRetryFailed,
                 onContinueUnprocessed,
                 onRetryRefresh,
+                isReviewing,
+                onReviewChanged,
                 onDone
             )
         }
@@ -183,10 +187,13 @@ private fun CompleteContent(
     onRetryFailed: () -> Unit,
     onContinueUnprocessed: () -> Unit,
     onRetryRefresh: () -> Unit,
+    isReviewing: Boolean,
+    onReviewChanged: () -> Unit,
     onDone: () -> Unit
 ) {
     val result = state.result
-    var detailsExpanded by remember(state.operationId) { mutableStateOf(false) }
+    val hasChangedFiles = result.targetResults.any { it.status == BatchTargetStatus.IDENTITY_MISMATCH }
+    var detailsExpanded by rememberSaveable(state.operationId) { mutableStateOf(false) }
     Text(state.terminalOutcome.displayLabel(), style = MaterialTheme.typography.headlineSmall)
     if (result.successCount > 0) {
         Text(pluralStringResource(R.plurals.metadata_tracks_updated,
@@ -227,6 +234,12 @@ private fun CompleteContent(
         result.targetResults.forEach { TargetResultCard(it) }
     }
 
+    if (hasChangedFiles) {
+        Text(stringResource(R.string.metadata_batch_changed_detail))
+        OutlinedButton(onClick = onReviewChanged, enabled = !isReviewing, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.metadata_review_changed))
+        }
+    }
     if (result.targetResults.any(BatchTargetResult::isRetryableFailure)) {
         Button(onClick = onRetryFailed, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.metadata_retry_failed))

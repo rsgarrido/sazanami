@@ -8,6 +8,7 @@ import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingSource
 import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingTrack
 import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkTrackObstacle
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import io.github.rsgarrido.sazanami.data.AudioFileBaseline
 import io.github.rsgarrido.sazanami.data.AudioFileRevision
 import io.github.rsgarrido.sazanami.data.Song
 import kotlinx.coroutines.Job
@@ -44,5 +45,5 @@ internal fun embeddingTrack(
     obstacle: AlbumArtworkTrackObstacle? = null,
     hasBackCover: Boolean = false
 ) = AlbumArtworkEmbeddingTrack(
-    syntheticAlbumSong(number), AudioFileRevision(1L, 1L).takeIf { obstacle == null }, hasFrontCover, obstacle, hasBackCover
+    syntheticAlbumSong(number), AudioFileBaseline(AudioFileRevision(1L, 1L)).takeIf { obstacle == null }, hasFrontCover, obstacle, hasBackCover
 )

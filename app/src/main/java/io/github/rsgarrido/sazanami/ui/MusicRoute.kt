@@ -693,12 +693,6 @@ internal fun MusicRoute(
                     routeScope.launch { snackbarHostState.showSnackbar(resources.getString(message)) }
                 }
             },
-            onTagsEdited = { originalSong, editedTags ->
-                musicViewModel.refreshSongsAfterTagEdit(
-                    originalSong = originalSong,
-                    editedTags = editedTags
-                )
-            },
             isSleepTimerActive = sleepTimerUiState.isActive,
             sleepTimerDisplayText = sleepTimerUiState.displayText(resources),
             onStartSleepTimerClick = { minutes ->
@@ -853,9 +847,8 @@ internal fun MusicRoute(
                     musicViewModel::
                     setEqualizerComparisonBypassed
             ),
-            onReadEditableSongTags = musicViewModel::readEditableSongTags,
-            onGetTagEditingIssue = musicViewModel::getTagEditingIssue,
-            onWriteTagsAndArtwork = musicViewModel::writeTagsAndArtwork,
+            songTagEditor = musicViewModel.songTagEditor,
+            batchMetadataEditor = musicViewModel.batchMetadataEditor,
             batchMetadataOperationState = batchMetadataOperationState,
             onBeginBatchMetadata = musicViewModel::beginBatchMetadata,
             onConsumeBatchPermissionRequest =

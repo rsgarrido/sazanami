@@ -29,7 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +50,6 @@ import io.github.rsgarrido.sazanami.data.BatchMetadataPlan
 import io.github.rsgarrido.sazanami.data.BatchMetadataValue
 import io.github.rsgarrido.sazanami.data.EditableMetadataField
 import io.github.rsgarrido.sazanami.data.displayText
-import io.github.rsgarrido.sazanami.data.followingOwnWrites
 import io.github.rsgarrido.sazanami.data.isValidMetadataBpm
 import io.github.rsgarrido.sazanami.ui.library.AlbumBackCoverEmbeddingCard
 
@@ -62,11 +61,16 @@ fun BatchMetadataEditorScreen(
     onChooseArtwork: () -> Unit,
     onApply: (BatchMetadataPlan) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The files are not known to be the reviewed ones: nothing is applied until they are read again. */
+    needsReview: Boolean = false,
+    isArtworkChoiceLost: Boolean = false,
+    isReloading: Boolean = false,
+    onReload: () -> Unit = {}
 ) {
     val plan = state.plan()
-    var isApplyConfirmationVisible by remember { mutableStateOf(false) }
-    var isDiscardConfirmationVisible by remember { mutableStateOf(false) }
+    var isApplyConfirmationVisible by rememberSaveable { mutableStateOf(false) }
+    var isDiscardConfirmationVisible by rememberSaveable { mutableStateOf(false) }
     val requestBack = {
         if (plan.changeCount > 0) {
             isDiscardConfirmationVisible = true
@@ -123,6 +127,18 @@ fun BatchMetadataEditorScreen(
             }
         }
 
+        if (needsReview) {
+            Spacer(Modifier.height(12.dp))
+            ChangedFileCard(
+                message = stringResource(R.string.metadata_files_changed_review_body),
+                onReload = onReload,
+                enabled = !isReloading
+            )
+        }
+        if (isArtworkChoiceLost) {
+            Spacer(Modifier.height(8.dp))
+            ArtworkChoiceLostNote()
+        }
         Spacer(Modifier.height(12.dp))
         Text(
             stringResource(R.string.metadata_plan_help),
@@ -148,10 +164,7 @@ fun BatchMetadataEditorScreen(
             )
             Spacer(Modifier.height(14.dp))
             // Written on its own confirmation, apart from the changes planned here, which it keeps.
-            AlbumBackCoverEmbeddingCard(
-                albumKey = context.albumKey,
-                onFilesWritten = { writes -> onStateChanged(state.followingOwnWrites(writes)) }
-            )
+            AlbumBackCoverEmbeddingCard(albumKey = context.albumKey)
             Spacer(Modifier.height(20.dp))
             Text(stringResource(R.string.metadata_additional_fields), style = MaterialTheme.typography.titleMedium)
             Text(
@@ -228,7 +241,7 @@ fun BatchMetadataEditorScreen(
         Spacer(Modifier.height(20.dp))
         Button(
             onClick = { isApplyConfirmationVisible = true },
-            enabled = plan.changeCount > 0 && !hasInvalidBpm,
+            enabled = plan.changeCount > 0 && !hasInvalidBpm && !needsReview && !isReloading,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(stringResource(R.string.metadata_review_apply))
@@ -239,7 +252,7 @@ fun BatchMetadataEditorScreen(
         }
     }
 
-    if (isApplyConfirmationVisible) {
+    if (isApplyConfirmationVisible && !needsReview) {
         AlertDialog(
             onDismissRequest = { isApplyConfirmationVisible = false },
             title = { Text(stringResource(R.string.metadata_apply_confirm_title)) },

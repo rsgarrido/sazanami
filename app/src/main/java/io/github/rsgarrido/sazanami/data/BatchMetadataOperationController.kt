@@ -211,6 +211,8 @@ internal class BatchMetadataOperationController(
         val awaiting = mutableState.value as? BatchMetadataOperationState.AwaitingPermission
             ?: return
         if (awaiting.operationId != operationId || awaiting.batchIndex != batchIndex) return
+        // Nothing can have been granted by a request that was never made, such as a second answer to the last one.
+        if (granted && !awaiting.requestLaunched) return
         if (!granted) {
             finishBeforeWrites(
                 operationId,
@@ -273,6 +275,15 @@ internal class BatchMetadataOperationController(
             is BatchMetadataOperationState.Complete,
             is BatchMetadataOperationState.Interrupted,
             null -> Unit
+        }
+    }
+
+    /** Gives up an operation that has written nothing yet, as its preparation or an answer can no longer come. */
+    fun cancelBeforeWriting() {
+        when (mutableState.value) {
+            is BatchMetadataOperationState.Preparing,
+            is BatchMetadataOperationState.AwaitingPermission -> cancel()
+            else -> Unit
         }
     }
 

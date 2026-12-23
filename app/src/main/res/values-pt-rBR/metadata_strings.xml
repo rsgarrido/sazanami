@@ -220,4 +220,14 @@
     <string name="metadata_status_restored">Falha — original restaurado e verificado</string>
     <string name="metadata_tag_write_failed">Não foi possível salvar as alterações neste arquivo de áudio.</string>
     <string name="metadata_recovery_pending">Uma gravação anterior neste arquivo de áudio foi interrompida e ainda não foi resolvida. Restaure, exporte ou descarte a cópia guardada antes de editar este arquivo.</string>
+    <string name="metadata_file_changed">O arquivo mudou depois de ser aberto aqui, então nada foi salvo. Recarregue-o e confira os metadados atuais.</string>
+    <string name="metadata_file_changed_title">O arquivo mudou</string>
+    <string name="metadata_file_changed_reload_body">Este arquivo de música foi alterado fora deste editor. Nada pode ser salvo até você recarregá-lo. Ao recarregar, os metadados atuais são exibidos e substituem o que você digitou aqui.</string>
+    <string name="metadata_files_changed_review_body">Alguns destes arquivos de música mudaram desde que você os conferiu. Recarregue-os para continuar. As alterações que você fez são mantidas para você conferir.</string>
+    <string name="metadata_reload">Recarregar</string>
+    <string name="metadata_artwork_choice_lost">A imagem escolhida não está mais disponível. Escolha-a de novo se ainda quiser usá-la.</string>
+    <string name="metadata_reading">Lendo metadados</string>
+    <string name="metadata_batch_preparation_failed">Não foi possível preparar os metadados selecionados.</string>
+    <string name="metadata_batch_changed_detail">Alguns arquivos mudaram depois que você os conferiu, então ficaram como estão. Confira os metadados atuais antes de aplicar as alterações de novo.</string>
+    <string name="metadata_review_changed">Conferir arquivos alterados</string>
 </resources>

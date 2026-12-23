@@ -120,6 +120,11 @@ enum class ExplicitPatchFailureKind {
     VALUE_UNSUPPORTED,
     /** A transient problem stopped the journaled write before the file was modified. */
     NOT_WRITTEN,
+    /**
+     * It is not the file that was reviewed: replaced or changed since, or never read. Nothing was
+     * written; a retry is refused the same way until its current values were reviewed.
+     */
+    FILE_CHANGED,
     /** The file could not be opened for writing; nothing was written. */
     PERMISSION_DENIED,
     /** A playback source held the file; nothing was written. */
@@ -133,11 +138,15 @@ enum class ExplicitPatchFailureKind {
 data class ExplicitMetadataPatchResult(
     val wasSuccessful: Boolean,
     val message: String,
-    val failureKind: ExplicitPatchFailureKind? = null
+    val failureKind: ExplicitPatchFailureKind? = null,
+    /** The file as this write itself left it and verified it (written, or restored); null when it was not modified. */
+    val settled: AudioFileBaseline? = null
 )
 
 internal fun interface BatchTargetPatchWriter {
+    /** Writes the edits into [song]'s file if it still is what [target] was reviewed as. */
     fun write(
+        target: BatchMetadataTargetId,
         song: Song,
         edits: Map<org.jaudiotagger.tag.FieldKey, MetadataTextEdit>,
         artworkEdit: BatchArtworkExecutionEdit
@@ -233,6 +242,7 @@ internal class BatchMetadataExecutor(
 
             val writeResult = try {
                 writer.write(
+                    target,
                     resolved.song,
                     frozenPlan.toMetadataTextEdits(),
                     artworkEdit
@@ -250,7 +260,9 @@ internal class BatchMetadataExecutor(
                     failureKind = ExplicitPatchFailureKind.WRITE
                 )
             }
-            val postAttemptTarget = target.withCurrentFileEvidence()
+            // Only what this write itself left is a new starting point; whatever else happened to the
+            // file, a retry is still held to the one that was reviewed.
+            val postAttemptTarget = writeResult.settled?.let(target::settledAs) ?: target
             results += if (writeResult.wasSuccessful) {
                 BatchTargetResult(
                     postAttemptTarget,
@@ -292,6 +304,10 @@ class LibraryBatchTargetResolver : BatchTargetResolver {
         }
         val file = File(song.filePath)
         if (!file.isFile) return BatchTargetResolution.Missing("The audio file no longer exists.")
+        // A first, cheap answer; the writer asks again under the file's write lock.
+        if (target.baseline?.revision?.matches(file) == false) {
+            return BatchTargetResolution.Mismatch("The audio file was replaced or modified after review.")
+        }
         if (target.fileSizeBytes > 0L && file.length() != target.fileSizeBytes) {
             return BatchTargetResolution.Mismatch("The audio file size changed after review.")
         }
@@ -320,24 +336,13 @@ internal fun ExplicitPatchFailureKind?.toTargetStatus(): BatchTargetStatus = whe
     ExplicitPatchFailureKind.TEXT_UNSUPPORTED,
     ExplicitPatchFailureKind.EXTENSION_MISMATCH,
     ExplicitPatchFailureKind.VALUE_UNSUPPORTED -> BatchTargetStatus.UNSUPPORTED
+    ExplicitPatchFailureKind.FILE_CHANGED -> BatchTargetStatus.IDENTITY_MISMATCH
     ExplicitPatchFailureKind.PLAYBACK_CONFLICT -> BatchTargetStatus.IN_USE
     ExplicitPatchFailureKind.RESTORED -> BatchTargetStatus.RESTORED
     ExplicitPatchFailureKind.PERMISSION_DENIED -> BatchTargetStatus.PERMISSION_DENIED
     ExplicitPatchFailureKind.NOT_WRITTEN,
     ExplicitPatchFailureKind.WRITE,
     null -> BatchTargetStatus.WRITE_FAILED
-}
-
-private fun BatchMetadataTargetId.withCurrentFileEvidence(): BatchMetadataTargetId {
-    val file = File(filePath)
-    return if (file.isFile) {
-        copy(
-            fileSizeBytes = file.length(),
-            dateModifiedEpochSeconds = file.lastModified() / 1_000L
-        )
-    } else {
-        this
-    }
 }
 
 internal fun BatchMetadataPlan.frozenCopy(): BatchMetadataPlan = copy(

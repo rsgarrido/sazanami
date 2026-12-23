@@ -7,8 +7,10 @@ import java.io.File
 
 /** Reads embedded tags without applying MediaStore or filename fallbacks. */
 class EmbeddedMetadataReader {
-    fun read(file: File): EmbeddedMetadataReadResult {
-        val tag = MetadataTagIO.readTag(file)
+    fun read(file: File): EmbeddedMetadataReadResult = interpret(MetadataTagIO.readTag(file), file)
+
+    /** What [tag], as read from [file], holds. */
+    internal fun interpret(tag: Tag?, file: File): EmbeddedMetadataReadResult {
         val extension = file.extension.lowercase()
 
         if (tag is WavTag) {

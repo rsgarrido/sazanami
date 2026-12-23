@@ -209,4 +209,14 @@
     <string name="metadata_status_restored">Failed — original restored and verified</string>
     <string name="metadata_tag_write_failed">Could not save the changes to this audio file.</string>
     <string name="metadata_recovery_pending">An earlier write to this audio file was interrupted and isn\'t resolved yet. Restore, export or discard its kept copy before editing this file.</string>
+    <string name="metadata_file_changed">This file changed after it was opened here, so nothing was saved. Reload it and review its current metadata.</string>
+    <string name="metadata_file_changed_title">File changed</string>
+    <string name="metadata_file_changed_reload_body">This music file was changed outside this editor. Nothing can be saved until you reload it. Reloading shows its current metadata and replaces what you entered here.</string>
+    <string name="metadata_files_changed_review_body">Some of these music files changed since you reviewed them. Reload them to continue. The changes you entered are kept for you to review.</string>
+    <string name="metadata_reload">Reload</string>
+    <string name="metadata_artwork_choice_lost">The image you chose is no longer available. Choose it again if you still want to use it.</string>
+    <string name="metadata_reading">Reading metadata</string>
+    <string name="metadata_batch_preparation_failed">Could not prepare the selected metadata.</string>
+    <string name="metadata_batch_changed_detail">Some files changed after you reviewed them, so they were left as they are. Review their current metadata before applying the changes again.</string>
+    <string name="metadata_review_changed">Review changed files</string>
 </resources>

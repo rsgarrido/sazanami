@@ -18,6 +18,8 @@ import io.github.rsgarrido.sazanami.data.MetadataFileWriteLocks
 import io.github.rsgarrido.sazanami.data.MetadataTagIO
 import io.github.rsgarrido.sazanami.data.MetadataTextEdit
 import io.github.rsgarrido.sazanami.data.PlaybackFileUsage
+import io.github.rsgarrido.sazanami.data.write
+import io.github.rsgarrido.sazanami.data.writeText
 import io.github.rsgarrido.sazanami.lyrics.FileEmbeddedLyricsReader
 import io.github.rsgarrido.sazanami.lyrics.LocalLyricsRepository
 import io.github.rsgarrido.sazanami.lyrics.LyricsIndexResult

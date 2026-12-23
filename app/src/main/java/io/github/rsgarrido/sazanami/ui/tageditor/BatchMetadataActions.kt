@@ -12,8 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -33,11 +33,6 @@ data class BatchMetadataActions(
     val closeResults: () -> Unit
 )
 
-private data class LaunchedPermissionRequest(
-    val operationId: String,
-    val batchIndex: Int
-)
-
 @Composable
 fun rememberBatchMetadataActions(
     state: BatchMetadataOperationState?,
@@ -53,22 +48,19 @@ fun rememberBatchMetadataActions(
 ): BatchMetadataActions {
     val context = LocalContext.current
     val resources = LocalResources.current
-    var launchedRequest by remember { mutableStateOf<LaunchedPermissionRequest?>(null) }
-    val latestAwaiting by rememberUpdatedState(
-        state as? BatchMetadataOperationState.AwaitingPermission
-    )
+    // Kept with the request when the screen is recreated: an answer counts for that request alone.
+    var launchedOperationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var launchedBatchIndex by rememberSaveable { mutableIntStateOf(0) }
 
     val writeRequestLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { activityResult ->
-        val request = launchedRequest ?: latestAwaiting
-            ?.takeIf { it.requestLaunched }
-            ?.let { LaunchedPermissionRequest(it.operationId, it.batchIndex) }
-        launchedRequest = null
-        if (request != null) {
+        val operationId = launchedOperationId
+        launchedOperationId = null
+        if (operationId != null) {
             onPermissionResult(
-                request.operationId,
-                request.batchIndex,
+                operationId,
+                launchedBatchIndex,
                 activityResult.resultCode == Activity.RESULT_OK,
                 if (activityResult.resultCode == Activity.RESULT_OK) null
                 else resources.getString(R.string.metadata_write_permission_denied)
@@ -92,16 +84,14 @@ fun rememberBatchMetadataActions(
             ?: return@LaunchedEffect
         try {
             val request = MediaStore.createWriteRequest(context.contentResolver, uris)
-            launchedRequest = LaunchedPermissionRequest(
-                awaiting.operationId,
-                awaiting.batchIndex
-            )
+            launchedOperationId = awaiting.operationId
+            launchedBatchIndex = awaiting.batchIndex
             writeRequestLauncher.launch(
                 IntentSenderRequest.Builder(request.intentSender).build()
             )
         } catch (exception: Exception) {
             Log.w("BatchMetadata", "Could not request write permission", exception)
-            launchedRequest = null
+            launchedOperationId = null
             onPermissionResult(
                 awaiting.operationId,
                 awaiting.batchIndex,

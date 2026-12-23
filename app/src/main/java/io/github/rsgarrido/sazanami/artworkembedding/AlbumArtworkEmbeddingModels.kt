@@ -2,7 +2,7 @@ package io.github.rsgarrido.sazanami.artworkembedding
 
 import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
-import io.github.rsgarrido.sazanami.data.AudioFileRevision
+import io.github.rsgarrido.sazanami.data.AudioFileBaseline
 import io.github.rsgarrido.sazanami.data.FrontArtworkEmbedResult
 import io.github.rsgarrido.sazanami.data.FrontArtworkImageData
 import io.github.rsgarrido.sazanami.data.OwnAudioFileWrite
@@ -89,8 +89,8 @@ internal enum class AlbumArtworkTrackObstacle {
 /** One track of the reviewed album, with its file exactly as it was then. */
 internal class AlbumArtworkEmbeddingTrack internal constructor(
     val song: Song,
-    /** The file's state when reviewed; null when the track cannot be chosen. */
-    internal val revision: AudioFileRevision?,
+    /** The file when reviewed; null when the track cannot be chosen. */
+    internal val baseline: AudioFileBaseline?,
     val hasFrontCover: Boolean,
     val obstacle: AlbumArtworkTrackObstacle?,
     /** Known only when reviewed for a back cover. */
@@ -101,7 +101,7 @@ internal class AlbumArtworkEmbeddingTrack internal constructor(
     /** The file's extension, for display. */
     val format: String get() = song.filePath.substringAfterLast('.', "").uppercase(java.util.Locale.ROOT)
 
-    val canBeChosen: Boolean get() = obstacle == null && revision != null
+    val canBeChosen: Boolean get() = obstacle == null && baseline != null
 
     /** Whether [current] is the same library track, in the same file. */
     internal fun isStill(current: Song): Boolean = current.membershipKey() == key &&
@@ -204,10 +204,16 @@ internal sealed class AlbumArtworkEmbeddingReviewOutcome {
 internal class AlbumArtworkTrackResult internal constructor(
     val track: AlbumArtworkEmbeddingTrack,
     val result: FrontArtworkEmbedResult,
-    /** The file as this embedding itself left it, when that wrote it (or wrote its original back). */
-    val leftAs: AudioFileRevision? = null
+    /** The file as this embedding itself wrote and verified it; null whenever it did not. */
+    val leftAs: AudioFileBaseline? = null
 ) {
     override fun toString(): String = result.name
+}
+
+/** The files that were written, each from its reviewed state to the one the write left and verified. */
+internal fun List<AlbumArtworkTrackResult>.ownWrites(): List<OwnAudioFileWrite> = mapNotNull { result ->
+    val from = result.track.baseline ?: return@mapNotNull null
+    result.leftAs?.let { OwnAudioFileWrite(result.track.key, from, it) }
 }
 
 internal sealed class AlbumArtworkEmbeddingOutcome {
@@ -224,12 +230,6 @@ internal sealed class AlbumArtworkEmbeddingOutcome {
         val libraryRefreshed: Boolean
     ) : AlbumArtworkEmbeddingOutcome() {
         fun count(result: FrontArtworkEmbedResult): Int = results.count { it.result == result }
-
-        /** The files this embedding wrote, or restored, from their reviewed state to the one it left them in. */
-        fun ownWrites(): List<OwnAudioFileWrite> = results.mapNotNull { result ->
-            val from = result.track.revision ?: return@mapNotNull null
-            result.leftAs?.let { OwnAudioFileWrite(result.track.key, from, it) }
-        }
 
         override fun toString(): String = "Finished($results, endedBy=$endedBy)"
     }
@@ -252,5 +252,7 @@ internal class AlbumArtworkFileChanges(
     /** Written, or restored after a failed write: verified, and to be read again by the library. */
     val settled: List<Song>,
     /** At least one file has an unresolved write, which is offered for recovery. */
-    val needsRecovery: Boolean
+    val needsRecovery: Boolean,
+    /** What an editor this was started from needs to recognize the files it wrote; see [followingOwnWrites]. */
+    val ownWrites: List<OwnAudioFileWrite> = emptyList()
 )
