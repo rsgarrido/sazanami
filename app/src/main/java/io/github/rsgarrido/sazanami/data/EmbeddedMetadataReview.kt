@@ -32,7 +32,9 @@ class ReviewedEmbeddedMetadata internal constructor(
     /** The version of the ID3v2 tag that would hold an edit; null when the format uses none. */
     private val id3Version: Int?,
     /** False for a file whose extension no writer supports, although its format can be read. */
-    private val isWritable: Boolean = true
+    private val isWritable: Boolean = true,
+    /** What is known of a tag that no edit changes and no reader shows. */
+    val leadingTag: LeadingTag = LeadingTag.NONE
 ) {
     /** Everything the file holds for [field], and whether that is all of it. */
     fun storedIn(field: ReviewedMetadataField): StoredMetadataField = stored[field] ?: StoredMetadataField.EMPTY
@@ -107,7 +109,8 @@ object EmbeddedMetadataReviewer {
                     format = read.format,
                     baseline = contents.baseline(revision),
                     id3Version = id3Version(tag, read.format),
-                    isWritable = AudioContainerKind.forExtension(file.extension) != null
+                    isWritable = AudioContainerKind.forExtension(file.extension) != null,
+                    leadingTag = contents.stored?.leadingTag ?: LeadingTag.NONE
                 )
             )
         } catch (_: Exception) {

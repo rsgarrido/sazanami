@@ -18,7 +18,22 @@ enum class StoredValuePlace {
     RIFF_INFO,
 
     /** Another name, or another field, that some applications keep the value in. */
-    OTHER_NAME
+    OTHER_NAME,
+
+    /** The ID3v2 tag some applications put before a FLAC stream. No edit changes it, and FLAC readers skip it. */
+    LEADING_ID3
+}
+
+/** What is known of the ID3v2 tag before a FLAC stream, which stays in the file whatever is edited. */
+enum class LeadingTag {
+    /** There is none, as in every other format. */
+    NONE,
+
+    /** Every value it has for a reviewed field is among the field's, as one that stays. */
+    READ,
+
+    /** There is one, and it may say more of the reviewed fields than could be read. */
+    NOT_ALL_READABLE
 }
 
 /** One value a file holds for a field, as it is stored but for surrounding white space. */
@@ -75,9 +90,11 @@ internal class StoredMetadataText private constructor(
     /**
      * Identifies every stored item but pictures and lyrics, by its bytes: those of fields no review
      * shows, too. It is the same after a write of this app that changes pictures or lyrics alone,
-     * also where that gave a file with only an ID3v1 tag an ID3v2 tag that repeats it.
+     * also where that gave a file with only an ID3v1 tag an ID3v2 tag that repeats it. An ID3v2 tag
+     * before a FLAC stream counts with every byte, as this app never writes to it.
      */
-    val digest: String
+    val digest: String,
+    val leadingTag: LeadingTag = LeadingTag.NONE
 ) {
     operator fun get(field: ReviewedMetadataField): StoredMetadataField = fields[field] ?: StoredMetadataField.EMPTY
 
@@ -138,7 +155,7 @@ internal class StoredMetadataText private constructor(
                     AudioContainerKind.MP3 -> mp3(file)
                     AudioContainerKind.AIFF -> aiff(file)
                     AudioContainerKind.WAV -> wav(file)
-                    AudioContainerKind.FLAC -> vorbis(flacComments(file), picturesAreComments = false)
+                    AudioContainerKind.FLAC -> flac(file)
                     AudioContainerKind.OGG_VORBIS ->
                         vorbis(StoredVorbisHeader.parse(AudioContainerLayout.oggCommentHeader(file, MAXIMUM_BYTES)), picturesAreComments = true)
                     AudioContainerKind.MP4 -> mp4(Mp4FileWriter.storedItems(file, MAXIMUM_BYTES))
@@ -171,12 +188,13 @@ internal class StoredMetadataText private constructor(
 
         /** The old tag beside an ID3v2 one: what it says stays there. One that no tag can repeat is not shown, as nobody reads it. */
         private fun leftInVersion1(version1: StoredId3v1Tag): Map<ReviewedMetadataField, List<StoredMetadataValue>> = try {
-            id3Fields(repeated(version1), StoredValuePlace.ID3V1).mapValues { (_, found) ->
-                found.values.map { StoredMetadataValue(it.text, it.place, isReplaced = false) }
-            }
+            id3Fields(repeated(version1), StoredValuePlace.ID3V1).mapValues { (_, found) -> staying(found) }
         } catch (_: AudioContainerMismatchException) {
             emptyMap()
         }
+
+        private fun staying(found: StoredMetadataField) =
+            found.values.map { StoredMetadataValue(it.text, it.place, isReplaced = false) }
 
         private fun aiff(file: File): StoredMetadataText = RandomAccessFile(file, "r").use { input ->
             val tag = id3Tag(IffChunks(input, IffForm.AIFF))
@@ -314,12 +332,35 @@ internal class StoredMetadataText private constructor(
 
         // --- Vorbis comments ----------------------------------------------------------------------------
 
-        private fun flacComments(file: File): StoredVorbisHeader? = RandomAccessFile(file, "r").use { input ->
+        private fun flac(file: File): StoredMetadataText = RandomAccessFile(file, "r").use { input ->
             val blocks = FlacBlocks(input)
-            blocks.comments()?.let { StoredVorbisHeader.parse(blocks.body(it)) }
+            val comments = blocks.comments()?.let { StoredVorbisHeader.parse(blocks.body(it)) }
+            if (blocks.streamStart > MAXIMUM_BYTES) throw AudioContainerMismatchException("ID3v2 tag too large to review")
+            val leading = ByteArray(blocks.streamStart.toInt())
+            input.seek(0)
+            input.readFully(leading)
+            vorbis(comments, picturesAreComments = false, leading = leading)
         }
 
-        private fun vorbis(header: StoredVorbisHeader?, picturesAreComments: Boolean): StoredMetadataText {
+        /**
+         * What the ID3v2 tag before a FLAC stream says; null where it cannot be followed. It is not needed
+         * for an edit, which copies it as it is, so that does not keep the comments from being edited.
+         */
+        private fun leadingFields(tag: ByteArray): Map<ReviewedMetadataField, StoredMetadataField>? = try {
+            id3Fields(Id3StoredTag.parse(tag), StoredValuePlace.LEADING_ID3)
+        } catch (_: AudioContainerMismatchException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
+
+        /** [leading] is the tag before the stream, empty for none. */
+        private fun vorbis(
+            header: StoredVorbisHeader?,
+            picturesAreComments: Boolean,
+            leading: ByteArray = ByteArray(0)
+        ): StoredMetadataText {
+            val inLeading = if (leading.isEmpty()) emptyMap() else leadingFields(leading)
             val comments = header?.comments.orEmpty().map { StoredVorbisHeader.nameOf(it) to it }
             fun texts(name: String): List<String?> = comments.filter { it.first == name }.map { (_, comment) ->
                 strictlyDecoded(comment.copyOfRange(comment.indexOf('='.code.toByte()) + 1, comment.size), Charsets.UTF_8)
@@ -340,14 +381,24 @@ internal class StoredMetadataText private constructor(
                 val inTag = fieldOf(stored.map { text -> text?.let { listOf(it) } }, StoredValuePlace.TAG)
                 val inOther = if (repeats) fieldOf(alternatives.map { text -> text?.let { listOf(it) } }, StoredValuePlace.OTHER_NAME) else StoredMetadataField.EMPTY
                 StoredMetadataField(
-                    inTag.values + inOther.values + leftBeside(left),
+                    inTag.values + inOther.values + leftBeside(left) + inLeading?.get(field)?.let(::staying).orEmpty(),
                     // Whether a name that cannot be read repeats the field, and so is replaced, is not known either.
                     StoredFieldProblem.NOT_ALL_READABLE.takeIf { inTag.problem != null || null in alternatives }
                         ?: StoredFieldProblem.LOSES_PAIRED_VALUE.takeIf { loses }
                 )
             }
             val ignored = if (picturesAreComments) VORBIS_LYRICS + VORBIS_PICTURES else VORBIS_LYRICS
-            return StoredMetadataText(fields, digestOf(listOf(comments.filter { it.first !in ignored }.map { sha256Hex(it.second) })))
+            val stored = comments.filter { it.first !in ignored }.map { sha256Hex(it.second) }
+            return StoredMetadataText(
+                fields,
+                // Only where there is one: what identifies every other file stays as it was.
+                digestOf(if (leading.isEmpty()) listOf(stored) else listOf(stored, listOf(sha256Hex(leading)))),
+                when {
+                    leading.isEmpty() -> LeadingTag.NONE
+                    inLeading == null || inLeading.values.any { it.problem == StoredFieldProblem.NOT_ALL_READABLE } -> LeadingTag.NOT_ALL_READABLE
+                    else -> LeadingTag.READ
+                }
+            )
         }
 
         // --- MP4 --------------------------------------------------------------------------------------

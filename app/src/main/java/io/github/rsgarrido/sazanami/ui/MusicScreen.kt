@@ -146,6 +146,7 @@ import io.github.rsgarrido.sazanami.ui.equalizer.EqualizerUiActions
 import io.github.rsgarrido.sazanami.ui.queue.rememberQueueSnackbarActions
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorContext
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorController
+import io.github.rsgarrido.sazanami.ui.tageditor.OnlineMetadataSearchDialogHost
 import io.github.rsgarrido.sazanami.ui.tageditor.RetainEditorDrafts
 import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorController
 import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorEffects
@@ -565,6 +566,8 @@ internal fun MusicScreen(
     )
 
     SongTagEditorEffects(songTagEditor, snackbarHostState)
+    // Shown only while the user has explicitly opened it from the single-track editor.
+    OnlineMetadataSearchDialogHost()
     val latestBatchOperation = rememberUpdatedState(batchMetadataOperationState)
     RetainEditorDrafts(
         songTagEditor = songTagEditor,

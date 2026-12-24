@@ -98,8 +98,9 @@ internal fun requireMetadata(operation: OnlineOperationScope) =
  * The single, fail-closed decision on whether online metadata exists in this build, as for the
  * other online features: consent can authorize the feature only where this says it is available.
  *
- * Nothing offers the category yet: no settings entry, search host or screen reads this. While the
- * real provider is not approved, only debug builds have a source, and it is synthetic.
+ * Every entry point (the settings category and the song editor's action, through the host that
+ * composes the feature) reads this before consent. While the real provider is not approved, only
+ * debug builds have a source, and it is synthetic; no other build lists or offers anything.
  */
 internal sealed class OnlineMetadataFeatureAvailability {
     data object Unavailable : OnlineMetadataFeatureAvailability()

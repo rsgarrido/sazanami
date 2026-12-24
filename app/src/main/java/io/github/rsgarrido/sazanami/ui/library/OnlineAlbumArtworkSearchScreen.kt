@@ -350,12 +350,12 @@ private fun SearchHeader(side: AlbumArtworkSide, albumTitle: String, albumArtist
 }
 
 @Composable
-private fun DevelopmentNotice(noticeRes: Int) {
+internal fun DevelopmentNotice(noticeRes: Int, tag: String = OnlineAlbumArtworkSyntheticNoticeTag) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().testTag(OnlineAlbumArtworkSyntheticNoticeTag)
+        modifier = Modifier.fillMaxWidth().testTag(tag)
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Warning, contentDescription = null)
@@ -366,7 +366,7 @@ private fun DevelopmentNotice(noticeRes: Int) {
 }
 
 @Composable
-private fun BackButton(@StringRes labelRes: Int, enabled: Boolean, onClick: () -> Unit) {
+internal fun BackButton(@StringRes labelRes: Int, enabled: Boolean, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
@@ -464,7 +464,7 @@ private fun ReleasesPane(
 
 /** Everything stated that tells this edition from another one. */
 @Composable
-private fun ReleaseSummary(release: MusicBrainzRelease, modifier: Modifier = Modifier, isHeading: Boolean = false) {
+internal fun ReleaseSummary(release: MusicBrainzRelease, modifier: Modifier = Modifier, isHeading: Boolean = false) {
     val details = remember(release) { releaseEditionDetails(release) }
     val locale = LocalConfiguration.current.locales[0]
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {

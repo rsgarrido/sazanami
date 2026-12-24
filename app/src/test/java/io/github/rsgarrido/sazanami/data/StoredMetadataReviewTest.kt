@@ -220,6 +220,56 @@ class StoredMetadataReviewTest {
         )
     }
 
+    // --- An ID3v2 tag before FLAC ---------------------------------------------------------------------------
+
+    private fun withLeadingTag(vararg frames: ByteArray, comments: List<Pair<String, String>> = listOf("TITLE" to "Comment title")): File =
+        flac(*comments.toTypedArray()).apply { writeBytes(ArtworkContainerFixtures.id3Tag(frames.toList()) + readBytes()) }
+
+    @Test fun aTagBeforeAFlacStreamIsReportedAsWhatStays() {
+        val reviewed = read(
+            withLeadingTag(text(3, "TIT2", "Leading title"), text(3, "TALB", "Leading album"), text(3, "TRCK", "3/12"))
+        )
+        assertEquals(LeadingTag.READ, reviewed.leadingTag)
+        assertEquals(
+            listOf(Triple("Comment title", StoredValuePlace.TAG, true), Triple("Leading title", StoredValuePlace.LEADING_ID3, false)),
+            reviewed.all(ReviewedMetadataField.TITLE)
+        )
+        assertEquals("Only what an edit replaces", listOf("Comment title"), reviewed.valuesOf(ReviewedMetadataField.TITLE))
+        assertEquals(
+            listOf(Triple("Leading album", StoredValuePlace.LEADING_ID3, false)), reviewed.all(ReviewedMetadataField.ALBUM)
+        )
+        assertTrue("Never taken for the comment that is missing", reviewed.valuesOf(ReviewedMetadataField.ALBUM).isEmpty())
+        assertEquals(listOf(Triple("12", StoredValuePlace.LEADING_ID3, false)), reviewed.all(ReviewedMetadataField.TRACK_TOTAL))
+
+        assertEquals(LeadingTag.NONE, read(flac("TITLE" to "Comment title")).leadingTag)
+        assertEquals("The tag of an MP3 file is its own", LeadingTag.NONE, read(mp3(3, text(3, "TIT2", "Title"))).leadingTag)
+    }
+
+    @Test fun whatCannotBeReadBeforeAFlacStreamIsSaidAndKeepsNothingFromBeingEdited() {
+        // An encoding that does not exist, and a frame that cannot be followed.
+        val unclear = text(3, "TALB", "Unclear").also { it[10] = 9 }
+        val partly = read(withLeadingTag(text(3, "TIT2", "Leading title"), unclear))
+        assertEquals(LeadingTag.NOT_ALL_READABLE, partly.leadingTag)
+        assertTrue(Triple("Leading title", StoredValuePlace.LEADING_ID3, false) in partly.all(ReviewedMetadataField.TITLE))
+        val broken = read(withLeadingTag(ByteArray(20) { 'A'.code.toByte() }))
+        assertEquals(LeadingTag.NOT_ALL_READABLE, broken.leadingTag)
+        listOf(partly, broken).forEach { reviewed ->
+            assertEquals(listOf("Comment title"), reviewed.valuesOf(ReviewedMetadataField.TITLE))
+            assertNull(reviewed.problem(ReviewedMetadataField.TITLE))
+            assertNull("The comments are all known", reviewed.problem(ReviewedMetadataField.ALBUM))
+            assertTrue(reviewed.canHold(ReviewedMetadataField.ALBUM, "New album"))
+        }
+    }
+
+    @Test fun aChangeOfTheTagBeforeAFlacStreamIsNoticed() {
+        assertNoticed(withLeadingTag(text(3, "TIT2", "Second")), "Second", "Hidden", Charsets.UTF_16LE)
+        // Also where what it says cannot be read.
+        val file = withLeadingTag(ByteArray(20) { 'A'.code.toByte() })
+        val before = digest(file)
+        file.writeBytes(file.readBytes().also { it[25] = 'B'.code.toByte() })
+        assertNotEquals(before, digest(file))
+    }
+
     @Test fun picturesAreNotPartOfTheTextOfAFile() {
         val file = flac("TITLE" to "Title")
         val before = read(file).baseline

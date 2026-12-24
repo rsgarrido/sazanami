@@ -62,7 +62,9 @@ fun TagEditorScreen(
     /** The file is no longer the one [initialTags] were read from: nothing is saved until it is reloaded. */
     isStale: Boolean = false,
     isArtworkChoiceLost: Boolean = false,
-    onReloadClick: () -> Unit = {}
+    onReloadClick: () -> Unit = {},
+    /** Other ways to fill in the fields below, given whether these can be edited; nothing where there are none. */
+    fieldSources: @Composable (enabled: Boolean) -> Unit = {}
 ) {
     val hasUnsavedTagChanges = currentTags != initialTags
 
@@ -210,6 +212,8 @@ fun TagEditorScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+
+        fieldSources(canEditFields)
 
         Spacer(modifier = Modifier.height(24.dp))
 

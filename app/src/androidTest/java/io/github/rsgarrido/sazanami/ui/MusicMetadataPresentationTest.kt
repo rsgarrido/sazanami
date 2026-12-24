@@ -88,6 +88,7 @@ class MusicMetadataPresentationTest {
             fixture.single.chooseArtwork(artwork)
         }
         composeRule.onNodeWithText(text(R.string.metadata_edit_tags)).assertExists()
+        composeRule.onNodeWithText(text(R.string.online_metadata_find)).assertDoesNotExist()
         field(R.string.metadata_title).performScrollTo().performTextReplacement("Edited title")
         composeRule.runOnIdle {
             assertTrue(fixture.single.state!!.hasUnsavedChanges)

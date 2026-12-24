@@ -282,7 +282,8 @@ internal class OnlineMetadataApplier(
         val isSettled = result == ReviewedTextWriteResult.WRITTEN || result == ReviewedTextWriteResult.RESTORED
         val needsRecovery = result == ReviewedTextWriteResult.RECOVERY_REQUIRED || result == ReviewedTextWriteResult.RECOVERY_PENDING
         attempt.libraryRefreshed = if (song == null || !(isSettled || needsRecovery)) true else try {
-            afterWrite(if (isSettled) listOf(song) else emptyList(), needsRecovery)
+            // Waited for also without the owner, so that what is reported is what really became of it.
+            withContext(NonCancellable) { afterWrite(if (isSettled) listOf(song) else emptyList(), needsRecovery) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

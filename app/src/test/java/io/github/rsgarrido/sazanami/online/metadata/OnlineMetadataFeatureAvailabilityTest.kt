@@ -37,8 +37,12 @@ class OnlineMetadataFeatureAvailabilityTest {
         assertTrue("No build may reach the real provider yet", current == null || current.isSynthetic)
     }
 
-    @Test fun theCategoryIsNotListedInSettingsYet() {
-        assertTrue(OnlineFeatureSettingsCatalog.available().none { it.feature == OnlineFeature.METADATA })
+    /** Debug builds list it for their synthetic source; release and benchmark builds have none. */
+    @Test fun theCategoryIsListedInSettingsExactlyWhereItExists() {
+        val listed = OnlineFeatureSettingsCatalog.available().any { it.feature == OnlineFeature.METADATA }
+        assertEquals(OnlineMetadataFeatureAvailability.current.sourceOrNull != null, listed)
+        val notApproved = OnlineMetadataFeatureAvailability.decide(false, null)
+        assertTrue(OnlineFeatureSettingsCatalog.available(metadata = notApproved).none { it.feature == OnlineFeature.METADATA })
     }
 
     @Test fun withoutApprovalOnlyADeclaredSyntheticSourceIsAccepted() {

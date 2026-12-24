@@ -50,6 +50,7 @@ import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.PlaybackQueueRepository
 import io.github.rsgarrido.sazanami.data.ShownLibrary
 import io.github.rsgarrido.sazanami.data.BatchMetadataPlan
+import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.data.PlayerTheme
 import io.github.rsgarrido.sazanami.data.TabletLandscapeTheme
 import io.github.rsgarrido.sazanami.data.PocketAdvanceConsoleFinish
@@ -79,6 +80,7 @@ import io.github.rsgarrido.sazanami.data.backup.BackupRestoreCompletion
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreSummary
 import io.github.rsgarrido.sazanami.data.backup.BACKUP_RESTORE_LOG_TAG
 import io.github.rsgarrido.sazanami.online.OnlineAlbumArtworkSearchHost
+import io.github.rsgarrido.sazanami.online.OnlineMetadataSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineArtistPictureSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost
 import io.github.rsgarrido.sazanami.recovery.AndroidFileWriteRecovering
@@ -818,6 +820,25 @@ class MusicViewModel(
         tracks = libraryController::albumArtworkTracks,
         files = metadataEdits.repository.frontArtworkFiles(),
         afterWrites = ::publishEmbeddedArtwork
+    )
+
+    /**
+     * Online metadata for the song in the single-track editor, composed here like
+     * [onlineAlbumArtworkSearch]; see [OnlineMetadataSearchHost]. What the user confirms is written and
+     * published by [metadataEdits], as a save of the editor is, and the editor then reads the file
+     * again from the song the library has by then.
+     */
+    internal val onlineMetadataSearch = OnlineMetadataSearchHost.forApplication(
+        context = appContext,
+        scope = viewModelScope,
+        edits = metadataEdits,
+        library = { libraryController.uiState.value.songs },
+        libraryChanges = libraryController.uiState.map { it.songs }.distinctUntilChanged { old, new -> old === new },
+        hasUnsavedEdits = { songTagEditor.state?.let { it.isSaving || it.hasUnsavedChanges } == true },
+        onFileSettled = { song ->
+            val key = song.membershipKey()
+            songTagEditor.follow(libraryController.uiState.value.songs.firstOrNull { it.membershipKey() == key } ?: song)
+        }
     )
 
     /**
@@ -1602,6 +1623,8 @@ class MusicViewModel(
             if (databaseCommitted) onlineArtistPictureSearch.close()
             // Restored album artwork replaces whatever an open artwork search reviewed.
             if (databaseCommitted) onlineAlbumArtworkSearch.close()
+            // A restore withdraws the consent an open metadata search was made under.
+            if (databaseCommitted) onlineMetadataSearch.leave()
             val onlineReset = if (databaseCommitted) onlineRestoreReset.reset() else null
             if (onlineReset == OnlineRestoreResetOutcome.NOT_SAVED) {
                 Log.w(BACKUP_RESTORE_LOG_TAG, "Online features were turned off, but that could not be saved")

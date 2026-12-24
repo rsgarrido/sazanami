@@ -23,6 +23,7 @@ import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorScreen
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataExecutionScreen
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchSongSelectionScreen
 import io.github.rsgarrido.sazanami.ui.tageditor.DiscardTagChangesDialog
+import io.github.rsgarrido.sazanami.ui.tageditor.OnlineMetadataSearchEntry
 import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorController
 import io.github.rsgarrido.sazanami.ui.tageditor.TagEditorScreen
 
@@ -94,6 +95,7 @@ internal fun MusicMetadataPresentation(
                 isStale = tagEditorState.isStale,
                 isArtworkChoiceLost = tagEditorState.isArtworkChoiceLost,
                 onReloadClick = songTagEditor::reload,
+                fieldSources = { enabled -> OnlineMetadataSearchEntry(songTagEditor, enabled) },
                 modifier = screenModifier
             )
         }

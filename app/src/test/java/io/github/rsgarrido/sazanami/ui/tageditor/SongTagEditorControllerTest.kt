@@ -323,6 +323,48 @@ class SongTagEditorControllerTest {
         assertFalse(after.state!!.isArtworkChoiceLost)
     }
 
+    @Test fun anEditorFollowsAWriteOfItsFileThatItDidNotMake() {
+        val editor = controller()
+        editor.follow(song)
+        assertNull("Nothing is opened by it", editor.state)
+        editor.open(song)
+        background.run()
+        editor.setAdvancedExpanded(true)
+        fileTags = tags.copy(title = "Found online")
+        editor.follow(other)
+        background.run()
+        assertEquals("Another track's file", 1, reads)
+        val written = song.copy(title = "Found online")
+        editor.follow(written)
+        background.run()
+        assertEquals(2, reads)
+        assertSame(written, editor.state!!.song)
+        assertEquals("Found online", editor.state!!.draft!!.title)
+        assertFalse("Nothing is left to save", editor.state!!.hasUnsavedChanges)
+        assertTrue(editor.state!!.isAdvancedExpanded)
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun whatWasEnteredIsNeitherReplacedNorSavedOverAnotherWrite() {
+        val editor = controller()
+        editor.openAndEdit()
+        editor.follow(song)
+        background.run()
+        assertEquals("Edited", editor.state!!.draft!!.title)
+        assertTrue(editor.state!!.isStale)
+        editor.save()
+        background.run()
+        assertTrue(writes.isEmpty())
+
+        val saving = controller()
+        saving.openAndEdit()
+        saving.save()
+        saving.follow(song)
+        assertFalse("The save compares the file itself", saving.state!!.isStale)
+        background.run()
+        assertEquals(1, writes.size)
+    }
+
     @Test fun aWriteThatWasRunningOrDoneIsNeverKept() {
         val editor = controller()
         assertNull(editor.saved())

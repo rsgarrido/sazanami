@@ -1,6 +1,7 @@
 package io.github.rsgarrido.sazanami.online.metadata
 
 import io.github.rsgarrido.sazanami.data.BatchMetadataTargetId
+import io.github.rsgarrido.sazanami.data.LeadingTag
 import io.github.rsgarrido.sazanami.data.ReviewedEmbeddedMetadata
 import io.github.rsgarrido.sazanami.data.ReviewedMetadataField
 import io.github.rsgarrido.sazanami.data.StoredFieldProblem
@@ -130,6 +131,8 @@ class OnlineMetadataComparison internal constructor(
     val occurrence: MusicBrainzTrackOccurrence,
     val duration: OnlineDurationEvidence,
     val fields: List<OnlineMetadataFieldComparison>,
+    /** What is known of a tag in the file that stays whatever is selected. */
+    val leadingTag: LeadingTag = LeadingTag.NONE,
     private val selection: Map<ReviewedMetadataField, OnlineMetadataProposal> = emptyMap()
 ) {
     init {
@@ -162,7 +165,7 @@ class OnlineMetadataComparison internal constructor(
             isSelected(proposal) -> selection - proposal.field
             else -> selection
         }
-        return OnlineMetadataComparison(origin, target, recording, release, occurrence, duration, fields, changed)
+        return OnlineMetadataComparison(origin, target, recording, release, occurrence, duration, fields, leadingTag, changed)
     }
 
     override fun toString(): String = "OnlineMetadataComparison(${fields.size} fields, ${selection.size} selected)"
@@ -207,7 +210,8 @@ internal object OnlineMetadataComparer {
                         .filterNot { (_, value) -> value.isBlank() || value in STATED_ABSENCE }
                         .map { (kind, value) -> proposal(reviewed, field, kind, value) }
                 )
-            }
+            },
+            leadingTag = reviewed.leadingTag
         )
     }
 

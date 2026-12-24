@@ -299,8 +299,8 @@ class OnlineFeaturesSettingsTest {
     }
 
     /**
-     * This build's real catalog (empty in release builds; synthetic lyrics, artist pictures and
-     * album artwork in debug builds), independent of the consent stored on the test device: the composed page in
+     * This build's real catalog (empty in release builds; synthetic lyrics, artist pictures,
+     * album artwork and metadata in debug builds), independent of the consent stored on the test device: the composed page in
      * SettingsAdaptiveLayoutTest follows whatever consent the device holds.
      */
     @Test fun thisBuildsCatalogIsListedOnlyWhileOnlineIsOn() {

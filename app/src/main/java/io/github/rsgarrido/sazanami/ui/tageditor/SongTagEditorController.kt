@@ -131,6 +131,21 @@ internal class SongTagEditorController(
         if (!current.isSaving) begin(current.song, current.isAdvancedExpanded)
     }
 
+    /**
+     * After something else than this editor wrote the file of [song], which is the track as the library
+     * has it now: an open editor of it reads the file again. Anything entered stays as it is and is not
+     * saved over that write; the user reloads it themselves.
+     */
+    fun follow(song: Song) {
+        val current = state?.takeIf { it.song.membershipKey() == song.membershipKey() } ?: return
+        when {
+            // A save compares the file with the reviewed one itself.
+            current.isSaving -> Unit
+            current.hasUnsavedChanges -> state = current.copy(isStale = true)
+            else -> begin(song, current.isAdvancedExpanded)
+        }
+    }
+
     private fun begin(song: Song, isAdvancedExpanded: Boolean = false) {
         wasUsed = true
         val opened = SongTagEditorState(newId(), song, isAdvancedExpanded = isAdvancedExpanded)

@@ -16,6 +16,8 @@ import io.github.rsgarrido.sazanami.online.artistpictures.OnlineArtistPictureSou
 import io.github.rsgarrido.sazanami.online.artistpictures.OnlineArtistPicturesFeatureAvailability
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFeatureAvailability
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsSource
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFeatureAvailability
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -64,17 +66,19 @@ internal object OnlineFeatureSettingsCatalog {
      * Add a category only together with its provider implementation and provider disclosure.
      * Until then nothing is listed, so settings never offer a switch that does nothing. Each
      * category is listed only where its availability ([OnlineLyricsFeatureAvailability],
-     * [OnlineArtistPicturesFeatureAvailability], [OnlineAlbumArtworkFeatureAvailability]) makes it
-     * exist in this build.
+     * [OnlineArtistPicturesFeatureAvailability], [OnlineAlbumArtworkFeatureAvailability],
+     * [OnlineMetadataFeatureAvailability]) makes it exist in this build.
      */
     fun available(
         lyrics: OnlineLyricsFeatureAvailability = OnlineLyricsFeatureAvailability.current,
         artistPictures: OnlineArtistPicturesFeatureAvailability = OnlineArtistPicturesFeatureAvailability.current,
-        albumArtwork: OnlineAlbumArtworkFeatureAvailability = OnlineAlbumArtworkFeatureAvailability.current
+        albumArtwork: OnlineAlbumArtworkFeatureAvailability = OnlineAlbumArtworkFeatureAvailability.current,
+        metadata: OnlineMetadataFeatureAvailability = OnlineMetadataFeatureAvailability.current
     ): List<OnlineFeatureSetting> = listOfNotNull(
         lyrics.sourceOrNull?.let(::lyricsSetting),
         artistPictures.sourceOrNull?.let(::artistPicturesSetting),
-        albumArtwork.sourceOrNull?.let(::albumArtworkSetting)
+        albumArtwork.sourceOrNull?.let(::albumArtworkSetting),
+        metadata.sourceOrNull?.let(::metadataSetting)
     )
 
     private fun lyricsSetting(source: OnlineLyricsSource) = OnlineFeatureSetting(
@@ -99,6 +103,36 @@ internal object OnlineFeatureSettingsCatalog {
         summaryRes = R.string.online_settings_album_artwork_summary,
         disclosure = OnlineAlbumArtworkDisclosure.content,
         developmentNoticeRes = source.developmentNoticeRes
+    )
+
+    private fun metadataSetting(source: OnlineMetadataSource) = OnlineFeatureSetting(
+        feature = OnlineFeature.METADATA,
+        titleRes = R.string.online_settings_metadata,
+        summaryRes = R.string.online_settings_metadata_summary,
+        disclosure = OnlineMetadataDisclosure.content,
+        developmentNoticeRes = source.developmentNoticeRes
+    )
+}
+
+/**
+ * The MusicBrainz song metadata disclosure. The category has never been grantable before this
+ * disclosure existed, so it applies to every grant; the general disclosure version is unaffected
+ * because what it describes has not changed.
+ */
+internal object OnlineMetadataDisclosure {
+    val content = OnlineFeatureDisclosure(
+        titleRes = R.string.online_metadata_disclosure_title,
+        points = listOf(
+            R.string.online_metadata_disclosure_provider,
+            R.string.online_metadata_disclosure_user_initiated,
+            R.string.online_metadata_disclosure_sent,
+            R.string.online_metadata_disclosure_connection,
+            R.string.online_metadata_disclosure_not_uploaded,
+            R.string.online_metadata_disclosure_provider_policies,
+            R.string.online_metadata_disclosure_files,
+            R.string.online_metadata_disclosure_offline
+        ),
+        privacyPolicy = OnlineProviderPolicyLink(R.string.online_artist_pictures_musicbrainz_privacy_link, SettingsLinks.METABRAINZ_PRIVACY)
     )
 }
 

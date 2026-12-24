@@ -375,7 +375,7 @@ class OnlineMetadataApplierTest {
         val review = reviewedTitle()
         afterCommit = { interrupt() }
         val outcome = confirm(review).await()
-        assertEquals(ReviewedTextWriteResult.WRITTEN, (outcome as OnlineMetadataApplicationOutcome.Finished).result)
+        assertEquals("What became of the library is known as well", written, outcome)
         assertEquals(listOf("Track title"), read().valuesOf(ReviewedMetadataField.TITLE))
         assertEquals(listOf(listOf(song) to false), published.toList())
     }
