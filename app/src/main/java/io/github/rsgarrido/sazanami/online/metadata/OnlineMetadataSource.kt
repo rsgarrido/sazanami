@@ -9,6 +9,8 @@ import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzClient
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingSearchPage
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingSearchQuery
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseBrowsePage
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseSearchPage
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseSearchQuery
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseTracksLookup
 
 /**
@@ -37,6 +39,13 @@ internal interface OnlineMetadataSource {
         query: MusicBrainzRecordingSearchQuery,
         offset: Int
     ): OnlineCatalogResult<MusicBrainzRecordingSearchPage>
+
+    /** Releases matching the album title and artist the user reviewed, from record [offset] on. */
+    suspend fun findReleases(
+        operation: OnlineOperationScope,
+        query: MusicBrainzReleaseSearchQuery,
+        offset: Int
+    ): OnlineCatalogResult<MusicBrainzReleaseSearchPage>
 
     /** Releases of the one [recording] the user chose, from record [offset] on. */
     suspend fun releasesOf(
@@ -71,6 +80,15 @@ internal object MusicBrainzMetadataSource : OnlineMetadataSource {
     ): OnlineCatalogResult<MusicBrainzRecordingSearchPage> {
         requireMetadata(operation)
         return MusicBrainzClient.searchRecordings(operation, query, offset)
+    }
+
+    override suspend fun findReleases(
+        operation: OnlineOperationScope,
+        query: MusicBrainzReleaseSearchQuery,
+        offset: Int
+    ): OnlineCatalogResult<MusicBrainzReleaseSearchPage> {
+        requireMetadata(operation)
+        return MusicBrainzClient.searchReleases(operation, query, offset)
     }
 
     override suspend fun releasesOf(
@@ -117,7 +135,7 @@ internal sealed class OnlineMetadataFeatureAvailability {
         const val SYNTHETIC_SOURCE_ID = "synthetic"
 
         /**
-         * Public-release checkpoint: the recording, track, label and release group fields of
+         * Public-release checkpoint: the release, recording, track, label and release group fields of
          * MusicBrainz are not reviewed against its published terms, and its real answers to these
          * requests have never been validated. Set to true only once both are done.
          */

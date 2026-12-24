@@ -34,22 +34,43 @@ object MusicBrainzReleaseParser {
         val releases = jsonRecordOrNull { root["releases"].optionalArray() }
             ?: throw OnlineCatalogResponseException("Missing releases")
         val inspected = releases.take(MAX_SEARCH_RECORDS)
-        val candidates = inspected.mapNotNull { element ->
-            jsonRecordOrNull {
-                val fields = element as? JsonObject ?: throw InvalidJsonRecord
-                MusicBrainzReleaseCandidate(release(fields), MusicBrainzResponseParser.score(fields["score"]))
-            }
-        }
-        if (inspected.isNotEmpty() && candidates.isEmpty()) {
-            throw OnlineCatalogResponseException("No valid release record")
-        }
-        val unique = candidates.distinctBy { it.release.id }
+        val unique = candidates(inspected)
         return MusicBrainzReleaseSearchPage(
             candidates = unique,
             totalCount = jsonRecordOrNull { MusicBrainzResponseParser.count(root["count"]) },
             skippedRecords = inspected.size - unique.size,
             truncated = releases.size > MAX_SEARCH_RECORDS
         )
+    }
+
+    /** The page of at most [limit] releases that was asked for from [offset] on, by the rules of [MusicBrainzPages]. */
+    fun parseSearchPage(body: ByteArray, contentType: OnlineContentType?, offset: Int, limit: Int): MusicBrainzReleaseSearchPage {
+        val root = root(body, contentType)
+        val records = MusicBrainzPages.records(root, "releases", limit)
+        MusicBrainzPages.requireOffset(root["offset"], offset, required = false)
+        val total = MusicBrainzPages.count(root["count"])
+        val unique = candidates(records)
+        return MusicBrainzReleaseSearchPage(
+            candidates = unique,
+            totalCount = total,
+            skippedRecords = records.size - unique.size,
+            truncated = false,
+            nextOffset = total?.let { MusicBrainzPages.nextOffset(offset, records.size, it) }
+        )
+    }
+
+    /** Every valid release once, in order. */
+    private fun candidates(records: List<JsonElement>): List<MusicBrainzReleaseCandidate> {
+        val candidates = records.mapNotNull { element ->
+            jsonRecordOrNull {
+                val fields = element as? JsonObject ?: throw InvalidJsonRecord
+                MusicBrainzReleaseCandidate(release(fields), MusicBrainzResponseParser.score(fields["score"]))
+            }
+        }
+        if (records.isNotEmpty() && candidates.isEmpty()) {
+            throw OnlineCatalogResponseException("No valid release record")
+        }
+        return candidates.distinctBy { it.release.id }
     }
 
     /** Only a record of [expected] itself is returned with its details. */
@@ -140,6 +161,15 @@ object MusicBrainzReleaseParser {
 internal object MusicBrainzReleaseSearchReader : OnlineBodyReader<MusicBrainzReleaseSearchPage> {
     override fun read(body: InputStream, contentType: OnlineContentType): MusicBrainzReleaseSearchPage =
         MusicBrainzReleaseParser.parseSearch(body.readBytes(), contentType)
+}
+
+/** Reads one page of a release search that may be continued, on the transport's I/O thread. */
+internal class MusicBrainzReleaseSearchPageReader(
+    private val offset: Int,
+    private val limit: Int
+) : OnlineBodyReader<MusicBrainzReleaseSearchPage> {
+    override fun read(body: InputStream, contentType: OnlineContentType): MusicBrainzReleaseSearchPage =
+        MusicBrainzReleaseParser.parseSearchPage(body.readBytes(), contentType, offset, limit)
 }
 
 /** Reads a release lookup response on the transport's I/O thread. */

@@ -224,12 +224,17 @@ class OnlineNetworkingArchitectureTest {
         )
         val releaseCalls = Regex("""\b(searchReleases|lookupRelease)\s*\(""")
         assertEquals(
+            "Metadata finds albums as well, by requests of its own",
             setOf(
                 MUSICBRAINZ_CLIENT, "online/musicbrainz/MusicBrainzRequests.kt",
-                ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_DISCOVERY, ALBUM_ARTWORK_SEARCH_CONTROLLER
+                ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_DISCOVERY, ALBUM_ARTWORK_SEARCH_CONTROLLER,
+                METADATA_SOURCE, METADATA_PLAN_CONTROLLER
             ),
             sources.filter { (_, s) -> releaseCalls.containsMatchIn(s.code) }.keys
         )
+        listOf(METADATA_SOURCE, METADATA_PLAN_CONTROLLER).forEach { path ->
+            assertFalse("$path has no use for the other lookup", Regex("""\blookupRelease\s*\(""").containsMatchIn(source(path).code))
+        }
         listOf("debug", "release", "benchmark").forEach { buildType ->
             assertFalse(releaseCalls.containsMatchIn(buildTypeSource(buildType, ARTIST_PICTURES_DEVELOPMENT_HOOK).code))
         }
@@ -341,9 +346,12 @@ class OnlineNetworkingArchitectureTest {
     /** The sources of online metadata discovery, with the local read it compares against. */
     private fun metadataDiscoverySources(): Map<String, KotlinSource> {
         val found = sources.filterKeys { path ->
-            path.startsWith(METADATA_PACKAGE) || path.startsWith(METADATA_SEARCH_PACKAGE) || path == EMBEDDED_METADATA_REVIEW
+            path.startsWith(METADATA_PACKAGE) || path.startsWith(METADATA_SEARCH_PACKAGE) ||
+                path.startsWith(METADATA_PLANNING_PACKAGE) || path == EMBEDDED_METADATA_REVIEW
         }
-        listOf(METADATA_SOURCE, METADATA_COMPARISON, METADATA_SEARCH_CONTROLLER, EMBEDDED_METADATA_REVIEW).forEach { path ->
+        listOf(
+            METADATA_SOURCE, METADATA_COMPARISON, METADATA_SEARCH_CONTROLLER, METADATA_PLAN_CONTROLLER, EMBEDDED_METADATA_REVIEW
+        ).forEach { path ->
             assertTrue("Expected $path to be found", path in found)
         }
         return found
@@ -354,15 +362,16 @@ class OnlineNetworkingArchitectureTest {
         assertEquals(
             "The category is listed by the settings and granted there; its entry point is offered by the host",
             setOf(
-                MUSICBRAINZ_PROVIDER, METADATA_SOURCE, METADATA_SEARCH_CONTROLLER, METADATA_APPLIER, METADATA_SEARCH_HOST,
+                MUSICBRAINZ_PROVIDER, METADATA_SOURCE, METADATA_SEARCH_CONTROLLER, METADATA_PLAN_CONTROLLER, METADATA_APPLIER,
+                METADATA_SEARCH_HOST,
                 "ui/settings/OnlineSettingsController.kt"
             ),
             sources.filter { (_, s) -> Regex("""\bOnlineFeature\s*\.\s*METADATA\b""").containsMatchIn(s.code) }.keys
         )
         val featurePackages = listOf(
-            METADATA_PACKAGE, METADATA_SEARCH_PACKAGE, METADATA_APPLICATION_PACKAGE, METADATA_WORKFLOW_PACKAGE
+            METADATA_PACKAGE, METADATA_SEARCH_PACKAGE, METADATA_PLANNING_PACKAGE, METADATA_APPLICATION_PACKAGE, METADATA_WORKFLOW_PACKAGE
         )
-        val feature = Regex("""\bMusicBrainzMetadataSource\b|\bonline\.(OnlineMetadata\w*|metadata(search|application|workflow)?\b)""")
+        val feature = Regex("""\bMusicBrainzMetadataSource\b|\bonline\.(OnlineMetadata\w*|metadata(search|planning|application|workflow)?\b)""")
         assertEquals(
             "No album, batch or background code uses it",
             setOf(
@@ -381,6 +390,30 @@ class OnlineNetworkingArchitectureTest {
         val sessions = Regex("""(?<!class )\b(OnlineMetadataSearchController|OnlineMetadataWorkflow)\s*\(|\bOnlineMetadataApplier\s*\.\s*forEdits\s*\(""")
         assertEquals(setOf(METADATA_SEARCH_HOST), sources.filter { (_, s) -> sessions.containsMatchIn(s.code) }.keys)
         assertEquals("One of each", 3, sessions.findAll(source(METADATA_SEARCH_HOST).code).count())
+    }
+
+    @Test
+    fun plansForSeveralSongsHaveNoEntryPointAndNoWriterYet() {
+        val planning = Regex("""\bmetadataplanning\b|\bOnlineMetadataPlan\w*|\bOnlineTrackMatch(er|ing)\b""")
+        assertEquals(
+            "Nothing outside its own package creates, shows or applies a plan",
+            emptySet<String>(),
+            sources.filter { (path, s) -> !path.startsWith(METADATA_PLANNING_PACKAGE) && planning.containsMatchIn(s.code) }.keys
+        )
+        assertTrue("The rule still recognizes one", planning.containsMatchIn(source(METADATA_PLAN_CONTROLLER).code))
+        // A plan is held in memory alone, and the selection in it is left to whoever confirms it later.
+        val outOfScope = Regex(
+            """\b(SharedPreferences|DataStore|SavedStateHandle|Parcelable|Serializable|OnlineMetadataApplier|ReviewedTextFiles|""" +
+                """reviewedTextFiles|Composable|ViewModel|CoverArt\w*|LrclibClient|OnlineLyricsSource)\b|""" +
+                """\.\s*(withSelection|withShortcut|confirm|fetchBytes)\s*\("""
+        )
+        val sessions = sources.filterKeys { it.startsWith(METADATA_PLANNING_PACKAGE) }
+        assertEquals(emptySet<String>(), sessions.filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys)
+        assertEquals(
+            "What compares and plans starts nothing",
+            setOf(METADATA_PLAN_CONTROLLER),
+            sessions.filter { (_, s) -> Regex("""\b(CoroutineScope|OnlineOperationManager|launch|async)\b""").containsMatchIn(s.code) }.keys
+        )
     }
 
     @Test
@@ -502,6 +535,14 @@ class OnlineNetworkingArchitectureTest {
         listOf("findRecordings", "releasesOf", "tracksOf").forEach { call ->
             assertEquals(call, 1, Regex("""\bsource\s*\.\s*$call\s*\(\s*this\b""").findAll(controller).count())
         }
+        // Likewise for several files at once, which are never looked up one by one.
+        val planner = source(METADATA_PLAN_CONTROLLER).code
+        assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(""").findAll(planner).count())
+        assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*METADATA\b""").findAll(planner).count())
+        listOf("findReleases", "tracksOf").forEach { call ->
+            assertEquals(call, 1, Regex("""\bsource\s*\.\s*$call\s*\(\s*this\b""").findAll(planner).count())
+        }
+        assertFalse(Regex("""\.\s*(findRecordings|releasesOf)\s*\(""").containsMatchIn(planner))
         // The length is compared here and has no place in a request.
         val requests = source("online/musicbrainz/MusicBrainzRequests.kt").code
         assertFalse(Regex("""(?i)\w*(duration|length)Millis\b|\bdur\b""").containsMatchIn(requests))
@@ -1367,6 +1408,8 @@ class OnlineNetworkingArchitectureTest {
         const val METADATA_DEVELOPMENT_HOOK = "online/metadata/OnlineMetadataDevelopment.kt"
         const val METADATA_SEARCH_PACKAGE = "online/metadatasearch/"
         const val METADATA_SEARCH_CONTROLLER = "online/metadatasearch/OnlineMetadataSearchController.kt"
+        const val METADATA_PLANNING_PACKAGE = "online/metadataplanning/"
+        const val METADATA_PLAN_CONTROLLER = "online/metadataplanning/OnlineMetadataPlanController.kt"
         const val METADATA_APPLICATION_PACKAGE = "online/metadataapplication/"
         const val METADATA_APPLIER = "online/metadataapplication/OnlineMetadataApplier.kt"
         const val METADATA_WORKFLOW_PACKAGE = "online/metadataworkflow/"

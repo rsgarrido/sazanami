@@ -13,12 +13,13 @@ import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResult
  * the feature's authorization, and every request goes through the shared MusicBrainz throttle and
  * the online transport. Each call sends at most one request and never retries.
  *
- * Artist requests are for [MusicBrainzProvider.ARTIST_FEATURES], release search and lookup for
- * [MusicBrainzProvider.RELEASE_FEATURES], and recordings, their releases and tracks for
- * [MusicBrainzProvider.METADATA_FEATURES]: the operation's feature is what the request is made
- * for, and one feature's consent never covers another's requests. Cancelling the operation cancels
- * the request; if authorization ends, the scope throws and no result is returned. Nothing is
- * cached, logged or saved here.
+ * Artist requests are for [MusicBrainzProvider.ARTIST_FEATURES], release lookup for
+ * [MusicBrainzProvider.RELEASE_FEATURES], recordings, their releases and tracks for
+ * [MusicBrainzProvider.METADATA_FEATURES], and release search for either of the last two
+ * ([MusicBrainzProvider.RELEASE_SEARCH_FEATURES]): the operation's feature is what the request is
+ * made for, and one feature's consent never covers another's requests. Cancelling the operation
+ * cancels the request; if authorization ends, the scope throws and no result is returned. Nothing
+ * is cached, logged or saved here.
  */
 object MusicBrainzClient {
     /** MusicBrainz reports exceeding its rate limit with 503 (and 429 is treated alike). */
@@ -63,17 +64,21 @@ object MusicBrainzClient {
 
     /**
      * Text-only candidates, each an individual release; an empty page means MusicBrainz found
-     * nothing. Nothing is selected, no broader search follows, and no artwork is looked up.
+     * nothing. Nothing is selected, no broader search follows, and no artwork is looked up. With an
+     * [offset] it is one page of a list, which continues at [MusicBrainzReleaseSearchPage.nextOffset]
+     * only when the user asks for more.
      */
     suspend fun searchReleases(
         scope: OnlineOperationScope,
-        query: MusicBrainzReleaseSearchQuery
+        query: MusicBrainzReleaseSearchQuery,
+        offset: Int? = null
     ): OnlineCatalogResult<MusicBrainzReleaseSearchPage> {
-        val request = when (val built = MusicBrainzRequests.searchReleases(scope.feature, query)) {
+        val request = when (val built = MusicBrainzRequests.searchReleases(scope.feature, query, offset)) {
             is OnlineCatalogRequest.Invalid -> return OnlineCatalogFailures.invalidRequest()
             is OnlineCatalogRequest.Valid -> built.request
         }
-        return when (val result = scope.request(MusicBrainzProvider.descriptor, request, MusicBrainzReleaseSearchReader)) {
+        val reader = if (offset == null) MusicBrainzReleaseSearchReader else MusicBrainzReleaseSearchPageReader(offset, query.limit)
+        return when (val result = scope.request(MusicBrainzProvider.descriptor, request, reader)) {
             is OnlineHttpResult.Success -> OnlineCatalogResult.Found(result.body)
             is OnlineHttpResult.HttpError -> OnlineCatalogResult.Failed(OnlineCatalogFailures.http(result, RATE_LIMIT_STATUSES))
             is OnlineHttpResult.Failure -> OnlineCatalogResult.Failed(OnlineCatalogFailures.transport(result))

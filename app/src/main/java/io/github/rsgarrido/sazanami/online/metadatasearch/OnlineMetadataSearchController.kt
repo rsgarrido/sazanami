@@ -15,7 +15,6 @@ import io.github.rsgarrido.sazanami.online.OnlineOperationResult
 import io.github.rsgarrido.sazanami.online.OnlineOperationScope
 import io.github.rsgarrido.sazanami.online.OnlineTemporaryDataHolder
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
-import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogFailureReason
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogRequest
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResult
 import io.github.rsgarrido.sazanami.online.metadata.OnlineDurationEvidence
@@ -434,35 +433,12 @@ internal class OnlineMetadataSearchController(
             // Superseded, cancelled, or its session ended: the answer is dropped.
             if (active[step] !== started) return@synchronized
             val ticket = started.operation.ticket
-            val outcome = outcome(ticket, result)
+            val outcome = result.toStep(isAuthorized = ticket != null && manager.ticketIsValid(ticket))
             // What the request belongs to may have lost its authorization with it.
             if (outcome == OnlineMetadataStep.NotAuthorized && discardIfRevokedLocked()) return@synchronized
             active.remove(step)
             started.publish(outcome, ticket)
         }
-
-    /** A completed request counts only while its authorization is still valid. */
-    private fun <T> outcome(
-        ticket: OnlineAuthorizationTicket?,
-        result: OnlineOperationResult<OnlineCatalogResult<T>>
-    ): OnlineMetadataStep<T> = when (result) {
-        is OnlineOperationResult.Completed -> if (ticket == null || !manager.ticketIsValid(ticket)) {
-            OnlineMetadataStep.NotAuthorized
-        } else {
-            when (val answer = result.value) {
-                is OnlineCatalogResult.Found -> OnlineMetadataStep.Done(answer.value)
-                OnlineCatalogResult.NotFound -> OnlineMetadataStep.NotFound
-                is OnlineCatalogResult.Failed -> when (answer.failure.reason) {
-                    OnlineCatalogFailureReason.NOT_AUTHORIZED,
-                    OnlineCatalogFailureReason.AUTHORIZATION_REVOKED -> OnlineMetadataStep.NotAuthorized
-                    else -> OnlineMetadataStep.Failed(answer.failure)
-                }
-            }
-        }
-        OnlineOperationResult.NotAuthorized -> OnlineMetadataStep.NotAuthorized
-        OnlineOperationResult.Cancelled -> OnlineMetadataStep.Cancelled
-        is OnlineOperationResult.Failed -> OnlineMetadataStep.Failed(null)
-    }
 
     private fun cancel(step: Step): Unit = synchronized(lock) { active.remove(step)?.cancel() ?: Unit }
 
@@ -524,37 +500,4 @@ internal class OnlineMetadataSearchController(
         album = reviewed.storedIn(ReviewedMetadataField.ALBUM).primary.firstOrNull(),
         limit = searchLimit
     )
-}
-
-private inline fun <T, R> OnlineMetadataStep<T>.map(transform: (T) -> R): OnlineMetadataStep<R> = when (this) {
-    is OnlineMetadataStep.Done -> OnlineMetadataStep.Done(transform(value))
-    else -> withoutValue()
-}
-
-/** A step that is not done says nothing about what it would have brought. */
-private fun OnlineMetadataStep<*>.withoutValue(): OnlineMetadataStep<Nothing> = when (this) {
-    is OnlineMetadataStep.Done -> OnlineMetadataStep.Idle
-    OnlineMetadataStep.Idle -> OnlineMetadataStep.Idle
-    OnlineMetadataStep.Running -> OnlineMetadataStep.Running
-    OnlineMetadataStep.NotFound -> OnlineMetadataStep.NotFound
-    is OnlineMetadataStep.Rejected -> this
-    OnlineMetadataStep.Cancelled -> OnlineMetadataStep.Cancelled
-    is OnlineMetadataStep.InvalidQuery -> this
-    OnlineMetadataStep.NotAuthorized -> OnlineMetadataStep.NotAuthorized
-    is OnlineMetadataStep.Failed -> this
-}
-
-/** These results with the page [step] brought, or, while there is none, with how its request goes. */
-private fun <T> OnlineMetadataResults<T>.continuedWith(
-    step: OnlineMetadataStep<OnlineMetadataResults<T>>,
-    id: (T) -> MusicBrainzId
-): OnlineMetadataResults<T> {
-    if (step !is OnlineMetadataStep.Done) {
-        return OnlineMetadataResults(matches, totalCount, nextOffset, skippedRecords, more = step.withoutValue())
-    }
-    val page = step.value
-    // The provider's list may have changed between the two requests, so it may repeat some.
-    val all = (matches + page.matches).distinctBy(id)
-    val repeated = matches.size + page.matches.size - all.size
-    return OnlineMetadataResults(all, page.totalCount ?: totalCount, page.nextOffset, skippedRecords + page.skippedRecords + repeated)
 }

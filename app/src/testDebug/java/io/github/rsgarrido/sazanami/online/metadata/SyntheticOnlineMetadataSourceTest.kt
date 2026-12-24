@@ -17,6 +17,8 @@ import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataStep
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingSearchPage
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingSearchQuery
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseBrowsePage
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseSearchPage
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseSearchQuery
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseTracks
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseTracksLookup
 import io.github.rsgarrido.sazanami.online.onlineClientTest
@@ -136,7 +138,44 @@ class SyntheticOnlineMetadataSourceTest {
         assertEquals(OnlineCatalogFailureReason.MALFORMED_RESPONSE, (lookup(15) as OnlineCatalogResult.Failed).failure.reason)
     }
 
-    /** The whole way through the session, as the interface will drive it. */
+    private suspend fun OnlineClientTestEnvironment.searchAlbums(tags: String = "", offset: Int = 0) = completed(
+        start(metadata) { source.findReleases(this, MusicBrainzReleaseSearchQuery("Edited $tags", "Edited"), offset) }.await()
+    )
+
+    private suspend fun OnlineClientTestEnvironment.albums(tags: String = "", offset: Int = 0): MusicBrainzReleaseSearchPage =
+        (searchAlbums(tags, offset) as OnlineCatalogResult.Found).value
+
+    @Test fun albumSearchesOfferEditionsThatAreToldApart() = syntheticTest {
+        val first = albums()
+        assertEquals(listOf(13, 10, 10), listOf(first.totalCount, first.candidates.size, first.nextOffset))
+        val rest = albums(offset = 10)
+        assertNull(rest.nextOffset)
+        val all = (first.candidates + rest.candidates).map { it.release }
+        assertEquals(13, all.map { it.id }.distinct().size)
+        assertTrue("What was typed is not echoed", all.none { "Edited" in it.title })
+        assertEquals("Four editions of one album", 4, all.count { it.releaseGroupId == all.first().releaseGroupId })
+        assertEquals(all.map { it.id }, (albums().candidates + albums(offset = 10).candidates).map { it.release.id })
+        assertTrue(albums("#empty").candidates.isEmpty())
+        assertEquals(1, albums("#single").candidates.size)
+        assertEquals(5, albums("#many").nextOffset)
+        assertEquals(OnlineCatalogFailureReason.MALFORMED_RESPONSE, (searchAlbums("#malformed") as OnlineCatalogResult.Failed).failure.reason)
+        val slow = start(metadata) { source.findReleases(this, MusicBrainzReleaseSearchQuery("#slow"), 0) }
+        slow.cancel()
+        assertSame(OnlineOperationResult.Cancelled, slow.await())
+    }
+
+    @Test fun albumsHaveWhatMatchingHasToCopeWith() = syntheticTest {
+        assertEquals("Another artist for each track", 5, tracks(17).media.single().tracks.map { it.credit?.text }.distinct().size)
+        val variations = tracks(19)
+        assertEquals("A repeated recording", 2, variations.media.flatMap { it.tracks }.groupBy { it.recording.id }.values.maxOf { it.size })
+        assertEquals("A repeated title", 3, variations.media.flatMap { it.tracks }.count { it.title == "Synthetic Interlude" })
+        assertTrue("Lengths that are not stated", tracks(20).media.single().tracks.any { it.lengthMillis == null && it.credit == null })
+        val large = tracks(21).media.flatMap { it.tracks }
+        assertEquals(495, large.map { it.id }.distinct().size)
+        assertEquals("Another order and one more", 5, tracks(18).media.single().tracks.size)
+    }
+
+    /** The whole way through a session for one song, as the interface drives it. */
     @Test fun anExactMatchLeadsToAComparisonMarkedSynthetic() = syntheticTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {

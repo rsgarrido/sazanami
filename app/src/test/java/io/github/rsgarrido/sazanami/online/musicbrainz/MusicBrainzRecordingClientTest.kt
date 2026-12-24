@@ -131,10 +131,25 @@ class MusicBrainzRecordingClientTest {
             listOf<suspend OnlineOperationScope.() -> Any>(
                 { MusicBrainzClient.searchArtists(this, MusicBrainzArtistSearchQuery("a")) },
                 { MusicBrainzClient.lookupArtist(this, recordingId) },
-                { MusicBrainzClient.searchReleases(this, MusicBrainzReleaseSearchQuery("a")) },
                 { MusicBrainzClient.lookupRelease(this, releaseId) }
             ).forEach { step -> assertTrue(env.start(metadata, step).await() is OnlineOperationResult.Failed) }
             assertTrue(env.connector.requests.isEmpty())
+        }
+    }
+
+    @Test fun aSearchForAlbumsNeedsTheConsentOfTheFeatureItIsFor() {
+        val step: suspend OnlineOperationScope.() -> OnlineCatalogResult<MusicBrainzReleaseSearchPage> =
+            { MusicBrainzClient.searchReleases(this, MusicBrainzReleaseSearchQuery("a"), offset = 2) }
+        onlineClientTest(folder.root, record = consented(setOf(OnlineFeature.ALBUM_ARTWORK))) { env ->
+            assertSame(OnlineOperationResult.NotAuthorized, env.start(metadata, step).await())
+            assertTrue(env.connector.requests.isEmpty())
+        }
+        onlineClientTest(folder.root, record = consented(setOf(metadata))) { env ->
+            assertSame(OnlineOperationResult.NotAuthorized, env.start(OnlineFeature.ALBUM_ARTWORK, step).await())
+            env.respond(json(MusicBrainzReleaseFixtures.search(release(), count = 9, offset = 2)))
+            val page = found(env.start(metadata, step).await())
+            assertEquals(3, page.nextOffset)
+            assertTrue("offset=2" in env.connector.requests.single().url.query)
         }
     }
 

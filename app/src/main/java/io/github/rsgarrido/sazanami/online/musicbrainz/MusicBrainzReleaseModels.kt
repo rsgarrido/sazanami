@@ -147,10 +147,12 @@ class MusicBrainzReleaseSearchPage internal constructor(
     /** Records that were present but malformed or duplicated, and therefore left out. */
     val skippedRecords: Int,
     /** True if more records arrived than are accepted; the rest were ignored. */
-    val truncated: Boolean
+    val truncated: Boolean,
+    /** Where the next page starts; null when there is none that would be requested, or no pages were asked for. */
+    val nextOffset: Int? = null
 ) {
     override fun toString(): String =
-        "MusicBrainzReleaseSearchPage(${candidates.size}, total=$totalCount, skipped=$skippedRecords, truncated=$truncated)"
+        "MusicBrainzReleaseSearchPage(${candidates.size}, total=$totalCount, next=$nextOffset, skipped=$skippedRecords, truncated=$truncated)"
 }
 
 /** The answer to looking up one release identifier. */

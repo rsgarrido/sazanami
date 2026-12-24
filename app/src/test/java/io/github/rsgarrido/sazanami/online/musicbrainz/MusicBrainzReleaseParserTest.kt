@@ -23,6 +23,9 @@ class MusicBrainzReleaseParserTest {
 
     private fun parseSearch(body: String) = MusicBrainzReleaseParser.parseSearch(body.toByteArray(Charsets.UTF_8), json)
 
+    private fun parsePage(body: String, offset: Int = 0, limit: Int = 10) =
+        MusicBrainzReleaseParser.parseSearchPage(body.toByteArray(Charsets.UTF_8), json, offset, limit)
+
     private fun parseLookup(body: String) = MusicBrainzReleaseParser.parseLookup(body.toByteArray(Charsets.UTF_8), json, expected)
 
     private fun parsed(record: String): MusicBrainzRelease = parseSearch(search(record)).candidates.single().release
@@ -58,6 +61,27 @@ class MusicBrainzReleaseParserTest {
         assertEquals(0, page.skippedRecords)
         assertFalse(page.truncated)
         assertFalse("No titles in logs", "$page $candidate $release".contains("Synthetic"))
+    }
+
+    @Test fun aPageOfASearchContinuesAfterWhatArrived() {
+        val first = parsePage(search(release(), release(id = "invalid"), release(), count = 7))
+        assertEquals("Counted by records received, not by the valid ones", 3, first.nextOffset)
+        assertEquals(1 to 2, first.candidates.size to first.skippedRecords)
+        assertEquals(7, first.totalCount)
+        assertNull(parsePage(search(release(), release(id = OTHER_RELEASE_ID), count = 7, offset = 5), offset = 5).nextOffset)
+        val far = MusicBrainzRequests.MAX_PAGE_OFFSET
+        assertNull("Not requested any further", parsePage(search(release(), count = 9_000, offset = far), offset = far).nextOffset)
+        assertTrue("An empty answer is an answer", parsePage(search()).candidates.isEmpty())
+        assertNull("Without pages there is no next one", parseSearch(search(release(), count = 7)).nextOffset)
+    }
+
+    @Test fun aPageThatContradictsTheRequestOrItselfIsRefused() {
+        val two = arrayOf(release(), release(id = OTHER_RELEASE_ID))
+        assertMalformed { parsePage(search(release(), count = 9), offset = 5) }
+        assertMalformed { parsePage(search(*two), limit = 1) }
+        assertMalformed { parsePage(search(*two, count = 1)) }
+        assertMalformed { parsePage(search(count = 3)) }
+        assertMalformed { parsePage(search(release(id = "invalid"))) }
     }
 
     @Test fun missingDetailsStayUnknown() {
