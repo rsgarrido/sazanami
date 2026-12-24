@@ -15,6 +15,7 @@ import io.github.rsgarrido.sazanami.online.metadata.OnlineDurationAgreement
 import io.github.rsgarrido.sazanami.online.metadata.OnlineDurationEvidence
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataProposal
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataProposalStatus
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSelectionShortcut
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataValueKind
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataVariant
 import io.github.rsgarrido.sazanami.online.metadataapplication.OnlineMetadataApplicationOutcome
@@ -248,6 +249,13 @@ internal fun remainingLines(stored: StoredMetadataField): List<StoredValueLine> 
 
 private fun lines(values: List<StoredMetadataValue>): List<StoredValueLine> =
     values.groupBy { it.text }.map { (text, same) -> StoredValueLine(text, same.map { placeRes(it.place) }.distinct()) }
+
+@StringRes
+internal fun shortcutRes(shortcut: OnlineMetadataSelectionShortcut): Int = when (shortcut) {
+    OnlineMetadataSelectionShortcut.ALL_AVAILABLE -> R.string.online_metadata_select_all
+    OnlineMetadataSelectionShortcut.MISSING -> R.string.online_metadata_select_missing
+    OnlineMetadataSelectionShortcut.NONE -> R.string.online_metadata_select_none
+}
 
 /** What to say about a tag that no edit changes; null where the file has none. */
 @StringRes

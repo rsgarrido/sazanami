@@ -2,11 +2,13 @@ package io.github.rsgarrido.sazanami.online
 
 import android.content.Context
 import io.github.rsgarrido.sazanami.controller.MetadataEdits
+import io.github.rsgarrido.sazanami.data.ReviewedTextWriteResult
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFeatureAvailability
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataProposal
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSelectionShortcut
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSource
 import io.github.rsgarrido.sazanami.online.metadataapplication.OnlineMetadataAcknowledgement
 import io.github.rsgarrido.sazanami.online.metadataapplication.OnlineMetadataApplicationReview
@@ -221,6 +223,10 @@ internal class OnlineMetadataSearchHost(
         workflow.value?.setSelected(proposal, selected)
     }
 
+    fun selectFields(shortcut: OnlineMetadataSelectionShortcut) {
+        workflow.value?.selectFields(shortcut)
+    }
+
     fun review() {
         workflow.value?.review()
     }
@@ -263,7 +269,7 @@ internal class OnlineMetadataSearchHost(
 
         /**
          * Writes with the metadata editors' own [edits]. [library] and [libraryChanges] are the music
-         * library's own; [onFileSettled] is told of every song whose file was written or restored.
+         * library's own; [onWriteEnded] is told what became of every confirmed write, null for one that never began.
          */
         fun forApplication(
             context: Context,
@@ -272,7 +278,7 @@ internal class OnlineMetadataSearchHost(
             library: () -> List<Song>,
             libraryChanges: Flow<*>,
             hasUnsavedEdits: () -> Boolean,
-            onFileSettled: (Song) -> Unit,
+            onWriteEnded: (Song, ReviewedTextWriteResult?) -> Unit,
             availability: OnlineMetadataFeatureAvailability = OnlineMetadataFeatureAvailability.current
         ): OnlineMetadataSearchHost {
             val appContext = context.applicationContext
@@ -298,7 +304,7 @@ internal class OnlineMetadataSearchHost(
                         scope = scope,
                         outliving = edits.songSaves.scope,
                         closedWrites = closedWrites,
-                        onFileSettled = onFileSettled
+                        onWriteEnded = onWriteEnded
                     )
                 },
                 library = library,

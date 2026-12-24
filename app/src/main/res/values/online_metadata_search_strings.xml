@@ -128,6 +128,10 @@
         <item quantity="one">%1$d change selected</item>
         <item quantity="other">%1$d changes selected</item>
     </plurals>
+    <string name="online_metadata_select_all">Select all available</string>
+    <string name="online_metadata_select_missing">Select missing fields</string>
+    <string name="online_metadata_select_none">Clear selection</string>
+    <string name="online_metadata_select_left_to_user">Left for you to decide: fields with alternatives, and any track or disc number or total that may not match the other one in your file.</string>
     <string name="online_metadata_review_action">Review changes</string>
     <string name="online_metadata_reviewing">Checking the song…</string>
 

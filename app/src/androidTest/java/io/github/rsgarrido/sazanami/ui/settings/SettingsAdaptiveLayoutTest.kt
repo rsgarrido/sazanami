@@ -219,7 +219,9 @@ class SettingsAdaptiveLayoutTest {
             compose.onNodeWithText(text(R.string.online_settings_no_features)).assertDoesNotExist()
         }
 
-        compose.onNodeWithContentDescription(text(R.string.settings_help_back)).performClick()
+        // Back scrolls with the page, and reaching the last feature may have moved it out of the window.
+        compose.onNodeWithContentDescription(text(R.string.settings_help_back))
+            .performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText(text(R.string.online_settings_access_section)).assertDoesNotExist()
         compose.onNodeWithContentDescription(text(R.string.online_settings_open)).performScrollTo().assertIsDisplayed()
         compose.runOnIdle { assertTrue(actions.isEmpty()) }

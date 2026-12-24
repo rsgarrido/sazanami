@@ -18,16 +18,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.AudioFileBaseline
@@ -52,12 +61,16 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.TagEditorOutcome
 import io.github.rsgarrido.sazanami.data.TagEditorResult
 import io.github.rsgarrido.sazanami.data.membershipKey
+import io.github.rsgarrido.sazanami.ui.tageditor.AppliedMetadataCardTag
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataActions
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorContext
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorController
 import io.github.rsgarrido.sazanami.ui.tageditor.RetainEditorDrafts
 import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorController
 import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorEffects
+import io.github.rsgarrido.sazanami.ui.tageditor.TagEditorCancelTag
+import io.github.rsgarrido.sazanami.ui.tageditor.TagEditorDoneTag
+import io.github.rsgarrido.sazanami.ui.tageditor.TagEditorSaveTag
 import io.github.rsgarrido.sazanami.ui.tageditor.rememberEditorArtworkPicker
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -149,6 +162,44 @@ class MusicMetadataPresentationTest {
         composeRule.runOnIdle {
             assertEquals(2, fixture.tagReads)
             assertEquals(1, fixture.saves.size)
+        }
+    }
+
+    @Test
+    fun metadataWrittenOnlineIsShownAsSavedAndTheEditorIsOnlyClosed() {
+        val fixture = Fixture(listOf(song(1), song(2)))
+        val target = fixture.songs.first()
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent { fixture.Content() }
+        composeRule.runOnIdle { fixture.single.open(target) }
+        composeRule.onNodeWithTag(AppliedMetadataCardTag).assertDoesNotExist()
+        composeRule.onNodeWithTag(TagEditorCancelTag).performScrollTo().assertIsDisplayed()
+        composeRule.runOnIdle { fixture.single.follow(target.copy(title = "Found online"), isAppliedOnline = true) }
+
+        fun assertShownAsSaved() {
+            composeRule.onNodeWithTag(AppliedMetadataCardTag).performScrollTo().assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            composeRule.onNodeWithText(text(R.string.metadata_applied_body)).assertExists()
+            composeRule.onNodeWithTag(TagEditorDoneTag).performScrollTo().assertIsEnabled().assertHeightIsAtLeast(48.dp)
+            composeRule.onNodeWithTag(TagEditorCancelTag).assertDoesNotExist()
+            composeRule.onNodeWithTag(TagEditorSaveTag).assertDoesNotExist()
+        }
+        assertShownAsSaved()
+        restoration.emulateSavedInstanceStateRestore()
+        assertShownAsSaved()
+
+        field(R.string.metadata_title).performScrollTo().performTextReplacement("Edited title")
+        composeRule.onNodeWithTag(AppliedMetadataCardTag).assertDoesNotExist()
+        composeRule.onNodeWithTag(TagEditorDoneTag).assertDoesNotExist()
+        composeRule.onNodeWithTag(TagEditorCancelTag).performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag(TagEditorSaveTag).assertIsEnabled()
+
+        field(R.string.metadata_title).performScrollTo().performTextReplacement("Found online")
+        assertShownAsSaved()
+        composeRule.onNodeWithTag(TagEditorDoneTag).performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertNull(fixture.single.state)
+            assertTrue("Closing writes nothing", fixture.saves.isEmpty())
         }
     }
 

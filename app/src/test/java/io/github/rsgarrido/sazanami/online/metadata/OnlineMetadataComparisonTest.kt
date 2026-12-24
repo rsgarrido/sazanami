@@ -1,6 +1,7 @@
 package io.github.rsgarrido.sazanami.online.metadata
 
 import io.github.rsgarrido.sazanami.data.AudioMetadataFormat
+import io.github.rsgarrido.sazanami.data.LeadingTag
 import io.github.rsgarrido.sazanami.data.ReviewedEmbeddedMetadata
 import io.github.rsgarrido.sazanami.data.ReviewedMetadataField
 import io.github.rsgarrido.sazanami.data.StoredFieldProblem
@@ -170,6 +171,120 @@ class OnlineMetadataComparisonTest {
         assertTrue(second.withSelection(original, false)!!.selected.isEmpty())
         assertTrue("The original stays as it was", comparison.selected.isEmpty())
         assertNull("Of another comparison", comparison.withSelection(compare().only(ReviewedMetadataField.TITLE), true))
+    }
+
+    // --- Selecting several at once ---------------------------------------------------------------------
+
+    private val all = OnlineMetadataSelectionShortcut.ALL_AVAILABLE
+    private val missing = OnlineMetadataSelectionShortcut.MISSING
+    private val none = OnlineMetadataSelectionShortcut.NONE
+    private fun OnlineMetadataComparison?.selectedFields() = this?.selected.orEmpty().map { it.field }.toSet()
+
+    @Test fun allAvailableSelectsWhatDiffersAndHasNoAlternative() {
+        val comparison = compare(
+            reviewed(
+                ReviewedMetadataField.TITLE to listOf("Track title"), ReviewedMetadataField.ARTIST to listOf("Old artist"),
+                ReviewedMetadataField.TRACK_NUMBER to listOf("1"), ReviewedMetadataField.TRACK_TOTAL to listOf("9")
+            )
+        )
+        assertNull("Nothing to clear", comparison.withShortcut(none))
+        val selected = comparison.withShortcut(all)!!
+        assertEquals(ReviewedMetadataField.entries.toSet() - ReviewedMetadataField.TITLE - ReviewedMetadataField.DATE, selected.selectedFields())
+        assertTrue("The original stays as it was", comparison.selected.isEmpty())
+        assertTrue("The dates", selected.leavesChoicesToTheUser)
+        assertNull("Nothing more to select", selected.withShortcut(all))
+        assertTrue(selected.withShortcut(none)!!.selected.isEmpty())
+    }
+
+    @Test fun alternativesAreOnlySelectedByTheUserAndThenKept() {
+        val comparison = compare(release = release(labels = listOf("One", "Two")))
+        listOf(all, missing).forEach { shortcut ->
+            val fields = comparison.withShortcut(shortcut).selectedFields()
+            assertFalse(ReviewedMetadataField.PUBLISHER in fields || ReviewedMetadataField.DATE in fields)
+        }
+        val second = comparison.field(ReviewedMetadataField.PUBLISHER).proposals[1]
+        val date = comparison.field(ReviewedMetadataField.DATE).proposals[1]
+        val chosen = comparison.withSelection(second, true)!!.withSelection(date, true)!!
+        listOf(all, missing).forEach { shortcut ->
+            val selected = chosen.withShortcut(shortcut)!!
+            assertTrue(selected.isSelected(second) && selected.isSelected(date))
+            assertFalse(selected.leavesChoicesToTheUser)
+        }
+    }
+
+    @Test fun anAlternativeThatCannotBeSelectedDoesNotDecideForTheOther() {
+        // The edition's date has no place in this tag and the album's first one has: still another date.
+        val dates = compare(reviewed(format = AudioMetadataFormat.MP3, id3Version = 3))
+        assertEquals(1, dates.field(ReviewedMetadataField.DATE).proposals.count { it.isSelectable })
+        // One is in the file already, and only the other would change it.
+        val held = compare(reviewed(ReviewedMetadataField.DATE to listOf("2018-10")))
+        assertEquals(1, held.field(ReviewedMetadataField.DATE).proposals.count { it.isSelectable })
+        listOf(dates, held).forEach { assertFalse(ReviewedMetadataField.DATE in it.withShortcut(all).selectedFields()) }
+    }
+
+    @Test fun missingSelectsOnlyWhatTheFileIsKnownNotToHold() {
+        val stored = arrayOf(
+            ReviewedMetadataField.TITLE to StoredMetadataField(listOf(StoredMetadataValue("Old", StoredValuePlace.TAG))),
+            // Nothing an edit would replace, yet something the file holds.
+            ReviewedMetadataField.ALBUM to
+                StoredMetadataField(listOf(StoredMetadataValue("Elsewhere", StoredValuePlace.OTHER_NAME, isReplaced = false))),
+            ReviewedMetadataField.ALBUM_ARTIST to StoredMetadataField(emptyList(), StoredFieldProblem.NOT_ALL_READABLE)
+        )
+        val comparison = compare(reviewedStored(*stored))
+        val selected = comparison.withShortcut(missing)!!
+        assertEquals(
+            setOf(
+                ReviewedMetadataField.ARTIST, ReviewedMetadataField.TRACK_NUMBER, ReviewedMetadataField.TRACK_TOTAL,
+                ReviewedMetadataField.DISC_NUMBER, ReviewedMetadataField.DISC_TOTAL, ReviewedMetadataField.PUBLISHER
+            ),
+            selected.selectedFields()
+        )
+        val more = selected.withShortcut(all).selectedFields() - selected.selectedFields()
+        assertEquals("What is unreadable stays out", setOf(ReviewedMetadataField.TITLE, ReviewedMetadataField.ALBUM), more)
+
+        val behindATag = ReviewedEmbeddedMetadata(
+            emptyMap(), AudioMetadataFormat.FLAC, OnlineMetadataFixtures.baseline(), null, leadingTag = LeadingTag.NOT_ALL_READABLE
+        )
+        assertNull("That tag may hold any of them", compare(behindATag).withShortcut(missing))
+        assertNotNull(compare(behindATag).withShortcut(all))
+    }
+
+    @Test fun halfOfANumberAndTotalIsNotSelectedAgainstTheOtherHalf() {
+        val track = setOf(ReviewedMetadataField.TRACK_NUMBER, ReviewedMetadataField.TRACK_TOTAL)
+        // Track 3 of 12 online.
+        fun selected(shortcut: OnlineMetadataSelectionShortcut, vararg values: Pair<ReviewedMetadataField, String>) =
+            compare(reviewed(*values.map { it.first to listOf(it.second) }.toTypedArray())).withShortcut(shortcut).selectedFields() intersect track
+        assertEquals("Another place", emptySet<ReviewedMetadataField>(), selected(missing, ReviewedMetadataField.TRACK_NUMBER to "15"))
+        assertEquals("Another edition", emptySet<ReviewedMetadataField>(), selected(missing, ReviewedMetadataField.TRACK_TOTAL to "10"))
+        assertEquals(setOf(ReviewedMetadataField.TRACK_TOTAL), selected(missing, ReviewedMetadataField.TRACK_NUMBER to "03"))
+        assertEquals(track, selected(missing))
+        assertEquals("Both are replaced together", track, selected(all, ReviewedMetadataField.TRACK_NUMBER to "15"))
+
+        // The user has the last word, as for every single field.
+        val conflicting = compare(reviewed(ReviewedMetadataField.TRACK_NUMBER to listOf("15")))
+        val number = conflicting.withSelection(conflicting.only(ReviewedMetadataField.TRACK_NUMBER), true)!!
+        assertTrue(ReviewedMetadataField.TRACK_TOTAL in number.withShortcut(missing).selectedFields())
+    }
+
+    @Test fun aNumberWithoutAStatedTotalHasToFitTheOneInTheFile() {
+        fun selected(total: String) = compare(
+            reviewed(ReviewedMetadataField.TRACK_TOTAL to listOf(total)), medium = medium(1, track(3), trackCount = null)
+        ).withShortcut(all).selectedFields()
+        assertTrue(ReviewedMetadataField.TRACK_NUMBER in selected("9"))
+        assertFalse(ReviewedMetadataField.TRACK_NUMBER in selected("2"))
+        assertFalse(ReviewedMetadataField.TRACK_NUMBER in selected("two"))
+    }
+
+    @Test fun aHalfWhoseOtherHalfCannotBeKeptIsNotSelected() {
+        val comparison = compare(
+            reviewedStored(
+                ReviewedMetadataField.TRACK_NUMBER to
+                    StoredMetadataField(listOf(StoredMetadataValue("7/9", StoredValuePlace.TAG)), StoredFieldProblem.LOSES_PAIRED_VALUE)
+            )
+        )
+        val selected = comparison.withShortcut(all)!!.selectedFields()
+        assertFalse(ReviewedMetadataField.TRACK_NUMBER in selected || ReviewedMetadataField.TRACK_TOTAL in selected)
+        assertTrue(comparison.leavesChoicesToTheUser)
     }
 
     @Test fun selectedChangesThatDecideTheAlbumAreReported() {

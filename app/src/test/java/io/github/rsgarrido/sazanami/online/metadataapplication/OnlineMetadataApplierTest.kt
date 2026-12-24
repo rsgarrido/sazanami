@@ -24,6 +24,7 @@ import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFeatureAvailab
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.recordingId
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.releaseId
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.trackId
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSelectionShortcut
 import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineLocalTrackStatus
 import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataComparisonStatus
 import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataSearchController
@@ -246,6 +247,17 @@ class OnlineMetadataApplierTest {
         assertUntouched()
         assertEquals(written, confirm(review()).await())
         assertEquals("The date was not selected in the end", listOf("1998"), read().valuesOf(ReviewedMetadataField.DATE))
+    }
+
+    @Test fun selectingSeveralFieldsAtOnceNeedsAnotherReviewToo() = applying {
+        val review = reviewedTitle()
+        assertTrue(discovery.selectFields(OnlineMetadataSelectionShortcut.ALL_AVAILABLE))
+        assertFalse(applier.isCurrent(review))
+        assertEquals(notApplied(OnlineMetadataApplicationProblem.STALE_REVIEW), confirm(review).await())
+        val second = review()
+        assertTrue(discovery.selectFields(OnlineMetadataSelectionShortcut.NONE))
+        assertEquals(notApplied(OnlineMetadataApplicationProblem.STALE_REVIEW), confirm(second).await())
+        assertUntouched()
     }
 
     @Test fun anotherResultOrTheEndOfTheSessionEndsAReview() = applying {

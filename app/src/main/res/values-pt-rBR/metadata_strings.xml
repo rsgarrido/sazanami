@@ -225,6 +225,8 @@
     <string name="metadata_file_changed_reload_body">Este arquivo de música foi alterado fora deste editor. Nada pode ser salvo até você recarregá-lo. Ao recarregar, os metadados atuais são exibidos e substituem o que você digitou aqui.</string>
     <string name="metadata_files_changed_review_body">Alguns destes arquivos de música mudaram desde que você os conferiu. Recarregue-os para continuar. As alterações que você fez são mantidas para você conferir.</string>
     <string name="metadata_reload">Recarregar</string>
+    <string name="metadata_applied_title">Já está salvo no arquivo de música</string>
+    <string name="metadata_applied_body">Os metadados que você selecionou on-line foram gravados e verificados. Não há mais nada para salvar, e fechar o editor não desfaz isso.</string>
     <string name="metadata_artwork_choice_lost">A imagem escolhida não está mais disponível. Escolha-a de novo se ainda quiser usá-la.</string>
     <string name="metadata_reading">Lendo metadados</string>
     <string name="metadata_batch_preparation_failed">Não foi possível preparar os metadados selecionados.</string>

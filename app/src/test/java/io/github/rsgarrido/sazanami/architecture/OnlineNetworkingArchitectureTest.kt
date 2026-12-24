@@ -442,7 +442,7 @@ class OnlineNetworkingArchitectureTest {
                 """\w+Dao|Backup\w*|SharedPreferences|DataStore|SavedStateHandle|RandomAccessFile|FileOutputStream|contentResolver|""" +
                 """ContentResolver|MediaStore|Uri|URL|getInstance|OnlineHttpTransport|OnlineHttpConnector|OnlineAccessPolicy|""" +
                 """OnlineDownloadStaging|MusicBrainz\w*|OnlineMetadataDevelopment|GlobalScope|Log|println)\b|""" +
-                """\.\s*(request|stage|fetchBytes|search|selectRecording|selectRelease|selectTrack|setSelected|open)\s*\("""
+                """\.\s*(request|stage|fetchBytes|search|selectRecording|selectRelease|selectTrack|setSelected|selectFields|open)\s*\("""
         )
         assertEquals(emptySet<String>(), application.filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys)
         val applier = source(METADATA_APPLIER).code

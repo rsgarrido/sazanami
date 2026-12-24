@@ -88,6 +88,7 @@ import io.github.rsgarrido.sazanami.online.metadata.OnlineDurationEvidence
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataComparison
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFieldComparison
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataProposal
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSelectionShortcut
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataVariant
 import io.github.rsgarrido.sazanami.online.metadata.OnlineRecordingMatch
 import io.github.rsgarrido.sazanami.online.metadata.OnlineReleaseMatch
@@ -130,6 +131,7 @@ internal const val OnlineMetadataDetailTag = "online_metadata_detail"
 internal const val OnlineMetadataStatusTag = "online_metadata_status"
 internal const val OnlineMetadataMoreTag = "online_metadata_more"
 internal const val OnlineMetadataSyntheticNoticeTag = "online_metadata_synthetic_notice"
+internal const val OnlineMetadataSelectedCountTag = "online_metadata_selected_count"
 internal const val OnlineMetadataReviewButtonTag = "online_metadata_review_button"
 internal const val OnlineMetadataWriteStatusTag = "online_metadata_write_status"
 internal const val OnlineMetadataReviewTag = "online_metadata_review"
@@ -142,6 +144,8 @@ internal fun onlineMetadataReleaseTag(index: Int) = "online_metadata_release_$in
 internal fun onlineMetadataTrackTag(index: Int) = "online_metadata_track_$index"
 internal fun onlineMetadataProposalTag(proposal: OnlineMetadataProposal, index: Int) =
     "online_metadata_proposal_${proposal.field.name.lowercase()}_$index"
+internal fun onlineMetadataShortcutTag(shortcut: OnlineMetadataSelectionShortcut) =
+    "online_metadata_select_${shortcut.name.lowercase()}"
 internal fun onlineMetadataAcceptTag(acknowledgement: OnlineMetadataAcknowledgement) =
     "online_metadata_accept_${acknowledgement.name.lowercase()}"
 
@@ -228,6 +232,7 @@ internal class OnlineMetadataSearchActions(
     val onSelectTrack: (MusicBrainzId) -> Unit,
     val onBackToTracks: () -> Unit,
     val onSetSelected: (OnlineMetadataProposal, Boolean) -> Unit,
+    val onSelectFields: (OnlineMetadataSelectionShortcut) -> Unit,
     val onReview: () -> Unit,
     val onAcknowledge: (OnlineMetadataApplicationReview, OnlineMetadataAcknowledgement, Boolean) -> Unit,
     val onConfirm: (OnlineMetadataApplicationReview) -> Unit,
@@ -291,6 +296,7 @@ internal fun OnlineMetadataSearchDialogHost(writeRequest: (Context, Song) -> Int
             onSelectTrack = host::selectTrack,
             onBackToTracks = host::clearTrack,
             onSetSelected = host::setSelected,
+            onSelectFields = host::selectFields,
             onReview = host::review,
             onAcknowledge = host::acknowledge,
             onConfirm = host::confirm,
@@ -767,10 +773,39 @@ private fun LazyListScope.comparison(
     }
     if (comparison == null) return
     leadingTagRes(comparison.leadingTag)?.let { res -> item(key = "leading_tag") { ArtworkNote(stringResource(res)) } }
+    item(key = "shortcuts") { SelectionShortcuts(comparison, state.canBrowse, actions) }
     items(comparison.fields, key = { it.field.name }) { field ->
         FieldCard(field, comparison, state.canBrowse, isWide = layout != OnlineLyricsSearchLayout.COMPACT, actions)
     }
     item(key = "review") { ReviewFooter(state, comparison, actions) }
+}
+
+/** Selecting several fields at once. Nothing is selected before one of these is pressed, and each is offered only while it changes something. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SelectionShortcuts(comparison: OnlineMetadataComparison, enabled: Boolean, actions: OnlineMetadataSearchActions) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OnlineMetadataSelectionShortcut.entries.forEach { shortcut ->
+                val changesSomething = remember(comparison, shortcut) { comparison.withShortcut(shortcut) != null }
+                OutlinedButton(
+                    onClick = { actions.onSelectFields(shortcut) },
+                    enabled = enabled && changesSomething,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag(onlineMetadataShortcutTag(shortcut))
+                ) { Text(stringResource(shortcutRes(shortcut))) }
+            }
+        }
+        // Beside what changes several at once, where a screen reader tells how many that were.
+        val count = comparison.selected.size
+        Text(
+            pluralStringResource(R.plurals.online_metadata_selected, count, count),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.testTag(OnlineMetadataSelectedCountTag).semantics { liveRegion = LiveRegionMode.Polite }
+        )
+        if (remember(comparison) { comparison.leavesChoicesToTheUser }) {
+            ArtworkNote(stringResource(R.string.online_metadata_select_left_to_user))
+        }
+    }
 }
 
 /** What the file holds in one field beside what the source states, each value with a choice of its own. */
@@ -882,8 +917,7 @@ private fun ReviewFooter(state: OnlineMetadataWorkflowState, comparison: OnlineM
         val count = comparison.selected.size
         Text(
             pluralStringResource(R.plurals.online_metadata_selected, count, count),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            style = MaterialTheme.typography.titleSmall
         )
         ArtworkStatusMessage(writeMessage(state.write), OnlineMetadataWriteStatusTag, busy = writeIsBusy(state.write))
         Button(onClick = actions.onReview, enabled = state.canReview, modifier = Modifier.testTag(OnlineMetadataReviewButtonTag)) {

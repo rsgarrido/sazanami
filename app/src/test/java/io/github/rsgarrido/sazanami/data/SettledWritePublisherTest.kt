@@ -41,6 +41,7 @@ class SettledWritePublisherTest {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val asked = mutableListOf<List<Song>>()
         val shown = mutableListOf<List<Song>>()
+        val settled = mutableListOf<List<String>>()
         var recoveries = 0
         override val isOpen get() = scope.isActive
 
@@ -50,6 +51,10 @@ class SettledWritePublisherTest {
             shown += songs
             Unit
         }.await()
+
+        override fun onFilesSettled(paths: List<String>) {
+            settled += paths
+        }
 
         override fun offerRecovery() {
             recoveries++
@@ -162,6 +167,36 @@ class SettledWritePublisherTest {
         assertTrue(publisher.publishWrites(emptyList(), needsRecovery = true))
         assertEquals(1, library.recoveries)
         assertTrue(scanned.isEmpty() && referenced.isEmpty() && stored.isEmpty() && library.asked.isEmpty())
+    }
+
+    @Test fun theInterfaceThatIsOpenOnceAWriteSettledIsToldOfItsFile() = runBlocking {
+        val publisher = publisher()
+        val starting = Library().also(publisher::attach)
+        val scan = CompletableDeferred<Unit>()
+        whileScanning = { scan.await() }
+        val writing = async(Dispatchers.Unconfined) { publisher.publishWrites(songs, needsRecovery = false) }
+        starting.close()
+        publisher.detach(starting)
+        val next = Library().also(publisher::attach)
+        assertTrue("Not before the library was read again", next.settled.isEmpty())
+        scan.complete(Unit)
+        assertTrue(writing.await())
+        assertEquals(listOf(paths), next.settled)
+        assertTrue(starting.settled.isEmpty())
+
+        // Recovered files and written lyrics as well.
+        publisher.publishFile(paths[0])
+        publisher.refreshAfterScan(paths[1])
+        assertEquals(listOf(paths, listOf(paths[0]), listOf(paths[1])), next.settled)
+    }
+
+    @Test fun aFileIsSettledWhetherOrNotTheLibraryCouldFollow() = runBlocking {
+        val publisher = publisher(timeoutMs = 50L)
+        val failing = Library { error("Synthetic") }.also(publisher::attach)
+        assertEquals(BatchPostWriteStageStatus.FAILED, publisher.refresh(songs).status)
+        assertEquals(listOf(paths), failing.settled)
+        publisher.publishWrites(emptyList(), needsRecovery = true)
+        assertEquals("One left for recovery is not settled", listOf(paths), failing.settled)
     }
 
     @Test fun onlyTheRefreshedSongsAreExchangedInWhatPlaybackHolds() {

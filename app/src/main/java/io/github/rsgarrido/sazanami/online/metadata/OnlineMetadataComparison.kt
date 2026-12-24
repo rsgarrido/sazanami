@@ -61,6 +61,18 @@ enum class OnlineMetadataProblem {
     LOSES_PAIRED_VALUE
 }
 
+/** Selects for several fields at once what could be selected one by one. Never decides between alternatives. */
+enum class OnlineMetadataSelectionShortcut {
+    /** Every field with one proposal that differs from the file. */
+    ALL_AVAILABLE,
+
+    /** Of these, the ones the file is known to hold nothing for: not under another name or in an older tag either. */
+    MISSING,
+
+    /** Nothing, as to begin with. */
+    NONE
+}
+
 /** One value the provider states for one field, beside everything the file holds there. */
 class OnlineMetadataProposal internal constructor(
     val field: ReviewedMetadataField,
@@ -165,10 +177,71 @@ class OnlineMetadataComparison internal constructor(
             isSelected(proposal) -> selection - proposal.field
             else -> selection
         }
-        return OnlineMetadataComparison(origin, target, recording, release, occurrence, duration, fields, leadingTag, changed)
+        return copy(changed)
     }
 
+    /**
+     * This comparison with [shortcut] applied, or null when that changes nothing. What is selected
+     * already stays selected, as the user may have chosen it among alternatives; only
+     * [OnlineMetadataSelectionShortcut.NONE] takes anything back. A field with alternatives, of
+     * whatever status, is left for the user, and so is half of a number and total that would
+     * contradict the half the file keeps.
+     */
+    internal fun withShortcut(shortcut: OnlineMetadataSelectionShortcut): OnlineMetadataComparison? {
+        if (shortcut == OnlineMetadataSelectionShortcut.NONE) return if (selection.isEmpty()) null else copy(emptyMap())
+        val offered = fields
+            .filter { it.field !in selection && (shortcut == OnlineMetadataSelectionShortcut.ALL_AVAILABLE || isMissing(it)) }
+            .mapNotNull { field -> field.proposals.singleOrNull()?.takeIf { it.isSelectable } }
+        var added = offered
+        do {
+            val before = added
+            val chosen = selection.keys + before.map { it.field }
+            added = before.filter { fitsItsPair(it, chosen) }
+        } while (added.size != before.size)
+        // One at a time, by the rule for each.
+        return added.fold(this) { changed, proposal -> changed.withSelection(proposal, true) ?: changed }.takeIf { it !== this }
+    }
+
+    /** Whether something can be selected that no shortcut selects. */
+    internal val leavesChoicesToTheUser: Boolean
+        get() {
+            val all = (withShortcut(OnlineMetadataSelectionShortcut.ALL_AVAILABLE) ?: this).selection
+            return fields.any { compared -> compared.field !in all && compared.proposals.any { it.isSelectable } }
+        }
+
+    private fun isMissing(field: OnlineMetadataFieldComparison): Boolean =
+        field.stored.values.isEmpty() && field.stored.problem == null && leadingTag != LeadingTag.NOT_ALL_READABLE
+
+    /** Whether [proposal] goes with the other half of its number and total once [selected] fields are changed. */
+    private fun fitsItsPair(proposal: OnlineMetadataProposal, selected: Set<ReviewedMetadataField>): Boolean {
+        val pair = PAIRS.firstOrNull { proposal.field == it.first || proposal.field == it.second } ?: return true
+        val isNumber = proposal.field == pair.first
+        val otherField = if (isNumber) pair.second else pair.first
+        // Both halves are then of the same release.
+        if (otherField in selected) return true
+        val other = fields.firstOrNull { it.field == otherField } ?: return true
+        if (other.stored.problem != null) return false
+        val held = other.stored.values.map { it.text.toIntOrNull() }.distinct()
+        if (held.isEmpty()) return true
+        val kept = held.singleOrNull() ?: return false
+        val stated = other.proposals.singleOrNull()?.value?.toIntOrNull()
+        if (stated != null) return kept == stated
+        val value = proposal.value.toIntOrNull() ?: return false
+        return if (isNumber) value <= kept else kept <= value
+    }
+
+    private fun copy(selection: Map<ReviewedMetadataField, OnlineMetadataProposal>) =
+        OnlineMetadataComparison(origin, target, recording, release, occurrence, duration, fields, leadingTag, selection)
+
     override fun toString(): String = "OnlineMetadataComparison(${fields.size} fields, ${selection.size} selected)"
+
+    private companion object {
+        /** Numbers with their totals, which describe one place together. */
+        val PAIRS = listOf(
+            ReviewedMetadataField.TRACK_NUMBER to ReviewedMetadataField.TRACK_TOTAL,
+            ReviewedMetadataField.DISC_NUMBER to ReviewedMetadataField.DISC_TOTAL
+        )
+    }
 }
 
 /** Compares values only: it reads no file, sends nothing and writes nothing. */

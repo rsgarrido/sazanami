@@ -48,6 +48,7 @@ import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.PlaybackQueueRepository
+import io.github.rsgarrido.sazanami.data.ReviewedTextWriteResult
 import io.github.rsgarrido.sazanami.data.ShownLibrary
 import io.github.rsgarrido.sazanami.data.BatchMetadataPlan
 import io.github.rsgarrido.sazanami.data.membershipKey
@@ -737,6 +738,9 @@ class MusicViewModel(
             }.getOrThrow()
         }.await()
 
+        override fun onFilesSettled(paths: List<String>) =
+            songTagEditor.followSettled(paths, libraryController.uiState.value.songs)
+
         override fun offerRecovery() = fileWriteRecovery.refresh()
     }
 
@@ -835,9 +839,14 @@ class MusicViewModel(
         library = { libraryController.uiState.value.songs },
         libraryChanges = libraryController.uiState.map { it.songs }.distinctUntilChanged { old, new -> old === new },
         hasUnsavedEdits = { songTagEditor.state?.let { it.isSaving || it.hasUnsavedChanges } == true },
-        onFileSettled = { song ->
+        onWriteEnded = { song, result ->
             val key = song.membershipKey()
-            songTagEditor.follow(libraryController.uiState.value.songs.firstOrNull { it.membershipKey() == key } ?: song)
+            val current = libraryController.uiState.value.songs.firstOrNull { it.membershipKey() == key } ?: song
+            when (result) {
+                ReviewedTextWriteResult.WRITTEN -> songTagEditor.follow(current, isAppliedOnline = true)
+                ReviewedTextWriteResult.RESTORED -> songTagEditor.follow(current)
+                else -> songTagEditor.forgetApplied(current)
+            }
         }
     )
 

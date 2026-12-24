@@ -27,6 +27,7 @@ import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.revie
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.song
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.track
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.trackId
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSelectionShortcut
 import io.github.rsgarrido.sazanami.online.metadata.OnlineRecordingMatch
 import io.github.rsgarrido.sazanami.online.metadata.OnlineReleaseMatch
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingSearchPage
@@ -327,6 +328,24 @@ class OnlineMetadataSearchControllerTest {
         assertTrue(comparison.selected.isEmpty())
         chooseTrack()
         assertFalse("Of the comparison before", controller.setSelected(proposal, true))
+    }
+
+    @Test fun severalFieldsAreSelectedOnlyWhenAskedAndOnlyInWhatIsShown() = sessionTest {
+        assertFalse("Nothing is compared yet", controller.selectFields(OnlineMetadataSelectionShortcut.ALL_AVAILABLE))
+        compare()
+        assertTrue(comparison.selected.isEmpty())
+        val before = comparison
+        assertFalse("Changes nothing", controller.selectFields(OnlineMetadataSelectionShortcut.NONE))
+        assertSame(before, comparison)
+        assertTrue(controller.selectFields(OnlineMetadataSelectionShortcut.MISSING))
+        assertTrue(comparison.selected.isNotEmpty() && comparison.selected.all { it.current.isEmpty() })
+        assertNull("Another selection is another comparison", controller.authorizationOf(before))
+        assertTrue(controller.selectFields(OnlineMetadataSelectionShortcut.ALL_AVAILABLE))
+        assertTrue(comparison.selected.any { it.field == ReviewedMetadataField.ARTIST })
+        assertTrue(controller.selectFields(OnlineMetadataSelectionShortcut.NONE))
+        assertTrue(comparison.selected.isEmpty())
+        env.policy.setFeatureEnabled(metadata, false)
+        assertFalse(controller.selectFields(OnlineMetadataSelectionShortcut.ALL_AVAILABLE))
     }
 
     @Test fun aFileThatChangedSinceOpeningIsNotCompared() = sessionTest {

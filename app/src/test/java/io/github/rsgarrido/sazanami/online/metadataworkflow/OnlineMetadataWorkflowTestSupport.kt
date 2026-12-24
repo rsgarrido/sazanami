@@ -11,6 +11,7 @@ import io.github.rsgarrido.sazanami.data.MetadataFileWriteLocks
 import io.github.rsgarrido.sazanami.data.PlaybackFileUsage
 import io.github.rsgarrido.sazanami.data.ReviewedEmbeddedMetadata
 import io.github.rsgarrido.sazanami.data.ReviewedMetadataField
+import io.github.rsgarrido.sazanami.data.ReviewedTextWriteResult
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.TagEditorRepository
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment
@@ -87,9 +88,12 @@ internal class OnlineMetadataWorkflowFixture(
     val library = MutableStateFlow(listOf(AlbumArtworkFixtures.song(2, "Music/Album"), song))
     @Volatile var hasUnsavedEdits = false
 
-    /** What was published, and the songs the editor was told of. */
+    /** What was published, what the editor was told of each confirmed write, and the songs whose file that changed. */
     val published = CopyOnWriteArrayList<Pair<List<Song>, Boolean>>()
-    val settled = CopyOnWriteArrayList<Song>()
+    val ended = CopyOnWriteArrayList<Pair<Song, ReviewedTextWriteResult?>>()
+    val settled: List<Song>
+        get() = ended.filter { (_, result) -> result == ReviewedTextWriteResult.WRITTEN || result == ReviewedTextWriteResult.RESTORED }
+            .map { it.first }
     val created = AtomicInteger()
 
     /** An instance of its own: outcomes of one test must not show up in another. */
@@ -118,7 +122,7 @@ internal class OnlineMetadataWorkflowFixture(
                 scope = scope,
                 outliving = outliving,
                 closedWrites = closedWrites,
-                onFileSettled = { settled += it }
+                onWriteEnded = { song, result -> ended += song to result }
             )
         },
         library = { library.value },

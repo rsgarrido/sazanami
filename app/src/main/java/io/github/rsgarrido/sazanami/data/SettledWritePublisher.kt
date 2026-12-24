@@ -22,6 +22,12 @@ internal interface ShownLibrary {
      */
     suspend fun refresh(songs: List<Song>)
 
+    /**
+     * The files at [paths] were written or restored, and [refresh] was tried since. Writes outlive the
+     * interface that began them, so an editor of this one may still show what a file held before.
+     */
+    fun onFilesSettled(paths: List<String>)
+
     /** Offers a write that could not be settled for recovery. */
     fun offerRecovery()
 }
@@ -134,6 +140,7 @@ internal class SettledWritePublisher(
         songs: List<Song>,
         edited: suspend () -> List<Pair<Song, EditableSongTags>>
     ): BatchPostWriteStageResult {
+        val paths = songs.map(Song::filePath)
         try {
             // A same-size edit can share MediaStore's one-second time, so this never relies on the refresh.
             songs.forEach { invalidateLyrics(it) }
@@ -141,19 +148,28 @@ internal class SettledWritePublisher(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (exception: Exception) {
+            tellSettled(paths)
             return failed(exception.message ?: "Updated metadata could not be reread for library refresh.")
         }
-        return refreshLibrary(songs, songs.map(Song::filePath))
+        return refreshLibrary(songs, paths)
     }
 
-    private suspend fun refreshLibrary(songs: List<Song>, paths: List<String>): BatchPostWriteStageResult =
-        withTimeoutOrNull(refreshTimeoutMs) {
+    private suspend fun refreshLibrary(songs: List<Song>, paths: List<String>): BatchPostWriteStageResult {
+        val result = withTimeoutOrNull(refreshTimeoutMs) {
             refreshing.withLock { refreshCurrent(songs, paths) }
         } ?: BatchPostWriteStageResult(
             BatchPostWriteStageStatus.TIMED_OUT,
             "The library refresh did not finish within ${refreshTimeoutMs / 1_000} seconds. " +
                 "Metadata writes remain verified."
         )
+        tellSettled(paths)
+        return result
+    }
+
+    /** Whether or not the library could follow, and whichever interface is open by now: the files are what they are. */
+    private fun tellSettled(paths: List<String>) {
+        openLibrary()?.onFilesSettled(paths)
+    }
 
     /**
      * Refreshes the library that is shown, or the stored one. One that is opened after this looked

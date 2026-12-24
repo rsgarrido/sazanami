@@ -4,6 +4,7 @@ import io.github.rsgarrido.sazanami.data.ReviewedTextWriteResult
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataProposal
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSelectionShortcut
 import io.github.rsgarrido.sazanami.online.metadataapplication.OnlineMetadataAcknowledgement
 import io.github.rsgarrido.sazanami.online.metadataapplication.OnlineMetadataApplicationOutcome
 import io.github.rsgarrido.sazanami.online.metadataapplication.OnlineMetadataApplicationProblem
@@ -42,8 +43,11 @@ internal class OnlineMetadataWorkflow(
     private val scope: CoroutineScope,
     private val outliving: CoroutineScope,
     private val closedWrites: OnlineMetadataClosedWrites,
-    /** After the file of this song was written or restored, and the library read it again if it could. */
-    private val onFileSettled: (Song) -> Unit
+    /**
+     * After a confirmed write to the file of this song ended, and the library read the file again if it
+     * was changed. The result is null when the write was refused, declined or given up before it began.
+     */
+    private val onWriteEnded: (Song, ReviewedTextWriteResult?) -> Unit
 ) {
     private val lock = Any()
     private val owner: Job? = scope.coroutineContext[Job]
@@ -147,6 +151,8 @@ internal class OnlineMetadataWorkflow(
     fun clearTrack() = whileBrowsing(session::clearTrack)
 
     fun setSelected(proposal: OnlineMetadataProposal, selected: Boolean) = whileBrowsing { session.setSelected(proposal, selected) }
+
+    fun selectFields(shortcut: OnlineMetadataSelectionShortcut) = whileBrowsing { session.selectFields(shortcut) }
 
     /** On its way, or here. */
     private val OnlineMetadataStep<*>.isAnswered: Boolean
@@ -274,8 +280,10 @@ internal class OnlineMetadataWorkflow(
         applier.dismissOutcome()
         val isMissed = outcome is OnlineMetadataApplicationOutcome.Finished || (outcome is OnlineMetadataApplicationOutcome.NotApplied && !ended.isGivenUp)
         if (!isShown && isMissed) tellLater(ended.review, outcome)
-        val result = (outcome as? OnlineMetadataApplicationOutcome.Finished)?.result
-        if (result == ReviewedTextWriteResult.WRITTEN || result == ReviewedTextWriteResult.RESTORED) onFileSettled(ended.review.song)
+        // Not ended: the same review asks for its decision again.
+        if (outcome !is OnlineMetadataApplicationOutcome.AcknowledgementRequired) {
+            onWriteEnded(ended.review.song, (outcome as? OnlineMetadataApplicationOutcome.Finished)?.result)
+        }
         sync()
     }
 

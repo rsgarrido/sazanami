@@ -11,6 +11,7 @@ import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.TagEditorOutcome
 import io.github.rsgarrido.sazanami.data.TagEditorResult
 import io.github.rsgarrido.sazanami.data.after
+import io.github.rsgarrido.sazanami.data.agreesWith
 import io.github.rsgarrido.sazanami.data.membershipKey
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -49,11 +50,20 @@ internal data class SongTagEditorState(
     val isDiscardConfirmationVisible: Boolean = false,
     val save: SongTagSave? = null,
     /** The file is no longer the reviewed one. What was entered stays, and nothing is saved until it was reloaded. */
-    val isStale: Boolean = false
+    val isStale: Boolean = false,
+    /** Metadata found online was written to the file, and the values were read again since. */
+    val isAppliedOnline: Boolean = false
 ) {
     val isSaving: Boolean get() = save != null
     val hasUnsavedText: Boolean get() = draft != null && draft != reviewed?.tags
     val hasUnsavedChanges: Boolean get() = hasUnsavedText || artworkUri != null
+
+    /**
+     * Whether what is shown is what that write left, with nothing to save or to lose: closing the
+     * editor is all there is to do. Ends with the first change, and returns if it is taken back.
+     */
+    val showsAppliedMetadata: Boolean
+        get() = isAppliedOnline && reviewed != null && issue == null && !hasUnsavedChanges && !isSaving && !isStale
 
     /** The track an image can be chosen for right now, if any. */
     val artworkOwner: String? get() = if (reviewed != null && !isSaving) song.membershipKey() else null
@@ -134,21 +144,59 @@ internal class SongTagEditorController(
     /**
      * After something else than this editor wrote the file of [song], which is the track as the library
      * has it now: an open editor of it reads the file again. Anything entered stays as it is and is not
-     * saved over that write; the user reloads it themselves.
+     * saved over that write; the user reloads it themselves. [isAppliedOnline] only for a verified write
+     * of metadata found online.
      */
-    fun follow(song: Song) {
+    fun follow(song: Song, isAppliedOnline: Boolean = false) {
         val current = state?.takeIf { it.song.membershipKey() == song.membershipKey() } ?: return
         when {
             // A save compares the file with the reviewed one itself.
             current.isSaving -> Unit
             current.hasUnsavedChanges -> state = current.copy(isStale = true)
-            else -> begin(song, current.isAdvancedExpanded)
+            else -> begin(song, current.isAdvancedExpanded, isAppliedOnline)
         }
     }
 
-    private fun begin(song: Song, isAdvancedExpanded: Boolean = false) {
+    /**
+     * A later attempt to write metadata found online to the file of [song] ended without a success: an
+     * earlier one is not shown as its result.
+     */
+    fun forgetApplied(song: Song) {
+        state?.takeIf { it.song.membershipKey() == song.membershipKey() }?.let { state = it.copy(isAppliedOnline = false) }
+    }
+
+    /**
+     * After writes to the files at [paths] were settled, whoever began them: an earlier interface, for
+     * one, whose editor is gone. [songs] is the library as it is now. An open editor that shows what
+     * its file holds stays as it is. Otherwise it shows that, unless something was entered: that is
+     * kept, and not saved over the write.
+     */
+    fun followSettled(paths: Collection<String>, songs: List<Song>) {
+        val current = state?.takeIf { it.song.filePath in paths && !it.isSaving } ?: return
+        val key = current.song.membershipKey()
+        val song = songs.firstOrNull { it.membershipKey() == key } ?: current.song
+        // What is being read may be from before the write.
+        if (current.reviewed == null) return begin(song, current.isAdvancedExpanded, current.isAppliedOnline)
+        scope.launch {
+            val (found, issue) = withContext(ioDispatcher) { read(song) }
+            val open = state?.takeIf { it.id == current.id } ?: return@launch
+            val shown = open.reviewed?.baseline
+            val isShown = shown != null && found.baseline != null && shown.agreesWith(found.baseline) && issue == open.issue
+            when {
+                isShown || open.isSaving -> Unit
+                open.hasUnsavedChanges -> state = open.copy(isStale = true)
+                else -> state = SongTagEditorState(
+                    newId(), song, issue, reviewed = found, draft = found.tags, isAdvancedExpanded = open.isAdvancedExpanded
+                )
+            }
+        }
+    }
+
+    private fun begin(song: Song, isAdvancedExpanded: Boolean = false, isAppliedOnline: Boolean = false) {
         wasUsed = true
-        val opened = SongTagEditorState(newId(), song, isAdvancedExpanded = isAdvancedExpanded)
+        val opened = SongTagEditorState(
+            newId(), song, isAdvancedExpanded = isAdvancedExpanded, isAppliedOnline = isAppliedOnline
+        )
         state = opened
         reading?.cancel()
         reading = scope.launch {

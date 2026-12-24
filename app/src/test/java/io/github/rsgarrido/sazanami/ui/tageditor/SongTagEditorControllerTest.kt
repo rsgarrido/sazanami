@@ -50,6 +50,7 @@ class SongTagEditorControllerTest {
     private val published = mutableListOf<TagEditorOutcome>()
     private var reads = 0
     private var fileTags = tags
+    private var fileBaseline = baseline
     private var result = TagEditorResult(TagEditorOutcome.SAVED)
 
     private fun controller(
@@ -59,7 +60,7 @@ class SongTagEditorControllerTest {
         saves: SongTagSaves = SongTagSaves(scope)
     ) = SongTagEditorController(
         scope = scope,
-        read = { reads++; ReviewedSongTags(fileTags, baseline) to issue },
+        read = { reads++; ReviewedSongTags(fileTags, fileBaseline) to issue },
         write = { song, edited, artwork, reviewed -> writes += Write(song, edited, artwork, reviewed); result },
         publish = { _, _, settled -> published += settled.outcome },
         asksForAccess = asksForAccess,
@@ -363,6 +364,186 @@ class SongTagEditorControllerTest {
         assertFalse("The save compares the file itself", saving.state!!.isStale)
         background.run()
         assertEquals(1, writes.size)
+    }
+
+    // --- After metadata found online was written -----------------------------------------------------------
+
+    /** What another write leaves in the file. */
+    private fun writeElsewhere(title: String) {
+        fileTags = tags.copy(title = title)
+        fileBaseline = baseline.copy(revision = AudioFileRevision(11L, 21L, 31L), metadataDigest = title)
+    }
+
+    private fun SongTagEditorController.openAndApplyOnline() {
+        assertTrue(open(song))
+        background.run()
+        writeElsewhere("Found online")
+        follow(song, isAppliedOnline = true)
+        background.run()
+    }
+
+    @Test fun writtenMetadataIsShownAsSavedUntilSomethingIsEntered() {
+        val editor = controller()
+        assertTrue(editor.open(song))
+        background.run()
+        assertFalse("Reading a file is no success", editor.state!!.showsAppliedMetadata)
+        writeElsewhere("Found online")
+        editor.follow(song, isAppliedOnline = true)
+        assertFalse("Not before what was written is shown", editor.state!!.showsAppliedMetadata)
+        background.run()
+        assertTrue(editor.state!!.showsAppliedMetadata)
+        assertEquals("Found online", editor.state!!.draft!!.title)
+        editor.setAdvancedExpanded(true)
+        assertTrue(editor.state!!.showsAppliedMetadata)
+
+        editor.edit(fileTags.copy(title = "Edited"))
+        assertFalse(editor.state!!.showsAppliedMetadata)
+        editor.edit(fileTags)
+        assertTrue("Taken back", editor.state!!.showsAppliedMetadata)
+        editor.chooseArtwork(mock(Uri::class.java))
+        assertFalse(editor.state!!.showsAppliedMetadata)
+        editor.requestClose()
+        assertTrue("A change is still asked about", editor.state!!.isDiscardConfirmationVisible)
+    }
+
+    @Test fun closingAfterwardsNeitherUndoesNorRepeatsTheWrite() {
+        val editor = controller()
+        editor.openAndApplyOnline()
+        assertNull("Nothing to keep for another process", editor.saved())
+        editor.requestClose()
+        background.run()
+        assertNull(editor.state)
+        assertTrue(writes.isEmpty() && published.isEmpty() && editor.told.isEmpty())
+        assertTrue(editor.open(song))
+        background.run()
+        assertFalse("Another visit", editor.state!!.showsAppliedMetadata)
+        assertEquals("Found online", editor.state!!.draft!!.title)
+    }
+
+    @Test fun changesAfterwardsAreSavedAgainstWhatWasWritten() {
+        val editor = controller()
+        editor.openAndApplyOnline()
+        editor.edit(fileTags.copy(album = "Edited album"))
+        editor.save()
+        assertFalse(editor.state!!.showsAppliedMetadata)
+        background.run()
+        assertEquals(ReviewedSongTags(fileTags, fileBaseline), writes.single().reviewed)
+        assertEquals("Found online", writes.single().tags.title)
+        assertNull(editor.state)
+    }
+
+    @Test fun onlyASuccessfulWriteIsShownAsSaved() {
+        val restored = controller()
+        restored.openAndApplyOnline()
+        // The next one had to be restored.
+        restored.follow(song)
+        background.run()
+        assertFalse(restored.state!!.showsAppliedMetadata)
+
+        val refused = controller()
+        refused.openAndApplyOnline()
+        val shown = reads
+        refused.forgetApplied(other)
+        assertTrue("Another track's", refused.state!!.showsAppliedMetadata)
+        refused.forgetApplied(song)
+        assertFalse("An earlier success is not the result of this one", refused.state!!.showsAppliedMetadata)
+        assertEquals("The file is as it was", shown, reads)
+
+        val unreadable = controller(issue = TagEditorResult(TagEditorOutcome.UNSUPPORTED_FORMAT))
+        unreadable.openAndApplyOnline()
+        assertFalse(unreadable.state!!.showsAppliedMetadata)
+    }
+
+    @Test fun aDraftBesideAnOnlineWriteIsOutdatedAndNothingIsClaimed() {
+        val editor = controller()
+        editor.openAndEdit()
+        writeElsewhere("Found online")
+        editor.follow(song, isAppliedOnline = true)
+        background.run()
+        assertEquals("Edited", editor.state!!.draft!!.title)
+        assertTrue(editor.state!!.isStale)
+        editor.edit(tags)
+        assertFalse("What is shown is still not what the file holds", editor.state!!.showsAppliedMetadata)
+        editor.reload()
+        background.run()
+        assertEquals("Found online", editor.state!!.draft!!.title)
+        assertFalse(editor.state!!.showsAppliedMetadata)
+    }
+
+    // --- After writes an earlier interface began ------------------------------------------------------------
+
+    @Test fun anEditorOpenedDuringAWriteShowsWhatItLeft() {
+        val editor = controller()
+        editor.open(song)
+        background.run()
+        editor.setAdvancedExpanded(true)
+        writeElsewhere("Written meanwhile")
+        editor.followSettled(listOf(other.filePath), listOf(song, other))
+        background.run()
+        assertEquals("Another file", 1, reads)
+        val written = song.copy(title = "Written meanwhile")
+        editor.followSettled(listOf(other.filePath, song.filePath), listOf(other, written))
+        background.run()
+        val shown = editor.state!!
+        assertEquals("Read once for it", 2, reads)
+        assertSame(written, shown.song)
+        assertEquals("Written meanwhile", shown.draft!!.title)
+        assertEquals(fileBaseline, shown.reviewed!!.baseline)
+        assertTrue(shown.isAdvancedExpanded)
+        assertFalse(shown.hasUnsavedChanges || shown.isStale || shown.showsAppliedMetadata)
+
+        editor.followSettled(listOf(song.filePath), listOf(other, written))
+        background.run()
+        assertSame("It shows that already", shown, editor.state)
+    }
+
+    @Test fun whatWasReadDuringAWriteIsReadAgain() {
+        val editor = controller()
+        editor.open(song)
+        writeElsewhere("Written meanwhile")
+        val first = editor.state!!.id
+        editor.followSettled(listOf(song.filePath), emptyList())
+        assertFalse(first == editor.state!!.id)
+        background.run()
+        assertEquals("Written meanwhile", editor.state!!.draft!!.title)
+        editor.requestClose()
+        editor.followSettled(listOf(song.filePath), listOf(song))
+        background.run()
+        assertNull("Nothing is opened by it", editor.state)
+    }
+
+    @Test fun aSettledWriteNeverReplacesOrMisjudgesWhatWasEntered() {
+        val editor = controller()
+        editor.openAndEdit()
+        // Its own file, as it was read: nothing to say about it.
+        editor.followSettled(listOf(song.filePath), listOf(song))
+        background.run()
+        assertFalse(editor.state!!.isStale)
+        writeElsewhere("Written meanwhile")
+        editor.followSettled(listOf(song.filePath), listOf(song))
+        // Entered while the file is read.
+        editor.edit(tags.copy(title = "Edited further"))
+        background.run()
+        assertEquals("Edited further", editor.state!!.draft!!.title)
+        assertTrue(editor.state!!.isStale)
+        editor.save()
+        background.run()
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun anAppliedResultOutlastsTheNewsOfItsOwnWrite() {
+        val editor = controller()
+        editor.open(song)
+        background.run()
+        writeElsewhere("Found online")
+        // As they arrive: first the library's news, then the search's.
+        editor.followSettled(listOf(song.filePath), listOf(song))
+        editor.follow(song, isAppliedOnline = true)
+        background.run()
+        assertTrue(editor.state!!.showsAppliedMetadata)
+        editor.followSettled(listOf(song.filePath), listOf(song))
+        background.run()
+        assertTrue(editor.state!!.showsAppliedMetadata)
     }
 
     @Test fun aWriteThatWasRunningOrDoneIsNeverKept() {

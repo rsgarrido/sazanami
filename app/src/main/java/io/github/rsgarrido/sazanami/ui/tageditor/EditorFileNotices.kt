@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import io.github.rsgarrido.sazanami.R
 
 internal const val ChangedFileCardTag = "metadata_changed_file_card"
+internal const val AppliedMetadataCardTag = "metadata_applied_card"
 
 /** Says that the editor no longer shows what a file holds, and offers to read it again. Nothing is reloaded unasked. */
 @Composable
@@ -51,6 +52,30 @@ internal fun ChangedFileCard(
             Button(onClick = onReload, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.metadata_reload))
             }
+        }
+    }
+}
+
+/** Says that the values shown were written to the file already, so that closing the editor is no way to take them back. */
+@Composable
+internal fun AppliedMetadataCard(modifier: Modifier = Modifier) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(AppliedMetadataCardTag)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.metadata_applied_title),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(stringResource(R.string.metadata_applied_body), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

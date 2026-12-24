@@ -8,6 +8,7 @@ import io.github.rsgarrido.sazanami.online.metadata.FakeOnlineMetadataSource
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.recordingId
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.releaseId
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSelectionShortcut
 import io.github.rsgarrido.sazanami.online.metadataapplication.OnlineMetadataAcknowledgement
 import io.github.rsgarrido.sazanami.online.metadataapplication.OnlineMetadataApplicationOutcome
 import io.github.rsgarrido.sazanami.online.metadataapplication.OnlineMetadataApplicationProblem
@@ -135,6 +136,31 @@ class OnlineMetadataWorkflowTest {
         assertUntouched()
     }
 
+    @Test fun selectingSeveralFieldsIsNoDecisionToWriteThem() = workflowTest {
+        compare()
+        assertTrue("Nothing is selected on entering", comparison.selected.isEmpty())
+        host.selectFields(OnlineMetadataSelectionShortcut.ALL_AVAILABLE)
+        until { it.comparison?.selected?.isNotEmpty() == true }
+        val fields = comparison.selected.map { it.field }
+        assertTrue(ReviewedMetadataField.TITLE in fields && ReviewedMetadataField.ALBUM in fields)
+        assertFalse("Two dates", ReviewedMetadataField.DATE in fields)
+        val confirming = review()
+        assertTrue(confirming.accepted.isEmpty() && !confirming.canConfirm)
+        assertTrue(OnlineMetadataAcknowledgement.REPLACES_SEVERAL_VALUES in confirming.review.required)
+
+        host.selectFields(OnlineMetadataSelectionShortcut.NONE)
+        delay(50)
+        assertSame("Not under a decision", confirming.review.comparison, comparison)
+        host.dismissReview(confirming.review)
+        until { it.write == OnlineMetadataWriteStatus.Idle }
+        host.selectFields(OnlineMetadataSelectionShortcut.NONE)
+        until { it.comparison?.selected?.isEmpty() == true }
+        assertFalse(state!!.canReview)
+        confirm(confirming.review)
+        delay(50)
+        assertUntouched()
+    }
+
     @Test fun confirmingTwiceWritesOnce() = workflowTest(asksForAccess = true) {
         val review = reviewedTitle()
         confirm(review)
@@ -238,6 +264,35 @@ class OnlineMetadataWorkflowTest {
         assertEquals("Offered for recovery", emptyList<Song>() to true, published.last())
         delay(50)
         assertEquals("The editor is not given a file that is not settled", 1, settled.size)
+    }
+
+    @Test fun theEditorIsToldTheResultOfEveryConfirmedWrite() = workflowTest(asksForAccess = true) {
+        val declined = reviewedTitle()
+        host.dismissReview(declined)
+        until { it.write == OnlineMetadataWriteStatus.Idle }
+        delay(50)
+        assertTrue("Nothing was confirmed", ended.isEmpty())
+
+        confirm(review().review)
+        host.takeAccessRequest(untilAsked())
+        host.cancelWrite()
+        untilEnded()
+        env.eventually { ended.toList() == listOf(song to null) }
+
+        host.goBack()
+        until { it.canReview }
+        afterCommit = { throw IOException("Synthetic") }
+        confirm(review().review)
+        untilAsked().let { host.takeAccessRequest(it); host.onAccessResult(it, granted = true) }
+        untilEnded()
+        env.eventually { ended.last() == song to ReviewedTextWriteResult.RESTORED }
+
+        afterCommit = {}
+        confirm(reviewedTitle())
+        untilAsked().let { host.takeAccessRequest(it); host.onAccessResult(it, granted = true) }
+        assertEquals(written, untilEnded().outcome)
+        env.eventually { ended.last() == song to ReviewedTextWriteResult.WRITTEN }
+        assertEquals("Each once", 3, ended.size)
     }
 
     // --- Without the screen -----------------------------------------------------------------------------------

@@ -214,6 +214,8 @@
     <string name="metadata_file_changed_reload_body">This music file was changed outside this editor. Nothing can be saved until you reload it. Reloading shows its current metadata and replaces what you entered here.</string>
     <string name="metadata_files_changed_review_body">Some of these music files changed since you reviewed them. Reload them to continue. The changes you entered are kept for you to review.</string>
     <string name="metadata_reload">Reload</string>
+    <string name="metadata_applied_title">Already saved to the music file</string>
+    <string name="metadata_applied_body">The metadata you selected online was written and checked. There is nothing left to save, and closing the editor doesn\'t undo it.</string>
     <string name="metadata_artwork_choice_lost">The image you chose is no longer available. Choose it again if you still want to use it.</string>
     <string name="metadata_reading">Reading metadata</string>
     <string name="metadata_batch_preparation_failed">Could not prepare the selected metadata.</string>

@@ -22,6 +22,7 @@ import io.github.rsgarrido.sazanami.online.metadata.OnlineDurationEvidence
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataComparer
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataComparison
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataProposal
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSelectionShortcut
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSource
 import io.github.rsgarrido.sazanami.online.metadata.OnlineRecordingMatch
 import io.github.rsgarrido.sazanami.online.metadata.OnlineReleaseMatch
@@ -371,6 +372,18 @@ internal class OnlineMetadataSearchController(
         authorizedSearchLocked() ?: return false
         val shown = (_state.value.comparison as? OnlineMetadataComparisonStatus.Ready)?.comparison ?: return false
         val changed = shown.withSelection(proposal, selected) ?: return false
+        publishLocked { it.copy(comparison = OnlineMetadataComparisonStatus.Ready(changed)) }
+        true
+    }
+
+    /**
+     * Applies [shortcut] to the shown comparison, by the same rules as [setSelected]. Nothing is
+     * written. Returns whether that changed the selection.
+     */
+    fun selectFields(shortcut: OnlineMetadataSelectionShortcut): Boolean = synchronized(lock) {
+        authorizedSearchLocked() ?: return false
+        val shown = (_state.value.comparison as? OnlineMetadataComparisonStatus.Ready)?.comparison ?: return false
+        val changed = shown.withShortcut(shortcut) ?: return false
         publishLocked { it.copy(comparison = OnlineMetadataComparisonStatus.Ready(changed)) }
         true
     }

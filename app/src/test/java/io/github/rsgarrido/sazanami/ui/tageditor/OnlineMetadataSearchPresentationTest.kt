@@ -19,6 +19,7 @@ import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataComparer
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataComparison
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataOrigin
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSelectionShortcut
 import io.github.rsgarrido.sazanami.online.metadata.OnlineRecordingMatch
 import io.github.rsgarrido.sazanami.online.metadata.OnlineReleaseMatch
 import io.github.rsgarrido.sazanami.online.metadata.OnlineTrackMatch
@@ -168,6 +169,12 @@ class OnlineMetadataSearchPresentationTest {
             ),
             remainingLines(conflicting)
         )
+    }
+
+    @Test fun everyShortcutHasItsOwnName() {
+        val names = OnlineMetadataSelectionShortcut.entries.map(::shortcutRes)
+        assertEquals(names.size, names.distinct().size)
+        assertEquals(R.string.online_metadata_select_missing, shortcutRes(OnlineMetadataSelectionShortcut.MISSING))
     }
 
     @Test fun aLeadingTagIsAlwaysDisclosed() {

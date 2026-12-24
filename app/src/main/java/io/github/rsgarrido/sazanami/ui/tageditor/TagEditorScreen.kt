@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,6 +44,10 @@ import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.EditableMetadataField
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.isValidMetadataBpm
+
+internal const val TagEditorCancelTag = "metadata_editor_cancel"
+internal const val TagEditorSaveTag = "metadata_editor_save"
+internal const val TagEditorDoneTag = "metadata_editor_done"
 
 @Composable
 fun TagEditorScreen(
@@ -63,6 +69,8 @@ fun TagEditorScreen(
     isStale: Boolean = false,
     isArtworkChoiceLost: Boolean = false,
     onReloadClick: () -> Unit = {},
+    /** [initialTags] hold metadata just written to the file, and nothing was changed since: there is nothing to save or cancel. */
+    showsAppliedMetadata: Boolean = false,
     /** Other ways to fill in the fields below, given whether these can be edited; nothing where there are none. */
     fieldSources: @Composable (enabled: Boolean) -> Unit = {}
 ) {
@@ -118,6 +126,11 @@ fun TagEditorScreen(
                 onReload = onReloadClick,
                 enabled = !isSaving
             )
+        }
+
+        if (showsAppliedMetadata) {
+            Spacer(modifier = Modifier.height(16.dp))
+            AppliedMetadataCard()
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -353,11 +366,18 @@ fun TagEditorScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        Row {
+        if (showsAppliedMetadata) {
+            Button(
+                onClick = onBackClick,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(TagEditorDoneTag)
+            ) {
+                Text(text = stringResource(R.string.metadata_done))
+            }
+        } else Row {
             OutlinedButton(
                 onClick = onBackClick,
                 enabled = !isSaving,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).testTag(TagEditorCancelTag)
             ) {
                 Text(text = stringResource(R.string.metadata_cancel))
             }
@@ -367,7 +387,7 @@ fun TagEditorScreen(
             Button(
                 onClick = onSaveClick,
                 enabled = canSave,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).testTag(TagEditorSaveTag)
             ) {
                 if (isSaving) {
                     CircularProgressIndicator(

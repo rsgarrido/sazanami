@@ -7,6 +7,7 @@ import io.github.rsgarrido.sazanami.data.ReviewedMetadataField
 import io.github.rsgarrido.sazanami.data.ReviewedTextWriteResult
 import io.github.rsgarrido.sazanami.data.StoredValuePlace
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataProposalStatus
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSelectionShortcut
 import io.github.rsgarrido.sazanami.online.metadata.SyntheticOnlineMetadataSource
 import io.github.rsgarrido.sazanami.online.metadataapplication.OnlineMetadataAcknowledgement
 import io.github.rsgarrido.sazanami.online.metadataapplication.OnlineMetadataApplicationOutcome
@@ -64,6 +65,33 @@ class SyntheticOnlineMetadataFlowTest {
         assertTrue("Not selected", after.valuesOf(ReviewedMetadataField.DATE).isEmpty())
         assertTrue("Lyrics stay", "Kept lyrics" in String(file.readBytes(), Charsets.UTF_8))
         assertEquals(listOf(song), published.single().first)
+    }
+
+    @Test fun whatWasSelectedAtOnceIsWrittenWithEveryWarningAndNothingElse() = metadataWorkflowTest(folder, source, audio = ::flac) {
+        compare(source.recordingId(1), source.releaseId(1), source.trackId(1, 1, 3))
+        assertTrue(comparison.selected.isEmpty())
+        host.selectFields(OnlineMetadataSelectionShortcut.MISSING)
+        until { it.comparison?.selected?.isNotEmpty() == true }
+        assertFalse("The file has an album", comparison.selected.any { it.field == ReviewedMetadataField.ALBUM })
+        host.selectFields(OnlineMetadataSelectionShortcut.ALL_AVAILABLE)
+        until { state -> state.comparison?.selected?.any { it.field == ReviewedMetadataField.ALBUM } == true }
+        assertEquals(
+            // The title and the artist are the same already, and the date is given twice.
+            ReviewedMetadataField.entries - setOf(ReviewedMetadataField.TITLE, ReviewedMetadataField.ARTIST, ReviewedMetadataField.DATE),
+            comparison.selected.map { it.field }
+        )
+        val review = review().review
+        assertEquals(
+            setOf(OnlineMetadataAcknowledgement.REGROUPS_TRACK, OnlineMetadataAcknowledgement.WRITES_SYNTHETIC_DATA), review.required
+        )
+        assertUntouched()
+        confirm(review)
+        assertEquals(ReviewedTextWriteResult.WRITTEN, (untilEnded().outcome as OnlineMetadataApplicationOutcome.Finished).result)
+        val after = read()
+        review.changes.forEach { assertEquals("${it.field}", listOf(it.value), after.valuesOf(it.field)) }
+        assertEquals(listOf("Synthetic Song"), after.valuesOf(ReviewedMetadataField.TITLE))
+        assertTrue("Left to the user", after.valuesOf(ReviewedMetadataField.DATE).isEmpty())
+        assertTrue("Lyrics stay", "Kept lyrics" in String(file.readBytes(), Charsets.UTF_8))
     }
 
     @Test fun aTagBeforeTheFlacStreamIsDisclosedAndStaysAsItIs() = metadataWorkflowTest(

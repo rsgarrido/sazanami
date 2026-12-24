@@ -6,15 +6,21 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -27,6 +33,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
 import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.data.AudioFileBaseline
@@ -59,6 +66,7 @@ import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataComparison
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFeatureAvailability
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataOrigin
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataProposal
+import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSelectionShortcut
 import io.github.rsgarrido.sazanami.online.metadata.OnlineRecordingMatch
 import io.github.rsgarrido.sazanami.online.metadata.OnlineReleaseMatch
 import io.github.rsgarrido.sazanami.online.metadata.OnlineTrackMatch
@@ -211,6 +219,7 @@ class OnlineMetadataSearchScreenTest {
         onSelectTrack = { calls += "track:${it.value}" },
         onBackToTracks = { calls += "toTracks" },
         onSetSelected = { proposal, selected -> calls += "select:${proposal.kind}:$selected" },
+        onSelectFields = { calls += "fields:$it" },
         onReview = { calls += "review" },
         onAcknowledge = { _, acknowledgement, accepted -> calls += "accept:$acknowledgement:$accepted" },
         onConfirm = { calls += "confirm" },
@@ -368,6 +377,59 @@ class OnlineMetadataSearchScreenTest {
         assertDetailSays(text(R.string.online_metadata_note_album))
         detail(OnlineMetadataReviewButtonTag).assertIsEnabled().performClick()
         expectCalls("review")
+    }
+
+    private fun shortcut(shortcut: OnlineMetadataSelectionShortcut) = detail(onlineMetadataShortcutTag(shortcut))
+
+    private fun changesSelected(count: Int) =
+        compose.activity.resources.getQuantityString(R.plurals.online_metadata_selected, count, count)
+
+    @Test fun severalFieldsAreSelectedOnlyWhenAsked() = assertShortcutsAreOffered(OnlineLyricsSearchLayout.COMPACT)
+
+    @Test fun sideBySideSeveralFieldsAreSelectedOnlyWhenAsked() = assertShortcutsAreOffered(OnlineLyricsSearchLayout.EXPANDED)
+
+    @Test fun withLargeTextSeveralFieldsCanBeSelected() = assertShortcutsAreOffered(OnlineLyricsSearchLayout.COMPACT, fontScale = 2f)
+
+    private fun assertShortcutsAreOffered(layout: OnlineLyricsSearchLayout, fontScale: Float = 1f) {
+        show(compared(), layout = layout, fontScale = fontScale)
+        expectCalls()
+        shortcut(OnlineMetadataSelectionShortcut.NONE).assertIsNotEnabled()
+        listOf(OnlineMetadataSelectionShortcut.ALL_AVAILABLE, OnlineMetadataSelectionShortcut.MISSING).forEach {
+            shortcut(it).assertIsEnabled().assertHeightIsAtLeast(48.dp).performClick()
+        }
+        expectCalls("fields:ALL_AVAILABLE", "fields:MISSING")
+        assertDetailSays(text(R.string.online_metadata_select_left_to_user))
+    }
+
+    @Test fun whatWasSelectedAtOnceIsShownCountedAndCanBeCleared() {
+        val all = comparison.withShortcut(OnlineMetadataSelectionShortcut.ALL_AVAILABLE)!!
+        val shown = mutableStateOf(comparison)
+        compose.setContent {
+            MaterialTheme {
+                OnlineMetadataSearchContent(
+                    OnlineMetadataWorkflowState(song, compared(shown.value)), OnlineLyricsSearchLayout.COMPACT, null, actions
+                )
+            }
+        }
+        val announced = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        detail(OnlineMetadataSelectedCountTag).assert(announced).assertTextEquals(changesSelected(0))
+        compose.runOnIdle { shown.value = all }
+        detail(OnlineMetadataSelectedCountTag).assertTextEquals(changesSelected(all.selected.size))
+        shortcut(OnlineMetadataSelectionShortcut.ALL_AVAILABLE).assertIsNotEnabled()
+        shortcut(OnlineMetadataSelectionShortcut.NONE).assertIsEnabled().performClick()
+        expectCalls("fields:NONE")
+        detail(tag(comparison.proposals(ReviewedMetadataField.TITLE).single())).assertIsOn()
+        (comparison.proposals(ReviewedMetadataField.DATE) + comparison.proposals(ReviewedMetadataField.PUBLISHER)).forEach {
+            detail(tag(it)).assertIsOff()
+        }
+        // The track number cannot be read in full, so its total is not filled in beside it either.
+        detail(tag(comparison.proposals(ReviewedMetadataField.TRACK_TOTAL).single())).assertIsOff()
+    }
+
+    @Test fun nothingCanBeSelectedAtOnceWhileADecisionIsMade() {
+        val review = review(comparison.with(ReviewedMetadataField.TITLE))
+        show(compared(review.comparison), OnlineMetadataWriteStatus.Confirming(review))
+        OnlineMetadataSelectionShortcut.entries.forEach { shortcut(it).assertIsNotEnabled() }
     }
 
     // --- Layouts ----------------------------------------------------------------------------------------------

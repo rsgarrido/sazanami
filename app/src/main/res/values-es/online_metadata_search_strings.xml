@@ -132,6 +132,10 @@
         <item quantity="many">%1$d cambios seleccionados</item>
         <item quantity="other">%1$d cambios seleccionados</item>
     </plurals>
+    <string name="online_metadata_select_all">Seleccionar todo lo disponible</string>
+    <string name="online_metadata_select_missing">Seleccionar los campos que faltan</string>
+    <string name="online_metadata_select_none">Borrar selección</string>
+    <string name="online_metadata_select_left_to_user">Quedan para que los decidas tú: los campos con alternativas y los números o totales de pista o disco que podrían no coincidir con el otro valor de tu archivo.</string>
     <string name="online_metadata_review_action">Revisar cambios</string>
     <string name="online_metadata_reviewing">Comprobando la canción…</string>
 

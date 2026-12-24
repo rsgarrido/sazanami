@@ -95,6 +95,7 @@ internal fun MusicMetadataPresentation(
                 isStale = tagEditorState.isStale,
                 isArtworkChoiceLost = tagEditorState.isArtworkChoiceLost,
                 onReloadClick = songTagEditor::reload,
+                showsAppliedMetadata = tagEditorState.showsAppliedMetadata,
                 fieldSources = { enabled -> OnlineMetadataSearchEntry(songTagEditor, enabled) },
                 modifier = screenModifier
             )
