@@ -528,12 +528,12 @@ internal class EmbeddedArtworkResolver(private val context: Context) {
 
     private fun readArtwork(file: File, extension: String): ExtractedArtwork? {
         return try {
-            val audioFile = if (extension.isNotBlank()) {
-                AudioFileIO.readAs(file, extension)
+            val tag = if (extension.isNotBlank()) {
+                MetadataTagIO.readTag(file, extension)
             } else {
-                AudioFileIO.readMagic(file)
+                MetadataTagIO.tagOf(AudioFileIO.readMagic(file))
             }
-            val artwork = audioFile.tag?.firstArtwork ?: return null
+            val artwork = tag?.firstArtwork ?: return null
             val bytes = artwork.binaryData?.takeIf { it.isNotEmpty() } ?: return null
             ExtractedArtwork(bytes, artworkExtension(artwork.mimeType))
         } catch (_: Exception) {

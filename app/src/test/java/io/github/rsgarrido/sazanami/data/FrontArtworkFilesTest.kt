@@ -205,7 +205,7 @@ class FrontArtworkFilesTest {
 
     @Test fun onlyTheReviewedFileIsWritten() {
         val file = mp3()
-        val reviewed = files().reviewed(file).revision
+        val reviewed = files().reviewed(file).baseline.revision
         append(file)
         assertUntouched(FrontArtworkEmbedResult.FILE_CHANGED, file) { embed(file, revision = reviewed) }
 
@@ -232,7 +232,7 @@ class FrontArtworkFilesTest {
 
     @Test fun itWaitsForAnotherMetadataWriteAndThenSeesItsChange() {
         val file = mp3()
-        val reviewed = files().reviewed(file).revision
+        val reviewed = files().reviewed(file).baseline.revision
         var result: FrontArtworkEmbedResult? = null
         val lock = MetadataFileWriteLocks.shared.acquire(file)
         val embedding = lock.use {
@@ -288,7 +288,7 @@ class FrontArtworkFilesTest {
         val file = mp3()
         val dropsPictures = object : EmbeddedLyricsWriteHooks {
             override fun afterStagedWrite(staged: File) {
-                val target = MetadataTagIO.openForWrite(staged)
+                val target = LibraryTagWriter(staged)
                 val tag = target.tag as AbstractID3v2Tag
                 tag.setFrame("APIC", listOf(EmbeddedPictureInventory.id3PictureFrames(tag).first()))
                 target.write()

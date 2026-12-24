@@ -7,7 +7,6 @@ import io.github.rsgarrido.sazanami.R
 import android.os.SystemClock
 import android.content.pm.ApplicationInfo
 import androidx.room.withTransaction
-import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.AlbumArtworkActionOutcome
 import io.github.rsgarrido.sazanami.data.AlbumArtworkAssignment
 import io.github.rsgarrido.sazanami.data.AlbumArtworkChange
@@ -1047,74 +1046,18 @@ class LibraryController(
         reloadSongsAfterFolderChange()
     }
 
-    fun refreshSongsAfterTagEdit(
-        originalSong: Song,
-        editedTags: EditableSongTags
+    /**
+     * Reads the library again after the files of [songs] changed, with their artwork in any case. What
+     * refers to a song by its tags was already updated ([io.github.rsgarrido.sazanami.data.SettledWritePublisher]).
+     */
+    fun refreshEditedSongs(
+        songs: List<Song>,
+        onComplete: (Result<Unit>) -> Unit
     ) {
-        val activePlaylistId = selectedPlaylistId
-        val orderRevision = playlistOrderRevision
-        launchProtectedRefresh { scanToken ->
-            val updatedUserData = withContext(Dispatchers.IO) {
-                favoritesRepository.updateSongReferenceAfterTagEdit(
-                    originalSong = originalSong,
-                    editedTags = editedTags
-                )
-                playlistsRepository.updateSongReferencesAfterTagEdit(
-                    originalSong = originalSong,
-                    editedTags = editedTags
-                )
-                listeningHistoryRepository.updateSongReferenceAfterTagEdit(
-                    originalSong = originalSong,
-                    editedTags = editedTags
-                )
-                favoritesRepository.getFavoriteMembershipKeys() to
-                        getPlaylistsWithSmartMembership()
-            }
-            val updatedFavoriteMembershipKeys = updatedUserData.first
-            val updatedPlaylists = updatedUserData.second
-
-            val updatedSelectedPlaylistSongs = activePlaylistId?.let { playlistId ->
-                getResolvedPlaylistSongs(playlistId)
-            }
-
-            val libraryData = withContext(Dispatchers.IO) {
-                scanFreshLibraryAndUpdateCache(
-                    folderSelection = folderSelection,
-                    forceArtworkRefreshIds = setOf(originalSong.id),
-                    scanToken = scanToken
-                )
-            }
-
-            if (!permissionGate.isCurrent(scanToken)) return@launchProtectedRefresh
-            favoriteMembershipKeys = updatedFavoriteMembershipKeys
-            playlists = updatedPlaylists
-
-            if (updatedSelectedPlaylistSongs != null && selectedPlaylistId == activePlaylistId &&
-                isCurrentPlaylistOrder(orderRevision)
-            ) {
-                selectedPlaylistSongs = updatedSelectedPlaylistSongs
-            }
-            publishLibraryData(libraryData, reconcilePlayback = true)
-        }
-    }
-
-    fun refreshSongsAfterBatchEdit(
-        editedSongs: List<Pair<Song, EditableSongTags>>,
-        onComplete: (Result<Unit>) -> Unit = {}
-    ) {
-        if (editedSongs.isEmpty()) {
-            onComplete(Result.success(Unit))
-            return
-        }
         val activePlaylistId = selectedPlaylistId
         val orderRevision = playlistOrderRevision
         launchProtectedRefresh(onComplete = onComplete) { scanToken ->
             val updatedUserData = withContext(Dispatchers.IO) {
-                editedSongs.forEach { (originalSong, editedTags) ->
-                    favoritesRepository.updateSongReferenceAfterTagEdit(originalSong, editedTags)
-                    playlistsRepository.updateSongReferencesAfterTagEdit(originalSong, editedTags)
-                    listeningHistoryRepository.updateSongReferenceAfterTagEdit(originalSong, editedTags)
-                }
                 favoritesRepository.getFavoriteMembershipKeys() to
                     getPlaylistsWithSmartMembership()
             }
@@ -1126,12 +1069,12 @@ class LibraryController(
             val libraryData = withContext(Dispatchers.IO) {
                 scanFreshLibraryAndUpdateCache(
                     folderSelection = folderSelection,
-                    forceArtworkRefreshIds = editedSongs.mapTo(mutableSetOf()) { it.first.id },
+                    forceArtworkRefreshIds = songs.mapTo(mutableSetOf(), Song::id),
                     scanToken = scanToken
                 )
             }
             if (!permissionGate.isCurrent(scanToken)) {
-                throw CancellationException("Library access changed during batch refresh.")
+                throw CancellationException("Library access changed during the refresh.")
             }
             favoriteMembershipKeys = updatedUserData.first
             playlists = updatedUserData.second

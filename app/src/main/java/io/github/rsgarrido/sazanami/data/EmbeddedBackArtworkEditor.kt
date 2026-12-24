@@ -96,10 +96,11 @@ internal object EmbeddedBackArtworkEditor {
     private const val FLAC_INDEXED_COLOUR_COUNT = 0
 
     /**
-     * What a back cover would replace in [file], or why it can have none. Reads the file only.
+     * What a back cover would replace in [file], or why it can have none. Reads the file only, and
+     * its tag once: [onPlaced] receives that tag if there is a place for one.
      * Throws [AudioContainerMismatchException] when it is not the container its extension names.
      */
-    fun plan(file: File): BackArtworkPlan {
+    fun plan(file: File, onPlaced: (Tag) -> Unit = {}): BackArtworkPlan {
         val kind = AudioContainerKind.forExtension(file.extension)
             ?.takeIf { ArtworkMetadataFileWriter.supportsBackCover(file.extension) }
             ?: return BackArtworkPlan.Refuse(FrontArtworkRefusal.SELECTIVE_EDIT_UNSUPPORTED)
@@ -110,6 +111,7 @@ internal object EmbeddedBackArtworkEditor {
         }
         if (tag == null) return BackArtworkPlan.Refuse(FrontArtworkRefusal.NO_FRONT_COVER)
         return planBackArtwork(EmbeddedPictureInventory.formatOf(tag), EmbeddedPictureInventory.list(tag))
+            .also { if (it is BackArtworkPlan.Place) onPlaced(tag) }
     }
 
     /** Changes [tag] in memory. The caller has made sure it lacks no picture of its file ([EmbeddedPictureSafeguard]). */

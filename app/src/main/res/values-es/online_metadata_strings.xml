@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Applying selected online metadata to one music file: what to accept, why a field is unavailable, and what became of it. -->
+    <string name="online_metadata_accept_regroup">La biblioteca podría mostrar esta canción en otro álbum o con otro artista que el resto de su álbum</string>
+    <string name="online_metadata_accept_replace_several">Reemplazar todos los valores que tiene el archivo en los campos elegidos, incluidos los adicionales que se muestran</string>
+    <string name="online_metadata_accept_synthetic">Estos valores son datos de prueba ficticios. Se escribirán en el archivo de música real, y Sazanami no podrá identificarlos ni quitarlos de forma fiable después</string>
+    <string name="online_metadata_field_unsupported">El formato de este archivo no admite este campo.</string>
+    <string name="online_metadata_field_separator">Este valor contiene un punto y coma, que se leería como varios valores.</string>
+    <string name="online_metadata_field_white_space">Este valor empieza o termina con un espacio, que no se puede conservar.</string>
+    <string name="online_metadata_field_date_precision">La etiqueta de este archivo no puede guardar una fecha con esta precisión.</string>
+    <string name="online_metadata_field_not_storable">La etiqueta de este archivo no puede guardar este valor exactamente.</string>
+    <string name="online_metadata_field_unreadable">Una parte de lo que tiene este archivo en este campo no se puede leer, así que no se puede reemplazar aquí.</string>
+    <string name="online_metadata_field_loses_pair">Este archivo guarda juntos el número y el total de forma que cambiar uno haría perder el otro.</string>
+    <string name="online_metadata_written">Los metadatos seleccionados se guardaron y verificaron.</string>
+    <string name="online_metadata_unchanged">El archivo ya tiene estos valores, así que no se modificó.</string>
+    <string name="online_metadata_missing">No se encontró el archivo de música. No se guardó nada.</string>
+    <string name="online_metadata_file_changed">Este archivo cambió después de comparar sus metadatos, así que no se guardó nada. Vuelve a compararlo para continuar.</string>
+    <string name="online_metadata_no_write_access">No se pudo abrir el archivo de música para escribir. No se guardó nada.</string>
+    <string name="online_metadata_problem_not_authorized">Se desactivaron los metadatos en línea. El archivo de música no se modificó. Si los activas de nuevo, hace falta otra búsqueda.</string>
+    <string name="online_metadata_problem_source">Los valores de esta fuente no se pueden guardar en archivos de música en esta versión de Sazanami. El archivo de música no se modificó.</string>
+    <string name="online_metadata_problem_stale">Esta revisión ya no es vigente. El archivo de música no se modificó. Vuelve a revisar los cambios seleccionados.</string>
+    <string name="online_metadata_problem_nothing_selected">No hay ningún cambio seleccionado.</string>
+    <string name="online_metadata_problem_track_changed">Esta canción o su archivo cambió en tu biblioteca. No se guardó nada. Vuelve a compararla para continuar.</string>
+    <string name="online_metadata_problem_busy">Todavía se está guardando un cambio. Inténtalo de nuevo en un momento.</string>
+    <string name="online_metadata_problem_declined">No se dio permiso para modificar el archivo. El archivo de música no se modificó.</string>
+    <string name="online_metadata_problem_request_failed">No se pudo pedir permiso para modificar el archivo. El archivo de música no se modificó.</string>
+    <string name="online_metadata_problem_cancelled">Cancelado. El archivo de música no se modificó.</string>
+    <string name="online_metadata_problem_failed">Algo salió mal. El archivo de música no se modificó. Inténtalo de nuevo.</string>
+    <string name="online_metadata_library_pending">Todavía no se pudo actualizar la biblioteca, que podría seguir mostrando los metadatos anteriores.</string>
+</resources>

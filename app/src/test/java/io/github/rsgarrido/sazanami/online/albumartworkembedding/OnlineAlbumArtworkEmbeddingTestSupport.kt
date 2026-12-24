@@ -1,6 +1,8 @@
 package io.github.rsgarrido.sazanami.online.albumartworkembedding
 
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingReview
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import io.github.rsgarrido.sazanami.data.AudioFileBaseline
 import io.github.rsgarrido.sazanami.data.AudioFileRevision
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteGuard
 import io.github.rsgarrido.sazanami.data.FrontArtworkEmbedResult
@@ -8,8 +10,13 @@ import io.github.rsgarrido.sazanami.data.FrontArtworkFiles
 import io.github.rsgarrido.sazanami.data.FrontArtworkImageData
 import io.github.rsgarrido.sazanami.data.FrontArtworkInspection
 import io.github.rsgarrido.sazanami.data.Song
+import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkPreview
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+
+/** The session's preview that a review of an online image is about. */
+internal val AlbumArtworkEmbeddingReview.preview: OnlineAlbumArtworkPreview
+    get() = (source as OnlineAlbumArtworkPreviewSource).preview
 
 /**
  * Music files that exist only as records. A write honours its guard as the real one does: asked
@@ -40,8 +47,9 @@ internal class FakeFrontArtworkFiles : FrontArtworkFiles {
         song: Song,
         side: AlbumArtworkSide,
         artwork: FrontArtworkImageData,
-        reviewed: AudioFileRevision,
-        guard: EmbeddedLyricsWriteGuard
+        reviewed: AudioFileBaseline,
+        guard: EmbeddedLyricsWriteGuard,
+        onSettled: (AudioFileBaseline) -> Unit
     ): FrontArtworkEmbedResult {
         asked += song.id
         sides += side
@@ -50,11 +58,16 @@ internal class FakeFrontArtworkFiles : FrontArtworkFiles {
         if (!guard.beginCommit()) return FrontArtworkEmbedResult.CANCELLED
         committed += song.id to artwork
         whileCommitting(song)
-        return results[song.id] ?: FrontArtworkEmbedResult.WRITTEN
+        val result = results[song.id] ?: FrontArtworkEmbedResult.WRITTEN
+        if (result == FrontArtworkEmbedResult.WRITTEN || result == FrontArtworkEmbedResult.RESTORED) onSettled(settled)
+        return result
     }
 
     companion object {
+        /** What a write or a restoration reports to have left behind. */
+        val settled = AudioFileBaseline(AudioFileRevision(2L, 2L), contentSha256 = "written")
+
         fun writable(hasFrontCover: Boolean, hasBackCover: Boolean = false) =
-            FrontArtworkInspection.Writable(AudioFileRevision(1L, 1L), hasFrontCover, hasBackCover)
+            FrontArtworkInspection.Writable(AudioFileBaseline(AudioFileRevision(1L, 1L)), hasFrontCover, hasBackCover)
     }
 }

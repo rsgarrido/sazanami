@@ -1,6 +1,7 @@
 package io.github.rsgarrido.sazanami.online.albumartworkworkflow
 
 import androidx.compose.ui.graphics.ImageBitmap
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkClosedEmbedding
 import io.github.rsgarrido.sazanami.data.AlbumArtworkAssignment
 import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.identityOf
 import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.song
@@ -72,7 +73,7 @@ internal class AlbumArtworkWorkflowFixture(
     val current: OnlineAlbumArtworkWorkflowState? get() = workflow?.state?.value
 
     /** Results left by a search that ended, as the last step left them. */
-    val closedEmbedding: OnlineAlbumArtworkClosedEmbedding? get() = workflow?.closedEmbedding?.value
+    val closedEmbedding: AlbumArtworkClosedEmbedding? get() = workflow?.closedEmbedding?.value
 
     /** Whether this "device" can display what was downloaded. */
     @Volatile var decodes = true

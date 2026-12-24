@@ -5,4 +5,9 @@
     <string name="file_recovery_artwork_interrupted">Saving a change to this music file\'s artwork was interrupted, so the file may be incomplete. Sazanami kept a copy of the original file. Restoring writes that copy back into the music file.</string>
     <string name="file_recovery_artwork_restore_detail">The music file will be replaced with the copy Sazanami kept of the original. The artwork and tag changes made by the interrupted save will be removed.</string>
     <string name="file_recovery_artwork_already_written">The music file already contains the completed, verified artwork change. Nothing needed restoring.</string>
+    <!-- Recovery of an interrupted metadata edit that changed text only (journaled write). -->
+    <string name="file_recovery_metadata_title">Interrupted tag change</string>
+    <string name="file_recovery_metadata_interrupted">Saving a change to this music file\'s tags was interrupted, so the file may be incomplete. Sazanami kept a copy of the original file. Restoring writes that copy back into the music file.</string>
+    <string name="file_recovery_metadata_restore_detail">The music file will be replaced with the copy Sazanami kept of the original. The tag changes made by the interrupted save will be removed.</string>
+    <string name="file_recovery_metadata_already_written">The music file already contains the completed, verified tag change. Nothing needed restoring.</string>
 </resources>

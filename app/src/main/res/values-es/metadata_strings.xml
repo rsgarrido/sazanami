@@ -204,11 +204,13 @@
     <string name="metadata_extension_unsupported">La edición de etiquetas no está disponible para archivos .%1$s.</string>
     <string name="metadata_artwork_unreadable">No se pudo leer la portada seleccionada.</string>
     <string name="metadata_artwork_preparation_failed">No se pudo preparar la portada seleccionada.</string>
-    <string name="metadata_tags_unverified">Se escribieron las etiquetas, pero no se pudieron verificar los valores guardados.</string>
     <string name="metadata_artwork_unverified">No se pudo verificar la portada guardada.</string>
     <string name="metadata_artwork_ambiguous">No se puede distinguir la portada de este archivo de sus otras imágenes incrustadas, así que no se guardó nada. Se conservaron sus imágenes.</string>
     <string name="metadata_artwork_existing_unreadable">No se puede leer una parte de los metadatos de este archivo, que podría incluir una imagen, y podría perderse, así que no se guardó nada. El archivo de música no se modificó.</string>
-    <string name="metadata_artwork_format_unsupported">Todavía no se puede cambiar la portada de forma segura en este formato de archivo, así que no se guardó nada. Puedes seguir editando sus etiquetas de texto.</string>
+    <string name="metadata_artwork_format_unsupported">No se puede cambiar la portada de forma segura en este archivo, así que no se guardó nada. Es posible que aún puedas editar sus etiquetas de texto.</string>
+    <string name="metadata_text_layout_unsupported">Sazanami no puede confirmar que el audio y las demás etiquetas de este archivo se conservarían sin cambios, así que no se guardó nada. El archivo de música no se modificó.</string>
+    <string name="metadata_value_not_storable">Las etiquetas de este archivo no pueden guardar uno de estos valores exactamente como lo escribiste, así que no se guardó nada. El archivo de música no se modificó.</string>
+    <string name="metadata_extension_mismatch">Este archivo tiene la extensión .%1$s, pero su contenido es %2$s, así que no se guardó nada. El archivo de música no se modificó ni se cambió de nombre.</string>
     <string name="metadata_artwork_in_use">Esta canción se está reproduciendo, está en pausa o cargada para reproducirse, así que no se guardó nada. Detén la reproducción o reproduce otra canción y vuelve a intentarlo.</string>
     <string name="metadata_artwork_not_verified">No se pudo verificar el cambio en una copia privada del archivo, así que no se guardó nada. El archivo de música no se modificó.</string>
     <string name="metadata_artwork_not_saved">No se pudo preparar el cambio, así que no se guardó nada. El archivo de música no se modificó. Vuelve a intentarlo.</string>
@@ -218,4 +220,16 @@
     <string name="metadata_status_restored">Error — original restaurado y verificado</string>
     <string name="metadata_tag_write_failed">No se pudieron guardar los cambios en este archivo de audio.</string>
     <string name="metadata_recovery_pending">Una escritura anterior en este archivo de audio se interrumpió y aún no está resuelta. Restaura, exporta o descarta su copia guardada antes de editar este archivo.</string>
+    <string name="metadata_file_changed">El archivo cambió después de abrirlo aquí, así que no se guardó nada. Vuelve a cargarlo y revisa sus metadatos actuales.</string>
+    <string name="metadata_file_changed_title">El archivo cambió</string>
+    <string name="metadata_file_changed_reload_body">Este archivo de música se modificó fuera de este editor. No se puede guardar nada hasta que lo vuelvas a cargar. Al hacerlo se muestran sus metadatos actuales y se reemplaza lo que ingresaste aquí.</string>
+    <string name="metadata_files_changed_review_body">Algunos de estos archivos de música cambiaron desde que los revisaste. Vuelve a cargarlos para continuar. Los cambios que ingresaste se conservan para que los revises.</string>
+    <string name="metadata_reload">Volver a cargar</string>
+    <string name="metadata_applied_title">Ya está guardado en el archivo de música</string>
+    <string name="metadata_applied_body">Los metadatos que seleccionaste en línea se escribieron y se comprobaron. No queda nada por guardar, y cerrar el editor no los deshace.</string>
+    <string name="metadata_artwork_choice_lost">La imagen que elegiste ya no está disponible. Elígela de nuevo si todavía quieres usarla.</string>
+    <string name="metadata_reading">Leyendo metadatos</string>
+    <string name="metadata_batch_preparation_failed">No se pudieron preparar los metadatos seleccionados.</string>
+    <string name="metadata_batch_changed_detail">Algunos archivos cambiaron después de que los revisaste, así que se dejaron como están. Revisa sus metadatos actuales antes de volver a aplicar los cambios.</string>
+    <string name="metadata_review_changed">Revisar archivos modificados</string>
 </resources>

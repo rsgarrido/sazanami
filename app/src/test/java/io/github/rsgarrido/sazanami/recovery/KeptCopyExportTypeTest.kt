@@ -26,10 +26,13 @@ class KeptCopyExportTypeTest {
             "/music/a.mp3" to "audio/mpeg",
             "/music/a.flac" to "audio/flac",
             "/music/a.m4a" to "audio/mp4",
+            "/music/a.m4b" to "audio/mp4",
             "/music/a.wav" to "audio/x-wav",
             "/music/a.AIFF" to "audio/x-aiff",
             "/music/a.aif" to "audio/x-aiff",
+            "/music/a.aifc" to "audio/x-aiff",
             "/music/a.ogg" to "audio/ogg",
+            "/music/a.oga" to "audio/ogg",
             "/music/a.wma" to "application/octet-stream"
         ).forEach { (path, type) -> assertEquals(path, type, item(path).exportMimeType()) }
     }

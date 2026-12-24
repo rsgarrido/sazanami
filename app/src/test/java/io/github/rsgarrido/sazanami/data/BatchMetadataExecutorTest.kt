@@ -328,7 +328,7 @@ class BatchMetadataExecutorTest {
                 ?: BatchTargetResolution.Missing("missing")
         },
         capabilityReader = BatchCapabilityReader(capabilities),
-        writer = BatchTargetPatchWriter(writer)
+        writer = BatchTargetPatchWriter { _, song, edits, artworkEdit -> writer(song, edits, artworkEdit) }
     )
 
     private fun plan(

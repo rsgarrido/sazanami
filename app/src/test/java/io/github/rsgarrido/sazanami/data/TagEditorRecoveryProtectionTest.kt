@@ -14,7 +14,7 @@ import org.junit.rules.TemporaryFolder
 import org.mockito.Mockito.mock
 
 /**
- * In-app metadata edits leave a file with an unresolved interrupted lyrics write untouched, and
+ * In-app metadata edits leave a file with an unresolved interrupted write untouched, and
  * edit every other file as before. Generated fixtures in a temporary folder only.
  */
 class TagEditorRecoveryProtectionTest {
@@ -27,7 +27,10 @@ class TagEditorRecoveryProtectionTest {
     @Before fun setUp() {
         music = temporary.newFolder("music")
         work = temporary.newFolder("work")
-        repository = TagEditorRepository(EmbeddedLyricsRecovery(work, MetadataFileWriteLocks())::isPending)
+        repository = TagEditorRepository(
+            EmbeddedLyricsRecovery(work, MetadataFileWriteLocks())::isPending,
+            ArtworkMetadataFileWriter(work, playback = PlaybackFileUsage())
+        )
     }
 
     /** Leaves an unresolved journal for [file], as an interrupted lyrics write would. */
@@ -61,18 +64,19 @@ class TagEditorRecoveryProtectionTest {
     private fun titleEdit(repository: TagEditorRepository, file: File) =
         repository.readTags(song(file)).copy(title = "Edited")
 
+    private fun save(repository: TagEditorRepository, file: File, tags: EditableSongTags) =
+        repository.writeTagsAndArtwork(mock(Context::class.java), song(file), tags, artworkUri = null)
+
     @Test fun aFileWithPendingRecoveryIsNotEditedAndTheReasonIsDistinct() {
         val file = LyricsAudioFixtures.mp3(music)
         val before = file.readBytes()
         pendingRecoveryFor(file)
 
-        val single = repository.writeTags(song(file), edit)
-        val withArtwork = repository.writeTagsAndArtwork(mock(Context::class.java), song(file), edit, artworkUri = null)
+        val single = save(repository, file, edit)
         val batch = repository.writeExplicitMetadataPatch(mock(Context::class.java), song(file), emptyMap(), BatchArtworkExecutionEdit.Untouched)
 
         assertEquals(TagEditorOutcome.RECOVERY_PENDING, single.outcome)
         assertFalse(single.wasSuccessful)
-        assertEquals(TagEditorOutcome.RECOVERY_PENDING, withArtwork.outcome)
         assertFalse(batch.wasSuccessful)
         assertEquals(ExplicitPatchFailureKind.RECOVERY_PENDING, batch.failureKind)
         assertArrayEquals(before, file.readBytes())
@@ -85,7 +89,7 @@ class TagEditorRecoveryProtectionTest {
         val other = LyricsAudioFixtures.mp3(music, name = "other.mp3")
         pendingRecoveryFor(blocked)
 
-        val result = repository.writeTags(song(other), titleEdit(repository, other))
+        val result = save(repository, other, titleEdit(repository, other))
 
         assertTrue(result.outcome.name, result.wasSuccessful)
         val tag = MetadataTagIO.readTag(other, "mp3")!!
@@ -97,11 +101,20 @@ class TagEditorRecoveryProtectionTest {
         assertEquals("A comment that must survive", value(org.jaudiotagger.tag.FieldKey.COMMENT))
     }
 
-    @Test fun withoutRecoveryInformationNothingChanges() {
+    @Test fun withoutTheJournaledWriterNothingIsEverWritten() {
         val file = LyricsAudioFixtures.mp3(music)
-        val plain = TagEditorRepository()
-        val result = plain.writeTags(song(file), titleEdit(plain, file))
-        assertTrue(result.outcome.name, result.wasSuccessful)
-        assertEquals("Edited", MetadataTagIO.readTag(file, "mp3")!!.getFirst(org.jaudiotagger.tag.FieldKey.TITLE))
+        val before = file.readBytes()
+        val reader = TagEditorRepository()
+
+        val single = save(reader, file, titleEdit(reader, file))
+        val batch = reader.writeExplicitMetadataPatch(
+            mock(Context::class.java), song(file),
+            mapOf(org.jaudiotagger.tag.FieldKey.TITLE to MetadataTextEdit(listOf("Edited"))), BatchArtworkExecutionEdit.Untouched
+        )
+
+        assertEquals(TagEditorOutcome.ARTWORK_NOT_SAVED, single.outcome)
+        assertFalse(single.wasSuccessful)
+        assertFalse(batch.wasSuccessful)
+        assertArrayEquals(before, file.readBytes())
     }
 }

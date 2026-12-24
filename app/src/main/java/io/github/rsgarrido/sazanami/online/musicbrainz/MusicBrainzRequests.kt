@@ -21,16 +21,24 @@ object MusicBrainzRequests {
     const val MAX_SEARCH_LIMIT = 25
     const val DEFAULT_SEARCH_LIMIT = 10
 
+    /** Pages are never asked for beyond this many records: nobody chooses among more. */
+    const val MAX_PAGE_OFFSET = 500
+
     internal const val QUERY = "query"
     internal const val LIMIT = "limit"
+    internal const val OFFSET = "offset"
     internal const val FORMAT = "fmt"
     internal const val INCLUDE = "inc"
     internal const val FORMAT_JSON = "json"
     internal const val URL_RELATIONSHIPS = "url-rels"
     /** Space-separated (MusicBrainz documents '+', the same character in a query). No recordings. */
     internal const val RELEASE_DETAILS = "artist-credits labels media release-groups"
+    internal const val RELEASE_TRACKS = "recordings $RELEASE_DETAILS"
     internal const val RELEASE_FIELD = "release"
     internal const val ARTIST_FIELD = "artist"
+    internal const val RECORDING_FIELD = "recording"
+    /** The parameter naming the recording whose releases are browsed. */
+    internal const val RECORDING = "recording"
 
     /** Characters with a meaning in the Lucene query syntax MusicBrainz search uses. */
     private const val SYNTAX_CHARACTERS = "+-&|!(){}[]^\"~*?:\\/"
@@ -118,10 +126,95 @@ object MusicBrainzRequests {
         )
     }
 
-    /** Each value is one quoted phrase of its own field, so it cannot name fields or operators. */
+    /**
+     * Searches recordings by title, credited artist and, unless blank, the title of a release they
+     * are on; all must match. As with releases, exactly what was asked is sent, and a placeholder
+     * is refused. The track's duration is never part of it. [offset] continues an earlier search.
+     */
+    fun searchRecordings(
+        feature: OnlineFeature,
+        query: MusicBrainzRecordingSearchQuery,
+        offset: Int = 0
+    ): OnlineCatalogRequest {
+        requireMetadataFeature(feature)
+        val title = query.title.trim()
+        val artist = query.artist.trim()
+        val album = query.album?.trim()?.takeUnless { it.isEmpty() }
+        val problem = textProblem(title)
+            ?: textProblem(artist)
+            ?: album?.let(::textProblem)
+            ?: OnlineCatalogQueryProblem.MISSING_SEARCH_TEXT.takeIf {
+                MusicBrainzRecordingText.isUnknownTitle(title) || MusicBrainzReleaseText.isUnknownArtist(artist) ||
+                    (album != null && MusicBrainzReleaseText.isUnknownTitle(album))
+            }
+            ?: limitProblem(query.limit)
+            ?: offsetProblem(offset)
+        if (problem != null) return OnlineCatalogRequest.Invalid(problem)
+        return OnlineCatalogRequest.Valid(
+            request(
+                feature = feature,
+                endpointPolicy = MusicBrainzProvider.recordingSearchEndpoints,
+                path = MusicBrainzProvider.RECORDING_PATH,
+                parameters = listOf(
+                    QUERY to recordingQuery(title, artist, album),
+                    LIMIT to query.limit.toString(),
+                    OFFSET to offset.toString(),
+                    FORMAT to FORMAT_JSON
+                ),
+                maxResponseBytes = MusicBrainzProvider.MAX_RECORDING_SEARCH_RESPONSE_BYTES
+            )
+        )
+    }
+
+    /** One page of the releases that [recording], which the user chose, is on. */
+    fun browseReleases(
+        feature: OnlineFeature,
+        recording: MusicBrainzId,
+        offset: Int = 0,
+        limit: Int = MAX_SEARCH_LIMIT
+    ): OnlineCatalogRequest {
+        requireMetadataFeature(feature)
+        (limitProblem(limit) ?: offsetProblem(offset))?.let { return OnlineCatalogRequest.Invalid(it) }
+        return OnlineCatalogRequest.Valid(
+            request(
+                feature = feature,
+                endpointPolicy = MusicBrainzProvider.releaseBrowseEndpoints,
+                path = MusicBrainzProvider.RELEASE_PATH,
+                parameters = listOf(
+                    RECORDING to recording.value,
+                    INCLUDE to RELEASE_DETAILS,
+                    LIMIT to limit.toString(),
+                    OFFSET to offset.toString(),
+                    FORMAT to FORMAT_JSON
+                ),
+                maxResponseBytes = MusicBrainzProvider.MAX_LOOKUP_RESPONSE_BYTES
+            )
+        )
+    }
+
+    /** One release the user chose, with every track on it. */
+    fun lookupReleaseTracks(feature: OnlineFeature, release: MusicBrainzId): OnlineCatalogRequest {
+        requireMetadataFeature(feature)
+        return OnlineCatalogRequest.Valid(
+            request(
+                feature = feature,
+                endpointPolicy = MusicBrainzProvider.releaseTracksEndpoints,
+                path = "${MusicBrainzProvider.RELEASE_PATH}/${release.value}",
+                parameters = listOf(INCLUDE to RELEASE_TRACKS, FORMAT to FORMAT_JSON),
+                maxResponseBytes = MusicBrainzProvider.MAX_TRACKS_RESPONSE_BYTES
+            )
+        )
+    }
+
     internal fun releaseQuery(title: String, artist: String?): String =
-        listOfNotNull(RELEASE_FIELD to title, artist?.let { ARTIST_FIELD to it })
-            .joinToString(" AND ") { (field, text) -> "$field:\"${escaped(text)}\"" }
+        phrases(RELEASE_FIELD to title, ARTIST_FIELD to artist)
+
+    internal fun recordingQuery(title: String, artist: String, album: String?): String =
+        phrases(RECORDING_FIELD to title, ARTIST_FIELD to artist, RELEASE_FIELD to album)
+
+    /** Each value is one quoted phrase of its own field, so it cannot name fields or operators. */
+    private fun phrases(vararg fields: Pair<String, String?>): String =
+        fields.mapNotNull { (field, text) -> text?.let { "$field:\"${escaped(it)}\"" } }.joinToString(" AND ")
 
     /**
      * Plain search terms: every syntax character is escaped and uppercase operator words are
@@ -151,11 +244,17 @@ object MusicBrainzRequests {
     private fun limitProblem(limit: Int): OnlineCatalogQueryProblem? =
         OnlineCatalogQueryProblem.INVALID_LIMIT.takeIf { limit !in MIN_SEARCH_LIMIT..MAX_SEARCH_LIMIT }
 
+    private fun offsetProblem(offset: Int): OnlineCatalogQueryProblem? =
+        OnlineCatalogQueryProblem.INVALID_LIMIT.takeIf { offset !in 0..MAX_PAGE_OFFSET }
+
     private fun requireArtistFeature(feature: OnlineFeature) =
         require(feature in MusicBrainzProvider.ARTIST_FEATURES) { "Not a feature that looks up artists" }
 
     private fun requireReleaseFeature(feature: OnlineFeature) =
         require(feature in MusicBrainzProvider.RELEASE_FEATURES) { "Not a feature that looks up releases" }
+
+    private fun requireMetadataFeature(feature: OnlineFeature) =
+        require(feature in MusicBrainzProvider.METADATA_FEATURES) { "Not a feature that looks up metadata" }
 
     private fun request(
         feature: OnlineFeature,

@@ -5,4 +5,9 @@
     <string name="file_recovery_artwork_interrupted">O salvamento de uma alteração na capa deste arquivo de música foi interrompido, então o arquivo pode estar incompleto. O Sazanami manteve uma cópia do arquivo original. Restaurar grava essa cópia de volta no arquivo de música.</string>
     <string name="file_recovery_artwork_restore_detail">O arquivo de música será substituído pela cópia do original mantida pelo Sazanami. As alterações de capa e tags do salvamento interrompido serão removidas.</string>
     <string name="file_recovery_artwork_already_written">O arquivo de música já contém a alteração de capa concluída e verificada. Não foi necessário restaurar nada.</string>
+    <!-- Recovery of an interrupted metadata edit that changed text only (journaled write). -->
+    <string name="file_recovery_metadata_title">Alteração de tags interrompida</string>
+    <string name="file_recovery_metadata_interrupted">O salvamento de uma alteração nas tags deste arquivo de música foi interrompido, então o arquivo pode estar incompleto. O Sazanami manteve uma cópia do arquivo original. Restaurar grava essa cópia de volta no arquivo de música.</string>
+    <string name="file_recovery_metadata_restore_detail">O arquivo de música será substituído pela cópia do original mantida pelo Sazanami. As alterações de tags do salvamento interrompido serão removidas.</string>
+    <string name="file_recovery_metadata_already_written">O arquivo de música já contém a alteração de tags concluída e verificada. Não foi necessário restaurar nada.</string>
 </resources>

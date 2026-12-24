@@ -14,19 +14,15 @@ import org.jaudiotagger.tag.id3.AbstractID3v2Frame
 import org.jaudiotagger.tag.id3.AbstractID3v2Tag
 import org.jaudiotagger.tag.id3.ID3v1Tag
 import org.jaudiotagger.tag.id3.ID3v22Tag
-import org.jaudiotagger.tag.id3.ID3v23Frame
 import org.jaudiotagger.tag.id3.ID3v23Tag
-import org.jaudiotagger.tag.id3.ID3v24Frame
 import org.jaudiotagger.tag.id3.ID3v24Tag
 import org.jaudiotagger.tag.id3.framebody.FrameBodyUSLT
-import org.jaudiotagger.tag.id3.valuepair.TextEncoding
 import org.jaudiotagger.tag.mp4.Mp4Tag
-import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTagField
 import org.jaudiotagger.tag.wav.WavTag
 
 /**
  * Containers lyrics can be written into. Each one is supported on its own evidence: its tag
- * representation, the existing writer ([MetadataTagIO]) and a structural check of what must stay
+ * representation, a writer that keeps the rest of the tag and a structural check of what must stay
  * intact ([AudioContainerLayout]). Formats the tag editor writes are not supported here merely
  * because a generic lyrics field exists:
  *
@@ -35,7 +31,7 @@ import org.jaudiotagger.tag.wav.WavTag
  * - WAV: lyrics live only in an ID3 chunk, and the shared save option also rewrites (or creates)
  *   the RIFF INFO chunk, so the change would not be lyrics-only.
  * - AIFF: lyrics live in an ID3 chunk the writer may relocate; there is no chunk-level check yet.
- * - M4B/M4P: audiobook and protected media are left alone.
+ * - M4P: protected media is left alone.
  */
 internal enum class EmbeddedLyricsFileFormat(
     val extensions: Set<String>,
@@ -43,7 +39,7 @@ internal enum class EmbeddedLyricsFileFormat(
 ) {
     MP3(setOf("mp3"), EmbeddedLyricsRepresentation.ID3_USLT),
     FLAC(setOf("flac"), EmbeddedLyricsRepresentation.VORBIS_COMMENT),
-    MP4(setOf("m4a", "mp4"), EmbeddedLyricsRepresentation.MP4_ATOM);
+    MP4(setOf("m4a", "mp4", "m4b"), EmbeddedLyricsRepresentation.MP4_ATOM);
 
     companion object {
         fun forExtension(extension: String): EmbeddedLyricsFileFormat? {
@@ -57,6 +53,8 @@ internal enum class EmbeddedLyricsFileFormat(
 enum class EmbeddedLyricsWriteProblem {
     /** The container, tag version or extension is not supported for lyrics writing. */
     UNSUPPORTED_FORMAT,
+    /** The file is certainly not the container its extension names ([DetectedAudioContainer]). */
+    EXTENSION_MISMATCH,
     /** Tags are damaged, truncated or not what the extension names. */
     UNREADABLE_METADATA,
     /**
@@ -185,45 +183,14 @@ internal object EmbeddedLyricsFields {
     }
 
     /**
-     * Applies the lyrics-only change to a tag opened for writing: the chosen field's text is set
-     * (ID3 frames get a Unicode encoding: UTF-8 in v2.4, UTF-16 in v2.3) or the field is created.
-     * Nothing else in the tag is touched. Fails if the tag no longer matches the plan.
+     * The lyrics-only change of the ID3 [tag], as just read from the file (null or ID3v1 for one
+     * without an ID3v2 tag). Fails if the tag no longer matches the plan.
      */
-    fun apply(tag: Tag, field: EmbeddedLyricsField, text: String) {
-        when (field) {
-            is EmbeddedLyricsField.Id3Uslt -> {
-                val id3 = tag as AbstractID3v2Tag
-                val encoding = if (id3 is ID3v24Tag) TextEncoding.UTF_8 else TextEncoding.UTF_16
-                if (field.replacesExisting) {
-                    val body = id3.getFields(FieldKey.LYRICS)
-                        .mapNotNull { (it as? AbstractID3v2Frame)?.body as? FrameBodyUSLT }
-                        .single { it.language.orEmpty() == field.language && it.description.orEmpty() == field.description }
-                    body.textEncoding = encoding
-                    body.lyric = text
-                } else {
-                    check(id3.getFields(FieldKey.LYRICS).isEmpty()) { "Lyrics appeared after planning" }
-                    val frame = when (id3) {
-                        is ID3v24Tag -> ID3v24Frame("USLT")
-                        is ID3v23Tag -> ID3v23Frame("USLT")
-                        else -> error("Unsupported ID3 version")
-                    }
-                    frame.body = FrameBodyUSLT(encoding, field.language, field.description, text)
-                    id3.setField(frame)
-                }
-            }
-            is EmbeddedLyricsField.VorbisComment -> {
-                val comments = checkNotNull((tag as FlacTag).vorbisCommentTag)
-                val existing = listOf(VORBIS_LYRICS, VORBIS_UNSYNCED_LYRICS).sumOf { comments.getFields(it).size }
-                check(existing == if (field.replacesExisting) 1 else 0) { "Lyrics changed after planning" }
-                // Replaces the one field with this key in place; a new key is appended.
-                comments.setField(VorbisCommentTagField(field.key, text))
-            }
-            is EmbeddedLyricsField.Mp4Lyrics -> {
-                val mp4 = tag as Mp4Tag
-                check(mp4.getFields(FieldKey.LYRICS).size == if (field.replacesExisting) 1 else 0) { "Lyrics changed after planning" }
-                mp4.setField(FieldKey.LYRICS, text)
-            }
-        }
+    fun id3Change(tag: Tag?, field: EmbeddedLyricsField.Id3Uslt, text: String): Id3LyricsChange {
+        val fields = (tag as? AbstractID3v2Tag)?.getFields(FieldKey.LYRICS).orEmpty()
+        val position = fields.indices.filter { matches(fields[it], field) }
+        check(if (field.replacesExisting) position.size == 1 else fields.isEmpty()) { "Lyrics changed after planning" }
+        return Id3LyricsChange(position.singleOrNull(), field.language, field.description, text)
     }
 
     /** Whether [tagField] is the field [field] designates. */
@@ -253,11 +220,16 @@ internal object EmbeddedLyricsFields {
      * raw field bytes (frames, comments, atoms, other lyrics fields), artwork digests, the Vorbis
      * vendor string, and for MP3 the ID3v1 fields (the only entries for an MP3 that has just an
      * ID3v1 tag; an ID3v2 tag created by the write then contributes any frame besides the
-     * lyrics, so it must hold nothing else). Equal fingerprints before and after a write
-     * mean nothing but the lyrics field changed. Order is not significant.
+     * lyrics and the [promoted] ones, which [Id3Preservation] checks, so it must hold nothing
+     * else). Equal fingerprints before and after a write mean nothing but the lyrics field
+     * changed. Order is not significant.
      */
-    fun fingerprint(file: java.io.File, format: EmbeddedLyricsFileFormat, excluding: EmbeddedLyricsField): List<String> =
-        metadataFingerprint(file, format, pictures = true) { { field -> matches(field, excluding) } }
+    fun fingerprint(
+        file: java.io.File,
+        format: EmbeddedLyricsFileFormat,
+        excluding: EmbeddedLyricsField,
+        promoted: Set<String> = emptySet()
+    ): List<String> = metadataFingerprint(file, format, pictures = true) { { field -> matches(field, excluding) || field.id in promoted } }
 
     /**
      * [fingerprint] with the excluded fields chosen per tag by [exclusion] (given the tag read

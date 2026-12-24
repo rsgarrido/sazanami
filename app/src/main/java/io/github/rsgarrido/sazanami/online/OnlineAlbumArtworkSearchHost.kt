@@ -1,6 +1,11 @@
 package io.github.rsgarrido.sazanami.online
 
 import android.content.Context
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkClosedEmbedding
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingReview
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkFileAccess
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkFileChanges
 import io.github.rsgarrido.sazanami.data.AlbumArtworkCompatibility
 import io.github.rsgarrido.sazanami.data.AlbumArtworkIdentity
 import io.github.rsgarrido.sazanami.data.AlbumArtworkRepository
@@ -16,13 +21,8 @@ import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArt
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkAssigner
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkReview
 import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbedder
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingReview
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkFileChanges
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSearchController
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.AndroidOnlineAlbumArtworkImageDecoder
-import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkClosedEmbedding
-import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkFileAccess
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkWorkflow
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkWorkflowState
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
@@ -101,7 +101,7 @@ internal class OnlineAlbumArtworkSearchHost(
 
     /** Results of changing music files that a search which ended left behind; null when there are none. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val closedEmbedding: StateFlow<OnlineAlbumArtworkClosedEmbedding?> = workflow
+    val closedEmbedding: StateFlow<AlbumArtworkClosedEmbedding?> = workflow
         .flatMapLatest { it?.closedEmbedding ?: flowOf(null) }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -209,20 +209,20 @@ internal class OnlineAlbumArtworkSearchHost(
         workflow.value?.reviewEmbedding()
     }
 
-    fun chooseTracks(review: OnlineAlbumArtworkEmbeddingReview, chosen: Set<String>) {
+    fun chooseTracks(review: AlbumArtworkEmbeddingReview, chosen: Set<String>) {
         workflow.value?.chooseTracks(review, chosen)
     }
 
     fun acknowledgeEmbedding(
-        review: OnlineAlbumArtworkEmbeddingReview,
-        acknowledgement: OnlineAlbumArtworkEmbeddingAcknowledgement,
+        review: AlbumArtworkEmbeddingReview,
+        acknowledgement: AlbumArtworkEmbeddingAcknowledgement,
         accepted: Boolean
     ) {
         workflow.value?.acknowledgeEmbedding(review, acknowledgement, accepted)
     }
 
     /** The files the interface must obtain write access to before anything is written; see [onFileAccess]. */
-    fun confirmEmbedding(review: OnlineAlbumArtworkEmbeddingReview): OnlineAlbumArtworkFileAccess? =
+    fun confirmEmbedding(review: AlbumArtworkEmbeddingReview): AlbumArtworkFileAccess? =
         workflow.value?.confirmEmbedding(review)
 
     fun onFileAccess(id: Long, granted: Boolean) {
@@ -233,11 +233,11 @@ internal class OnlineAlbumArtworkSearchHost(
         workflow.value?.cancelEmbedding()
     }
 
-    fun dismissEmbedding(review: OnlineAlbumArtworkEmbeddingReview) {
+    fun dismissEmbedding(review: AlbumArtworkEmbeddingReview) {
         workflow.value?.dismissEmbedding(review)
     }
 
-    fun dismissClosedEmbedding(closed: OnlineAlbumArtworkClosedEmbedding) {
+    fun dismissClosedEmbedding(closed: AlbumArtworkClosedEmbedding) {
         workflow.value?.dismissClosedEmbedding(closed)
     }
 
@@ -255,7 +255,7 @@ internal class OnlineAlbumArtworkSearchHost(
             libraryChanges: Flow<*>,
             tracks: (String) -> AlbumArtworkTracks?,
             files: FrontArtworkFiles,
-            afterWrites: suspend (OnlineAlbumArtworkFileChanges) -> Boolean,
+            afterWrites: suspend (AlbumArtworkFileChanges) -> Boolean,
             availability: OnlineAlbumArtworkFeatureAvailability = OnlineAlbumArtworkFeatureAvailability.current
         ): OnlineAlbumArtworkSearchHost {
             val appContext = context.applicationContext

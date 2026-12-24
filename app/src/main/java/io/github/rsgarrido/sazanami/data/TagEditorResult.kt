@@ -2,7 +2,11 @@ package io.github.rsgarrido.sazanami.data
 
 data class TagEditorResult(
     val outcome: TagEditorOutcome,
-    val extension: String? = null
+    val extension: String? = null,
+    /** For [TagEditorOutcome.EXTENSION_MISMATCH], the name of the format the file really has. */
+    val container: String? = null,
+    /** The file as this save itself left it and verified it (written, or restored); null when it was not modified. */
+    val settled: AudioFileBaseline? = null
 ) {
     val wasSuccessful: Boolean get() = outcome.successful
 }
@@ -14,14 +18,25 @@ enum class TagEditorOutcome(val successful: Boolean = false) {
     FILE_MISSING,
     EXTENSION_MISSING,
     UNSUPPORTED_FORMAT,
+
+    /** The file is certainly another format than its extension names; nothing was written, nor is it renamed. */
+    EXTENSION_MISMATCH,
     INVALID_BPM,
     ARTWORK_UNREADABLE,
     ARTWORK_PREPARATION_FAILED,
-    TAG_VERIFICATION_FAILED,
     ARTWORK_VERIFICATION_FAILED,
     PERMISSION_DENIED,
+
+    /** The system could not be asked for access to the file; nothing was written. */
+    PERMISSION_REQUEST_FAILED,
     WRITE_FAILED,
-    /** An interrupted embedded lyrics write to the file is unresolved; nothing was written. */
+
+    /**
+     * It is not the file whose values were reviewed: replaced or changed since, or never read.
+     * Nothing was written, and nothing is until its current values were reviewed.
+     */
+    FILE_CHANGED,
+    /** An interrupted write to the file is unresolved; nothing was written. */
     RECOVERY_PENDING,
     /**
      * The file's front cover cannot be told apart from its other embedded pictures (e.g. back
@@ -38,9 +53,20 @@ enum class TagEditorOutcome(val successful: Boolean = false) {
     /**
      * Artwork can only be changed with the journaled write in containers whose audio it can prove
      * unchanged ([AudioContainerKind]), and only in a layout that check can follow; nothing was
-     * written. Text-only edits do not need this.
+     * written.
      */
     ARTWORK_FORMAT_UNSUPPORTED,
+
+    /** [ARTWORK_FORMAT_UNSUPPORTED] for an edit of text alone, which is written the same way. */
+    TEXT_LAYOUT_UNSUPPORTED,
+
+    /**
+     * The file's tags cannot hold one of the entered values exactly (a month without a day in
+     * ID3v2.3, for example), so it was neither changed to fit nor written.
+     */
+    VALUE_NOT_STORABLE,
+
+    // The following apply to every edit, with or without artwork.
 
     /** A playback source holds the file (playing, paused or preloaded); nothing was written. */
     ARTWORK_IN_USE,

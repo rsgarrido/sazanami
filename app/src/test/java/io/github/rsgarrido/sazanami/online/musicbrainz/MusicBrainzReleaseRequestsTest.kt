@@ -167,6 +167,9 @@ class MusicBrainzReleaseRequestsTest {
 
     @Test fun theProviderDeclaresThatAlbumTitlesAreSent() {
         assertTrue(OnlineTransmittedData.ALBUM_TITLE in MusicBrainzProvider.descriptor.transmittedData)
-        assertEquals(setOf(OnlineFeature.ARTIST_PICTURES, OnlineFeature.ALBUM_ARTWORK), MusicBrainzProvider.descriptor.features)
+        assertEquals(
+            setOf(OnlineFeature.ARTIST_PICTURES, OnlineFeature.ALBUM_ARTWORK, OnlineFeature.METADATA),
+            MusicBrainzProvider.descriptor.features
+        )
     }
 }

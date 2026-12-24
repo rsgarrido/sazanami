@@ -169,7 +169,7 @@ class EmbeddedLyricsFileWriterTest {
         assertPayloadEqual(audio, payload(file, EmbeddedLyricsFileFormat.MP3))
     }
 
-    @Test fun mp3WithOnlyAnId3v1TagGainsAnId3v2UsltFrameAndKeepsTheV1Tag() {
+    @Test fun mp3WithOnlyAnId3v1TagGainsAnId3v2UsltFrameBesideItsRepeatedValuesAndKeepsTheV1Tag() {
         // Regression: the fingerprint walked every generic field, which ID3v1 tags do not support,
         // so verification always failed and such files could never be written.
         val file = LyricsAudioFixtures.mp3(music, id3v2 = false)
@@ -186,10 +186,12 @@ class EmbeddedLyricsFileWriterTest {
         assertTrue(result.changed)
         assertFalse(result.replacedExisting)
         assertEquals(listOf(PLAIN), lyricsOf(file))
-        // Nothing but the new lyrics frame: the ID3v1 fields are identical and no other ID3v2 frame appeared.
-        assertEquals(metadata, EmbeddedLyricsFields.fingerprint(file, format, inspection.field))
+        // The ID3v1 fields are identical, and repeated in the tag that would otherwise hide them.
+        val repeated = setOf("TIT2", "TPE1", "TALB", "TYER", "TRCK", "TCON", "COMM")
+        assertEquals(metadata, EmbeddedLyricsFields.fingerprint(file, format, inspection.field, repeated))
         val tag = MetadataTagIO.readTag(file, "mp3") as AbstractID3v2Tag
-        assertEquals(listOf("USLT"), tag.fields.asSequence().map { it.id }.toList())
+        assertEquals(repeated + "USLT", tag.fields.asSequence().map { it.id }.toSet())
+        assertEquals("Synthetic v1 title", tag.getFirst(FieldKey.TITLE))
         val v1After = (org.jaudiotagger.audio.AudioFileIO.readAs(file, "mp3") as org.jaudiotagger.audio.mp3.MP3File).iD3v1Tag
         listOf(FieldKey.TITLE, FieldKey.ARTIST, FieldKey.ALBUM, FieldKey.YEAR, FieldKey.COMMENT, FieldKey.GENRE)
             .forEach { key -> assertEquals(v1Before.getFirst(key), v1After.getFirst(key)) }
@@ -335,9 +337,10 @@ class EmbeddedLyricsFileWriterTest {
             assertEquals(name, EmbeddedLyricsWriteProblem.UNSUPPORTED_FORMAT, problem)
             assertArrayEquals(before, file.readBytes())
         }
-        assertNull(EmbeddedLyricsFileFormat.forExtension("m4b"))
+        assertNull(EmbeddedLyricsFileFormat.forExtension("m4p"))
         assertNull(EmbeddedLyricsFileFormat.forExtension("opus"))
         assertEquals(EmbeddedLyricsFileFormat.MP4, EmbeddedLyricsFileFormat.forExtension("M4A"))
+        assertEquals(EmbeddedLyricsFileFormat.MP4, EmbeddedLyricsFileFormat.forExtension("m4b"))
     }
 
     @Test fun mismatchedDamagedAndMissingFilesAreRefused() {
@@ -528,8 +531,8 @@ class EmbeddedLyricsFileWriterTest {
     }
 
     @Test fun aWriteThatMustShortenTheFileIsRestoredWhenTruncationIsRefused() {
-        // Without free space, lyrics a few bytes shorter make the existing tag writer shorten the file.
-        val file = LyricsAudioFixtures.m4a(music, lyrics = listOf("Synthetic words"))
+        // Without free space, and with nothing after the movie, lyrics a few bytes shorter shorten the file.
+        val file = LyricsAudioFixtures.m4a(music, lyrics = listOf("Synthetic words"), movieLast = true)
         val before = file.readBytes()
         val refused = TruncationRefused()
 

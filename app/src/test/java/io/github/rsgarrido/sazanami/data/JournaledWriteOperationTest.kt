@@ -61,6 +61,22 @@ class JournaledWriteOperationTest {
         assertEquals(JournaledWriteOperation.ARTWORK, EmbeddedLyricsWriteJournal.read(directory)!!.operation)
     }
 
+    @Test fun aMetadataJournalKeepsTheSameFormatVersionAndIsToldApartFromTheOthers() {
+        val directory = temporary.newFolder("journal")
+        val metadata = journal(operation = JournaledWriteOperation.METADATA)
+        metadata.write(directory)
+
+        val lines = File(directory, EmbeddedLyricsWriteJournal.JOURNAL).readLines()
+        assertTrue("Readable by builds that predate metadata journals", "version=1" in lines)
+        assertTrue("operation=metadata" in lines)
+        assertEquals(metadata, EmbeddedLyricsWriteJournal.read(directory))
+        assertEquals(JournaledWriteOperation.METADATA,
+            metadata.record(directory, EmbeddedLyricsCommitState.UNVERIFIED).operation)
+        // The keys earlier builds wrote still mean what they did.
+        assertEquals(JournaledWriteOperation.LYRICS, JournaledWriteOperation.fromKey("lyrics"))
+        assertEquals(JournaledWriteOperation.ARTWORK, JournaledWriteOperation.fromKey("artwork"))
+    }
+
     @Test fun anArtworkJournalBlocksLyricsWritesAndIsRefusedToPlaybackAtStartup() {
         val music = temporary.newFolder("music")
         val work = temporary.newFolder("work")

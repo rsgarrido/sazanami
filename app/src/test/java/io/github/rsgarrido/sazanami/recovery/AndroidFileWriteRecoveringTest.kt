@@ -15,7 +15,11 @@ import io.github.rsgarrido.sazanami.data.FrontArtworkImageData
 import io.github.rsgarrido.sazanami.data.JournaledWriteOperation
 import io.github.rsgarrido.sazanami.data.LyricsAudioFixtures
 import io.github.rsgarrido.sazanami.data.MetadataFileWriteLocks
+import io.github.rsgarrido.sazanami.data.MetadataTagIO
+import io.github.rsgarrido.sazanami.data.MetadataTextEdit
 import io.github.rsgarrido.sazanami.data.PlaybackFileUsage
+import io.github.rsgarrido.sazanami.data.write
+import io.github.rsgarrido.sazanami.data.writeText
 import io.github.rsgarrido.sazanami.lyrics.FileEmbeddedLyricsReader
 import io.github.rsgarrido.sazanami.lyrics.LocalLyricsRepository
 import io.github.rsgarrido.sazanami.lyrics.LyricsIndexResult
@@ -30,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
+import org.jaudiotagger.tag.FieldKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -149,7 +154,7 @@ class AndroidFileWriteRecoveringTest {
             recovery = EmbeddedLyricsRecovery(work, MetadataFileWriteLocks(), playback = PlaybackFileUsage()),
             io = Dispatchers.IO,
             rescan = { rescanned += it },
-            artworkFileSettled = { settled += it }
+            metadataFileSettled = { settled += it }
         )
 
     @Test fun anArtworkWriteCompletedBeforeTheProcessDiedIsPublishedToTheLibraryAtTheNextStart() = runBlocking {
@@ -195,5 +200,51 @@ class AndroidFileWriteRecoveringTest {
         assertTrue(recovering.discard(item))
         assertEquals(listOf(file.absolutePath), settled)
         assertTrue(rescanned.isEmpty())
+    }
+
+    // --- Text-only metadata edits ---------------------------------------------------------------
+
+    private fun textWriteAndDie(work: File, file: File, hooks: EmbeddedLyricsWriteHooks) {
+        val writer = ArtworkMetadataFileWriter(work, hooks, PlaybackFileUsage())
+        assertThrows(SimulatedProcessDeath::class.java) {
+            writer.writeText(file, identity, mapOf(FieldKey.TITLE to MetadataTextEdit(listOf("Edited title")))) { true }
+        }
+    }
+
+    private fun title(file: File) = MetadataTagIO.readTag(file)!!.getFirst(FieldKey.TITLE)
+
+    @Test fun aTextWriteCompletedBeforeTheProcessDiedIsPublishedToTheLibraryAtTheNextStart() = runBlocking {
+        val work = temporary.newFolder("work")
+        val file = LyricsAudioFixtures.mp3(temporary.newFolder("music"))
+        textWriteAndDie(work, file, object : EmbeddedLyricsWriteHooks {
+            override fun afterCommit(original: File) = throw SimulatedProcessDeath()
+        })
+        val repository = RecordingRepository()
+        val rescanned = mutableListOf<String>()
+        val settled = mutableListOf<String>()
+
+        assertTrue(artworkRecovering(work, repository, rescanned, settled).pending().isEmpty())
+
+        assertEquals("Edited title", title(file))
+        assertEquals(listOf(file.absolutePath), settled)
+        assertTrue("Not published as lyrics", rescanned.isEmpty() && repository.invalidated.isEmpty())
+    }
+
+    @Test fun anInterruptedTextWriteIsOfferedAsAMetadataEditAndNotPublishedUntilSettled() = runBlocking {
+        val work = temporary.newFolder("work")
+        val file = LyricsAudioFixtures.mp3(temporary.newFolder("music"))
+        textWriteAndDie(work, file, object : EmbeddedLyricsWriteHooks {
+            override fun beforeSync(original: File) = throw SimulatedProcessDeath()
+        })
+        val settled = mutableListOf<String>()
+        val recovering = artworkRecovering(work, RecordingRepository(), mutableListOf(), settled)
+
+        val item = recovering.pending().single()
+
+        assertEquals(JournaledWriteOperation.METADATA, item.operation)
+        assertEquals(EmbeddedLyricsRecoveryState.UNCONFIRMED, item.state)
+        assertTrue("An unresolved file is never published as updated", settled.isEmpty())
+        assertTrue(recovering.discard(item))
+        assertEquals(listOf(file.absolutePath), settled)
     }
 }

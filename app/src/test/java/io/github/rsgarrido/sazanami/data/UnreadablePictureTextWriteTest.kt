@@ -43,7 +43,10 @@ class UnreadablePictureTextWriteTest {
             setWavOptions(WavOptions.READ_ID3_UNLESS_ONLY_INFO)
             setWavSaveOptions(WavSaveOptions.SAVE_BOTH)
         }
-        repository = TagEditorRepository()
+        repository = TagEditorRepository(
+            EmbeddedLyricsRecovery(work, MetadataFileWriteLocks())::isPending,
+            ArtworkMetadataFileWriter(work, playback = PlaybackFileUsage())
+        )
         val hooks = object : EmbeddedLyricsWriteHooks {
             override fun afterStagedWrite(staged: File) {
                 stagedWrites++
@@ -65,6 +68,9 @@ class UnreadablePictureTextWriteTest {
 
     private fun titleEdit(file: File, title: String) = repository.readTags(song(file)).copy(title = title)
 
+    private fun save(file: File, tags: EditableSongTags) =
+        repository.writeTagsAndArtwork(mock(Context::class.java), song(file), tags, artworkUri = null)
+
     private fun batch(file: File, title: String) = repository.writeExplicitMetadataPatch(
         mock(Context::class.java), song(file), mapOf(FieldKey.TITLE to MetadataTextEdit(listOf(title))), BatchArtworkExecutionEdit.Untouched
     )
@@ -82,11 +88,7 @@ class UnreadablePictureTextWriteTest {
     private fun assertTextRefused(file: File) = assertUnchanged(file) {
         val name = file.name
         val edit = titleEdit(file, "Edited title")
-        assertEquals(name, TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE, repository.writeTags(song(file), edit).outcome)
-        assertEquals(
-            name, TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE,
-            repository.writeTagsAndArtwork(mock(Context::class.java), song(file), edit, artworkUri = null).outcome
-        )
+        assertEquals(name, TagEditorOutcome.ARTWORK_EXISTING_UNREADABLE, save(file, edit).outcome)
         val patched = batch(file, "Edited title")
         assertFalse(name, patched.wasSuccessful)
         assertEquals(name, ExplicitPatchFailureKind.ARTWORK_UNSAFE, patched.failureKind)
@@ -269,7 +271,7 @@ class UnreadablePictureTextWriteTest {
         )
         files.forEach { file ->
             val before = pictures(file)
-            val single = repository.writeTags(song(file), titleEdit(file, "Edited title"))
+            val single = save(file, titleEdit(file, "Edited title"))
             assertTrue("${file.name}: ${single.outcome}", single.wasSuccessful)
             assertEquals(file.name, "Edited title", title(file))
             val patched = batch(file, "Batch title")
@@ -279,16 +281,22 @@ class UnreadablePictureTextWriteTest {
         }
     }
 
-    @Test fun anUnusualLayoutAloneIsNoReasonToRefuseText() {
-        // Bytes that are neither a tag nor audio between the two: no artwork write accepts this layout.
+    @Test fun anUnusualLayoutIsRefusedForItsAudioAndNotForItsPictures() {
+        // Bytes that are neither a tag nor audio between the two: where the audio starts is not certain.
         val tag = ArtworkContainerFixtures.defaultId3()
         val file = File(music, "junk.mp3").apply { writeBytes(tag + ByteArray(64) { 0x55 } + LyricsAudioFixtures.mpegFrames()) }
-        assertFalse(EmbeddedPictureSafeguard.directWriteCouldLosePictures(MetadataTagIO.readTag(file), file, AudioContainerKind.MP3))
+        assertFalse(EmbeddedPictureSafeguard.couldLosePicturesInAnyLayout(MetadataTagIO.readTag(file), file, AudioContainerKind.MP3))
         assertEquals(1, AudioContainerLayout.tagContents(file, AudioContainerKind.MP3).id3Tags)
-        // Nor is a file without an ID3v2 tag.
+        assertUnchanged(file) {
+            assertEquals(TagEditorOutcome.TEXT_LAYOUT_UNSUPPORTED, save(file, titleEdit(file, "Edited title")).outcome)
+            val patched = batch(file, "Edited title")
+            assertEquals(ExplicitPatchFailureKind.TEXT_UNSUPPORTED, patched.failureKind)
+            assertEquals("Not retried", BatchTargetStatus.UNSUPPORTED, patched.failureKind.toTargetStatus())
+        }
+        // Nor does a file without an ID3v2 tag hold a picture that cannot be read.
         val withoutId3v2 = LyricsAudioFixtures.mp3(music, "id3v1-only.mp3", id3v2 = false)
         assertFalse(
-            EmbeddedPictureSafeguard.directWriteCouldLosePictures(MetadataTagIO.readTag(withoutId3v2), withoutId3v2, AudioContainerKind.MP3)
+            EmbeddedPictureSafeguard.couldLosePicturesInAnyLayout(MetadataTagIO.readTag(withoutId3v2), withoutId3v2, AudioContainerKind.MP3)
         )
     }
 }

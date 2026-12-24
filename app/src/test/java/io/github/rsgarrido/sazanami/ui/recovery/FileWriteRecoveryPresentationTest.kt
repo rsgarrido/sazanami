@@ -68,4 +68,17 @@ class FileWriteRecoveryPresentationTest {
             recoveryOutcomeMessage(FileWriteRecoveryOutcome.Restored, artwork)
         )
     }
+
+    @Test fun eachKindOfInterruptedWriteHasItsOwnWording() {
+        val kinds = JournaledWriteOperation.entries
+        val completed = FileWriteRecoveryOutcome.AlreadyResolved(writeCompleted = true)
+        assertEquals(kinds.size, kinds.map(::recoveryTitle).toSet().size)
+        assertEquals(kinds.size, kinds.map(::recoveryRestoreDetail).toSet().size)
+        assertEquals(kinds.size, kinds.map { recoveryStateMessage(EmbeddedLyricsRecoveryState.INTERRUPTED, it) }.toSet().size)
+        assertEquals(kinds.size, kinds.map { recoveryOutcomeMessage(completed, it) }.toSet().size)
+        kinds.forEach { kind ->
+            val messages = outcomes.map { recoveryOutcomeMessage(it, kind) }
+            assertEquals(kind.name, messages.size, messages.toSet().size)
+        }
+    }
 }

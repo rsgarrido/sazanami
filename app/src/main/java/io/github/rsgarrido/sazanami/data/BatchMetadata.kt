@@ -66,7 +66,9 @@ data class BatchMetadataTargetId(
     val relativePath: String = "",
     val durationMs: Long = 0L,
     val fileSizeBytes: Long = 0L,
-    val dateModifiedEpochSeconds: Long = 0L
+    val dateModifiedEpochSeconds: Long = 0L,
+    /** The exact file its values were read from; null when none was read, and then none is written. */
+    val baseline: AudioFileBaseline? = null
 )
 
 data class BatchArtworkReference(
@@ -203,22 +205,73 @@ internal fun deriveBatchMetadataEditorState(
     return BatchMetadataEditorState.derive(targets)
 }
 
-internal fun Song.toBatchMetadataTarget(tags: EditableSongTags): BatchMetadataTarget =
+/** [deriveBatchMetadataEditorState] with each track bound to the file its values were read from. */
+internal fun deriveReviewedBatchMetadataEditorState(
+    songs: List<Song>,
+    read: (Song) -> ReviewedSongTags
+): BatchMetadataEditorState = BatchMetadataEditorState.derive(
+    songs.distinctBy(Song::membershipKey).map { song ->
+        val reviewed = read(song)
+        song.toBatchMetadataTarget(reviewed.tags, reviewed.baseline)
+    }
+)
+
+/**
+ * This editor with the changes [plan] explicitly made, for values that were read anew: nothing else
+ * is taken over, and a change to what a field already holds is none.
+ */
+internal fun BatchMetadataEditorState.withChangesOf(plan: BatchMetadataPlan): BatchMetadataEditorState {
+    val withFields = plan.fieldChanges.entries.fold(this) { state, (field, change) ->
+        when (val intent = change.intent) {
+            BatchEditIntent.Untouched -> state
+            BatchEditIntent.Clear -> state.clear(field)
+            is BatchEditIntent.Set -> state.set(field, intent.value.displayText())
+        }
+    }
+    return when (val intent = plan.artworkChange?.intent) {
+        null, BatchEditIntent.Untouched -> withFields
+        BatchEditIntent.Clear -> withFields.clearArtwork()
+        is BatchEditIntent.Set -> when (val artwork = intent.value) {
+            BatchArtworkValue.None -> withFields.clearArtwork()
+            is BatchArtworkValue.Present -> withFields.replaceArtwork(artwork.artwork)
+        }
+    }
+}
+
+/** This track after a write of this app left its file as [settled]; one without a baseline gains none. */
+internal fun BatchMetadataTargetId.settledAs(settled: AudioFileBaseline): BatchMetadataTargetId {
+    val reviewed = baseline ?: return this
+    return copy(
+        fileSizeBytes = settled.revision.sizeBytes,
+        dateModifiedEpochSeconds = settled.revision.modifiedMillis / 1_000L,
+        baseline = reviewed.after(settled)
+    )
+}
+
+/** This track, bound to the file [baseline] identifies. */
+internal fun Song.toBatchMetadataTargetId(baseline: AudioFileBaseline?): BatchMetadataTargetId = BatchMetadataTargetId(
+    referenceKey = membershipKey(),
+    mediaStoreId = id,
+    filePath = filePath,
+    volumeName = volumeName,
+    displayName = displayName,
+    title = title,
+    artist = artist,
+    contentUri = uri.toString(),
+    relativePath = relativePath,
+    durationMs = duration,
+    // The file as it was read, which the library may not have scanned yet.
+    fileSizeBytes = baseline?.revision?.sizeBytes ?: fileSizeBytes,
+    dateModifiedEpochSeconds = baseline?.revision?.let { it.modifiedMillis / 1_000L } ?: dateModifiedEpochSeconds,
+    baseline = baseline
+)
+
+internal fun Song.toBatchMetadataTarget(
+    tags: EditableSongTags,
+    baseline: AudioFileBaseline? = null
+): BatchMetadataTarget =
     BatchMetadataTarget(
-        id = BatchMetadataTargetId(
-            referenceKey = membershipKey(),
-            mediaStoreId = id,
-            filePath = filePath,
-            volumeName = volumeName,
-            displayName = displayName,
-            title = title,
-            artist = artist,
-            contentUri = uri.toString(),
-            relativePath = relativePath,
-            durationMs = duration,
-            fileSizeBytes = fileSizeBytes,
-            dateModifiedEpochSeconds = dateModifiedEpochSeconds
-        ),
+        id = toBatchMetadataTargetId(baseline),
         values = mapOf(
             BatchMetadataField.ALBUM to BatchMetadataValue.Text(tags.album.trim()),
             BatchMetadataField.ALBUM_ARTIST to tags.albumArtist.toBatchMultiValue(),

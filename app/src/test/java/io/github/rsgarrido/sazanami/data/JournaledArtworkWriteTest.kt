@@ -138,7 +138,7 @@ class JournaledArtworkWriteTest {
         // The tag writer (simulated) drops the back cover and the disc picture from the copy.
         val dropsPictures = object : EmbeddedLyricsWriteHooks {
             override fun afterStagedWrite(staged: File) {
-                val target = MetadataTagIO.openForWrite(staged)
+                val target = LibraryTagWriter(staged)
                 val tag = target.tag as AbstractID3v2Tag
                 tag.setFrame("APIC", listOf(EmbeddedPictureInventory.id3PictureFrames(tag).first()))
                 target.write()
@@ -408,18 +408,17 @@ class JournaledArtworkWriteTest {
         assertEquals(BatchTargetStatus.UNSUPPORTED, result.failureKind.toTargetStatus())
     }
 
-    @Test fun textOnlyEditsKeepTheirDirectWrite() {
+    @Test fun artworkWritesAreStillJournaledAsArtworkBesideTextOnlyOnes() {
         val file = mp3()
-        // A text-only patch is not journaled, so it is not refused while playback holds the file.
-        playback.acquire(PlaybackFileUsage.keys(null, file)).use {
-            val result = repository().writeExplicitMetadataPatch(
-                mock(Context::class.java), song(file),
-                mapOf(FieldKey.TITLE to MetadataTextEdit(listOf("Edited title"))),
-                BatchArtworkExecutionEdit.Untouched
-            )
-            assertTrue(result.message, result.wasSuccessful)
+        val dies = object : EmbeddedLyricsWriteHooks {
+            override fun afterCommit(original: File) = flipLastByte(original)
+            override fun beforeRestore(original: File) = throw IOException("Synthetic restore failure")
         }
-        assertEquals("Edited title", MetadataTagIO.readTag(file)?.getFirst(FieldKey.TITLE))
-        assertTrue(work.list()!!.isEmpty())
+        val edits = mapOf(FieldKey.TITLE to MetadataTextEdit(listOf("Edited title")))
+
+        assertEquals(ArtworkWriteResult.RecoveryRequired, replaceFront(file, writer(dies), edits))
+
+        // Text saved together with a cover is an artwork write; text alone is not (JournaledTextWriteTest).
+        assertEquals(JournaledWriteOperation.ARTWORK, keptJournal().operation)
     }
 }

@@ -86,18 +86,19 @@ internal interface EmbeddedLyricsWriteHooks {
 
 /**
  * Writes one validated lyrics document into an audio file's existing lyrics field, as a
- * lyrics-only change made with the existing tag writer ([MetadataTagIO]), never by a second
- * metadata writer. The original file is only modified by copying already-verified bytes:
+ * lyrics-only change made as the metadata editors make theirs: in the stored ID3 tag of an MP3
+ * file ([Id3FileWriter]), the stored comments of a FLAC file ([FlacFileWriter]) or the stored items of
+ * an MP4 file ([Mp4FileWriter]). The original file is only modified by copying already-verified bytes:
  *
  * 1. Under the file's metadata write lock, the file is inspected again and must match the
  *    confirmed [EmbeddedLyricsFileRevision]; a file with an unresolved interrupted write, or with
  *    a picture the tag reader skipped ([EmbeddedPictureSafeguard]), is refused.
  * 2. One read of the original produces two private copies and its digest: the recovery copy
- *    (synced) and a working copy the existing tag writer edits, so its temporary files are
- *    private too.
+ *    (synced) and a working copy that is edited, so temporary files are private too.
  * 3. The edited copy is verified: the lyrics field reads back exactly through the existing
  *    embedded lyrics reader, every other metadata item and the artwork are unchanged
- *    ([EmbeddedLyricsFields.fingerprint]), and the audio and preserved container structures are
+ *    ([EmbeddedLyricsFields.fingerprint]; also byte for byte, [Id3Preservation],
+ *    [VorbisPreservation] and [Mp4Preservation]), and the audio and preserved container structures are
  *    byte-identical ([AudioContainerLayout]).
  * 4. Immediately before the commit boundary the original is read again and must have the same
  *    digest as the recovery copy (cancellable while reading). The write proceeds only if no
@@ -144,6 +145,7 @@ internal class EmbeddedLyricsFileWriter(
         if (!file.isFile) return notWritable(EmbeddedLyricsWriteProblem.FILE_UNAVAILABLE)
         if (recovery.isPending(file)) return notWritable(EmbeddedLyricsWriteProblem.RECOVERY_PENDING)
         if (!file.canRead()) return notWritable(EmbeddedLyricsWriteProblem.PERMISSION_DENIED)
+        if (DetectedAudioContainer.conflictWith(file, format.container) != null) return notWritable(EmbeddedLyricsWriteProblem.EXTENSION_MISMATCH)
         val extension = file.extension.lowercase(java.util.Locale.ROOT)
         val sizeBefore = file.length()
         val modifiedBefore = file.lastModified()
@@ -158,6 +160,10 @@ internal class EmbeddedLyricsFileWriter(
                     if (EmbeddedPictureSafeguard.hasUnreadPictures(tag, file, format.container)) {
                         return notWritable(EmbeddedLyricsWriteProblem.UNREADABLE_PICTURE)
                     }
+                    // These fail for a tag that cannot be followed, as writing it would.
+                    AudioContainerLayout.requireFollowable(file, format.container)
+                    if (format == EmbeddedLyricsFileFormat.MP3) Id3FileWriter.requireMp3Editable(file)
+                    if (format == EmbeddedLyricsFileFormat.MP4) Mp4FileWriter.requireEditable(file)
                     val lyrics = reader.extract(tag, REVISION_KEY)
                     if (lyrics.issues.any { it.kind == LyricsSourceIssue.Kind.METADATA_FAILURE || it.kind == LyricsSourceIssue.Kind.INVALID_LYRICS }) {
                         return notWritable(EmbeddedLyricsWriteProblem.UNREADABLE_METADATA)
@@ -207,9 +213,16 @@ internal class EmbeddedLyricsFileWriter(
             val extension = file.extension.lowercase(java.util.Locale.ROOT)
             val edit = object : JournaledCommitEdit {
                 override fun editStagedCopy(staged: File): Boolean {
-                    val target = MetadataTagIO.openForWrite(staged)
-                    EmbeddedLyricsFields.apply(target.tag, inspection.field, text)
-                    target.write()
+                    when (val field = inspection.field) {
+                        is EmbeddedLyricsField.Id3Uslt -> {
+                            val change = EmbeddedLyricsFields.id3Change(MetadataTagIO.readTag(staged, extension), field, text)
+                            Id3FileWriter.writeMp3(staged, Id3TagEdit(lyrics = change))
+                        }
+                        is EmbeddedLyricsField.VorbisComment ->
+                            FlacFileWriter.write(staged, VorbisCommentEdit(lyrics = VorbisLyricsChange(field.key, field.replacesExisting, text)))
+                        is EmbeddedLyricsField.Mp4Lyrics ->
+                            Mp4FileWriter.write(staged, Mp4ItemEdit(lyrics = Mp4LyricsChange(field.replacesExisting, text)))
+                    }
                     return true
                 }
 
@@ -242,8 +255,13 @@ internal class EmbeddedLyricsFileWriter(
         JournaledCommitProblem.CANCELLED -> EmbeddedLyricsWriteProblem.CANCELLED
         JournaledCommitProblem.PLAYBACK_CONFLICT -> EmbeddedLyricsWriteProblem.PLAYBACK_CONFLICT
         JournaledCommitProblem.VERIFICATION_FAILED -> EmbeddedLyricsWriteProblem.VERIFICATION_FAILED
+        JournaledCommitProblem.STAGING_FAILED -> when (result.cause) {
+            // Permanent, as they are about the file's tag or the text.
+            is AudioContainerMismatchException -> EmbeddedLyricsWriteProblem.UNSUPPORTED_FORMAT
+            is MetadataValueNotStorableException -> EmbeddedLyricsWriteProblem.VERIFICATION_FAILED
+            else -> EmbeddedLyricsWriteProblem.WRITE_FAILED
+        }
         JournaledCommitProblem.WORK_FAILED,
-        JournaledCommitProblem.STAGING_FAILED,
         JournaledCommitProblem.STAGING_REFUSED -> EmbeddedLyricsWriteProblem.WRITE_FAILED
     }
 
@@ -256,6 +274,8 @@ internal class EmbeddedLyricsFileWriter(
         val failed = setOf(LyricsSourceIssue.Kind.READ_FAILURE, LyricsSourceIssue.Kind.METADATA_FAILURE,
             LyricsSourceIssue.Kind.INVALID_LYRICS, LyricsSourceIssue.Kind.INPUT_LIMIT, LyricsSourceIssue.Kind.PERMISSION_DENIED)
         val tag = MetadataTagIO.readTag(staged, extension)
+        val kind = inspection.format.container
+        val promoted = Id3Preservation.promotedIds(original, kind)
         // The reader skips blank fields, so replacing a blank field adds a candidate.
         val replacesVisible = inspection.field.replacesExisting && !inspection.existingText.isNullOrBlank()
         val expectedCount = before.candidates.size + if (replacesVisible) 0 else 1
@@ -265,7 +285,12 @@ internal class EmbeddedLyricsFileWriter(
             after.candidates.any { it.text == text } &&
             after.candidates.size == expectedCount &&
             EmbeddedLyricsFields.fingerprint(original, inspection.format, inspection.field) ==
-            EmbeddedLyricsFields.fingerprint(staged, inspection.format, inspection.field) &&
+            EmbeddedLyricsFields.fingerprint(staged, inspection.format, inspection.field, promoted) &&
+            (!kind.holdsId3 ||
+                Id3Preservation.preserved(original, staged, kind, lyrics = true) &&
+                UneditedMetadataCheck.shownValuesPreserved(original, staged)) &&
+            (!kind.holdsVorbisComments || VorbisPreservation.preserved(original, staged, kind, lyrics = true)) &&
+            (kind != AudioContainerKind.MP4 || Mp4Preservation.preserved(original, staged, lyrics = true)) &&
             AudioContainerLayout.contentPreserved(original, staged, inspection.format)
     } catch (failure: Exception) {
         logger.log(Level.WARNING, "Embedded lyrics verification failed", failure)

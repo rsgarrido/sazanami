@@ -52,7 +52,7 @@ class BatchArtworkRetryTest {
 
         assertEquals(
             setOf(
-                // The text-only path's own outcomes, unchanged.
+                // A missing file, or a check outside the journaled write.
                 ExplicitPatchFailureKind.WRITE,
                 ExplicitPatchFailureKind.VERIFICATION,
                 // Nothing was written, for a reason that may pass.
@@ -72,8 +72,13 @@ class BatchArtworkRetryTest {
         assertFalse(unresolved.isRetryableFailure())
     }
 
-    @Test fun permanentArtworkRefusalsAreNotRetried() {
-        listOf(ExplicitPatchFailureKind.ARTWORK_UNSAFE, ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED).forEach { kind ->
+    @Test fun permanentRefusalsAreNotRetried() {
+        listOf(
+            ExplicitPatchFailureKind.ARTWORK_UNSAFE,
+            ExplicitPatchFailureKind.ARTWORK_UNSUPPORTED,
+            ExplicitPatchFailureKind.TEXT_UNSUPPORTED,
+            ExplicitPatchFailureKind.VALUE_UNSUPPORTED
+        ).forEach { kind ->
             val refused = resultFor(kind)
             assertEquals(BatchTargetStatus.UNSUPPORTED, refused.status)
             assertFalse(kind.name, refused.isRetryableFailure())

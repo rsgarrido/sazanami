@@ -4,14 +4,15 @@ import io.github.rsgarrido.sazanami.data.PocketHorizonAppearance
 import io.github.rsgarrido.sazanami.data.PocketHorizonConsoleFinish
 import io.github.rsgarrido.sazanami.data.PocketHorizonLcdPalette
 import io.github.rsgarrido.sazanami.data.PocketHorizonWaveTreatment
-import android.media.MediaScannerConnection
 import android.app.Application
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.rsgarrido.sazanami.controller.LibraryController
+import io.github.rsgarrido.sazanami.controller.MetadataEdits
 import io.github.rsgarrido.sazanami.controller.LibrarySelectionController
 import io.github.rsgarrido.sazanami.controller.SongRatingUiController
 import io.github.rsgarrido.sazanami.controller.ListeningAnalyticsController
@@ -40,8 +41,6 @@ import io.github.rsgarrido.sazanami.data.AlbumArtworkOccupant
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
 import io.github.rsgarrido.sazanami.data.AlbumArtworkTarget
 import io.github.rsgarrido.sazanami.data.ArtistIdentity
-import io.github.rsgarrido.sazanami.data.EditableSongTags
-import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecovery
 import io.github.rsgarrido.sazanami.data.Playlist
 import io.github.rsgarrido.sazanami.data.PlaylistOrderChange
 import io.github.rsgarrido.sazanami.data.PlaylistAdditionResult
@@ -49,26 +48,9 @@ import io.github.rsgarrido.sazanami.data.PlaylistFolder
 import io.github.rsgarrido.sazanami.data.PlaylistPickerSort
 import io.github.rsgarrido.sazanami.data.PlaylistSong
 import io.github.rsgarrido.sazanami.data.PlaybackQueueRepository
-import io.github.rsgarrido.sazanami.data.TagEditorRepository
-import io.github.rsgarrido.sazanami.data.TagEditorResult
-import io.github.rsgarrido.sazanami.data.TagEditorOutcome
-import io.github.rsgarrido.sazanami.data.ArtworkMetadataFileWriter
-import io.github.rsgarrido.sazanami.data.ExplicitPatchFailureKind
-import io.github.rsgarrido.sazanami.data.BatchMetadataExecutor
+import io.github.rsgarrido.sazanami.data.ReviewedTextWriteResult
+import io.github.rsgarrido.sazanami.data.ShownLibrary
 import io.github.rsgarrido.sazanami.data.BatchMetadataPlan
-import io.github.rsgarrido.sazanami.data.LibraryBatchTargetResolver
-import io.github.rsgarrido.sazanami.data.BatchCapabilityReader
-import io.github.rsgarrido.sazanami.data.BatchTargetPatchWriter
-import io.github.rsgarrido.sazanami.data.BatchMetadataOperationController
-import io.github.rsgarrido.sazanami.data.BatchArtworkPreparer
-import io.github.rsgarrido.sazanami.data.BatchPlanExecutor
-import io.github.rsgarrido.sazanami.data.BatchSuccessfulTargetScanner
-import io.github.rsgarrido.sazanami.data.BatchSuccessfulTargetRefresher
-import io.github.rsgarrido.sazanami.data.BatchPostWriteStageResult
-import io.github.rsgarrido.sazanami.data.BatchPostWriteStageStatus
-import io.github.rsgarrido.sazanami.data.PreferencesBatchInterruptionStore
-import io.github.rsgarrido.sazanami.data.DEFAULT_BATCH_REFRESH_TIMEOUT_MS
-import io.github.rsgarrido.sazanami.data.scanBatchMetadataFiles
 import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.data.PlayerTheme
 import io.github.rsgarrido.sazanami.data.TabletLandscapeTheme
@@ -99,12 +81,13 @@ import io.github.rsgarrido.sazanami.data.backup.BackupRestoreCompletion
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreSummary
 import io.github.rsgarrido.sazanami.data.backup.BACKUP_RESTORE_LOG_TAG
 import io.github.rsgarrido.sazanami.online.OnlineAlbumArtworkSearchHost
+import io.github.rsgarrido.sazanami.online.OnlineMetadataSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineArtistPictureSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost
 import io.github.rsgarrido.sazanami.recovery.AndroidFileWriteRecovering
 import io.github.rsgarrido.sazanami.recovery.FileWriteRecoveryController
-import io.github.rsgarrido.sazanami.recovery.fileWriteWorkRoot
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkFileChanges
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkFileChanges
+import io.github.rsgarrido.sazanami.artworkembedding.LocalAlbumArtworkEmbedding
 import io.github.rsgarrido.sazanami.online.OnlineRestoreReset
 import io.github.rsgarrido.sazanami.online.OnlineRestoreResetOutcome
 import io.github.rsgarrido.sazanami.data.local.AppDatabase
@@ -114,9 +97,10 @@ import io.github.rsgarrido.sazanami.data.importing.spotify.SpotifyImportSourcePr
 import io.github.rsgarrido.sazanami.data.importing.spotify.SpotifyListeningHistoryImportExecutor
 import io.github.rsgarrido.sazanami.data.importing.spotify.SpotifyListeningHistoryImportPreviewer
 import io.github.rsgarrido.sazanami.BuildConfig
+import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorController
+import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorController
 import io.github.rsgarrido.sazanami.lyrics.LocalLyricsServices
 import io.github.rsgarrido.sazanami.lyrics.LyricsPlaybackController
-import io.github.rsgarrido.sazanami.lyrics.LyricsInvalidation
 import io.github.rsgarrido.sazanami.lyrics.toLyricsIdentity
 import io.github.rsgarrido.sazanami.lyrics.LyricsPositionSource
 import io.github.rsgarrido.sazanami.data.playlistfile.M3uExportResult
@@ -140,14 +124,15 @@ import io.github.rsgarrido.sazanami.ui.player.modern.ModernLandscapeLayout
 import io.github.rsgarrido.sazanami.ui.player.modern.DefaultPlayerPresetEditorCommit
 import io.github.rsgarrido.sazanami.ui.settings.DefaultPlayerPresetManagementAction
 import io.github.rsgarrido.sazanami.ui.settings.applyManagementAction
+import kotlinx.coroutines.async
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -193,30 +178,8 @@ class MusicViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, PlaylistPickerSort.RECENTLY_MODIFIED)
     private val defaultPlayerPresets = appPreferencesRepository.defaultPlayerPresets
     internal val defaultPlayerPresetAuthority = DefaultPlayerPresetAuthority(defaultPlayerPresets, viewModelScope)
-    // Journaled writes (embedded lyrics, and metadata edits that change artwork) share one work
-    // directory: a file with any unresolved interrupted write is not modified until it is resolved.
-    private val journaledWriteWorkRoot = fileWriteWorkRoot(appContext)
-    private val tagEditorRepository = TagEditorRepository(
-        EmbeddedLyricsRecovery(journaledWriteWorkRoot)::isPending,
-        ArtworkMetadataFileWriter(journaledWriteWorkRoot)
-    )
-    private val batchMetadataExecutor = BatchMetadataExecutor(
-        resolver = LibraryBatchTargetResolver(),
-        capabilityReader = BatchCapabilityReader { song ->
-            tagEditorRepository.readTags(song).capabilities
-        },
-        writer = BatchTargetPatchWriter { song, edits, artworkEdit ->
-            tagEditorRepository.writeExplicitMetadataPatch(
-                context = appContext,
-                song = song,
-                edits = edits,
-                artworkEdit = artworkEdit
-            ).also { result ->
-                // This attempt's write could not be restored: offered for recovery at once.
-                if (result.failureKind == ExplicitPatchFailureKind.RECOVERY_REQUIRED) fileWriteRecovery.refresh()
-            }
-        }
-    )
+    /** The metadata writes, which outlive this ViewModel; it lends them its library to show their results in. */
+    private val metadataEdits = MetadataEdits.shared(appContext)
     private val listeningImportRepository = ListeningImportRepository(appDatabase)
     private val spotifyImportSourceProfiles = SpotifyImportSourceProfileService(listeningImportRepository)
     private val spotifyImportParser = SpotifyExtendedStreamingParser()
@@ -657,49 +620,34 @@ class MusicViewModel(
         onComplete: (AlbumArtworkActionOutcome) -> Unit
     ) = libraryController.removeAlbumArtwork(target, side, onComplete)
 
-    /** Metadata editors read the file-derived artwork ([Song.albumArtUri]), never app-managed artwork. */
-    fun readEditableSongTags(song: Song): EditableSongTags = tagEditorRepository.readTags(song)
-
-    fun getTagEditingIssue(song: Song): TagEditorResult? =
-        tagEditorRepository.getEditingIssue(song)
-
-    suspend fun writeTagsAndArtwork(
-        song: Song,
-        editedTags: EditableSongTags,
-        artworkUri: Uri?
-    ): TagEditorResult = tagEditorRepository.writeTagsAndArtwork(
-        context = appContext,
-        song = song,
-        editedTags = editedTags,
-        artworkUri = artworkUri
-    ).also { result ->
-        when (result.outcome) {
-            // The original bytes are back, but with a new modification time: read it again.
-            TagEditorOutcome.ARTWORK_RESTORED -> publishSettledArtworkFile(song.filePath)
-            // Never published as an updated track: offered for recovery at once, and rescanned
-            // only once its recovery is settled.
-            TagEditorOutcome.ARTWORK_RECOVERY_REQUIRED -> fileWriteRecovery.refresh()
-            else -> Unit
-        }
-    }
-
     /**
-     * After an artwork-changing write is settled (restored, or resolved through recovery):
-     * MediaStore rescans the file, then the library's protected refresh reads it again, so the
-     * file's size, modification time and embedded artwork are current.
+     * The single-track metadata editor, with its save and result. Metadata editors read the
+     * file-derived artwork ([Song.albumArtUri]), never app-managed artwork.
      */
-    private fun publishSettledArtworkFile(path: String) {
-        MediaScannerConnection.scanFile(appContext, arrayOf(path), null) { _, _ ->
-            viewModelScope.launch { libraryController.scanLibrary() }
+    internal val songTagEditor = SongTagEditorController(
+        scope = viewModelScope,
+        read = metadataEdits::readSong,
+        write = metadataEdits::writeSong,
+        publish = metadataEdits.publisher::publishSave,
+        saves = metadataEdits.songSaves,
+        asksForAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    )
+
+    /** The album and batch metadata editor; [batchMetadataOperationState] is what applies its plan. */
+    internal val batchMetadataEditor = BatchMetadataEditorController(
+        scope = viewModelScope,
+        read = metadataEdits.repository::readForEditing,
+        canReadArtwork = { uri ->
+            appContext.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == uri }
         }
-    }
+    )
 
     fun beginBatchMetadata(
         plan: BatchMetadataPlan,
         songs: List<Song>,
         artworkUri: Uri?,
         requiresWritePermission: Boolean
-    ) = batchMetadataOperationController.begin(
+    ) = metadataEdits.batchOperations.begin(
         plan,
         songs,
         artworkUri,
@@ -707,31 +655,31 @@ class MusicViewModel(
     )
 
     fun consumeBatchPermissionRequest(operationId: String, batchIndex: Int): List<Uri>? =
-        batchMetadataOperationController.consumePermissionRequest(operationId, batchIndex)
+        metadataEdits.batchOperations.consumePermissionRequest(operationId, batchIndex)
 
     fun reportBatchPermissionResult(
         operationId: String,
         batchIndex: Int,
         granted: Boolean,
         reason: String? = null
-    ) = batchMetadataOperationController.onPermissionResult(
+    ) = metadataEdits.batchOperations.onPermissionResult(
         operationId,
         batchIndex,
         granted,
         reason
     )
 
-    fun cancelBatchMetadata() = batchMetadataOperationController.cancel()
+    fun cancelBatchMetadata() = metadataEdits.batchOperations.cancel()
 
     fun retryFailedBatchMetadata(songs: List<Song>) =
-        batchMetadataOperationController.retryFailed(songs)
+        metadataEdits.batchOperations.retryFailed(songs)
 
     fun continueUnprocessedBatchMetadata(songs: List<Song>) =
-        batchMetadataOperationController.continueUnprocessed(songs)
+        metadataEdits.batchOperations.continueUnprocessed(songs)
 
-    fun retryBatchMetadataRefresh() = batchMetadataOperationController.retryPostWrite()
+    fun retryBatchMetadataRefresh() = metadataEdits.batchOperations.retryPostWrite()
 
-    fun dismissBatchMetadataOperation() = batchMetadataOperationController.dismiss()
+    fun dismissBatchMetadataOperation() = metadataEdits.batchOperations.dismiss()
     private val playbackController = PlaybackController(
         context = appContext,
         coroutineScope = viewModelScope
@@ -775,6 +723,27 @@ class MusicViewModel(
             }
         }
     )
+
+    /** Shows what [metadataEdits] wrote, whichever ViewModel it was started from. */
+    private val shownLibrary = object : ShownLibrary {
+        override val isOpen: Boolean get() = viewModelScope.isActive
+
+        override suspend fun refresh(songs: List<Song>) = viewModelScope.async {
+            // A library that is still loading reads the folder selection first, which must not be cut short.
+            libraryController.uiState.first { it.hasPublishedInitialLibraryState }
+            suspendCancellableCoroutine<Result<Unit>> { continuation ->
+                libraryController.refreshEditedSongs(songs) { result ->
+                    if (continuation.isActive) continuation.resume(result)
+                }
+            }.getOrThrow()
+        }.await()
+
+        override fun onFilesSettled(paths: List<String>) =
+            songTagEditor.followSettled(paths, libraryController.uiState.value.songs)
+
+        override fun offerRecovery() = fileWriteRecovery.refresh()
+    }
+
     private val librarySelectionController = LibrarySelectionController()
     internal val playlistAdditions = PlaylistAdditions(viewModelScope) { source, playlistIds, targetSongs ->
         val originalSelection = playlistPickerRequests.bulkLibrarySelection
@@ -802,13 +771,13 @@ class MusicViewModel(
      * with this ViewModel. Creating it initializes nothing online; see [OnlineLyricsSearchHost].
      */
     /**
-     * Recovery of journaled writes (embedded lyrics and artwork-changing metadata edits) that
+     * Recovery of journaled writes (embedded lyrics and metadata edits) that
      * ended unresolved. Local only: owned here, outside every online feature, composed once at the
      * app root, and checked at every app start.
      */
     internal val fileWriteRecovery = FileWriteRecoveryController(
         viewModelScope,
-        AndroidFileWriteRecovering(appContext, lyricsRepository, artworkFileSettled = ::publishSettledArtworkFile)
+        AndroidFileWriteRecovering(appContext, lyricsRepository, metadataFileSettled = metadataEdits.publisher::publishFile)
     ).also { it.refresh() }
 
     internal val onlineLyricsSearch = OnlineLyricsSearchHost.forApplication(
@@ -820,8 +789,9 @@ class MusicViewModel(
         // After a verified lyrics write (MediaStore already rescanned the file): the library's
         // protected refresh, as after any change to a music file. Only the lyrics changed, so no
         // title, artist or album reference is rewritten; publishing the refreshed library
-        // reconciles favorites, playlists and history through their usual path.
-        refreshLibrary = { libraryController.scanLibrary() },
+        // reconciles favorites, playlists and history through their usual path. Like the write itself,
+        // it does not depend on this ViewModel.
+        refreshLibrary = { song -> metadataEdits.publisher.refreshAfterScan(song.filePath) },
         recovery = fileWriteRecovery
     )
 
@@ -852,8 +822,50 @@ class MusicViewModel(
         library = libraryController::albumArtworkLibrary,
         libraryChanges = libraryController.uiState.map { it.songs }.distinctUntilChanged { old, new -> old === new },
         tracks = libraryController::albumArtworkTracks,
-        files = tagEditorRepository.frontArtworkFiles(),
+        files = metadataEdits.repository.frontArtworkFiles(),
         afterWrites = ::publishEmbeddedArtwork
+    )
+
+    /**
+     * Online metadata for the song in the single-track editor, composed here like
+     * [onlineAlbumArtworkSearch]; see [OnlineMetadataSearchHost]. What the user confirms is written and
+     * published by [metadataEdits], as a save of the editor is, and the editor then reads the file
+     * again from the song the library has by then.
+     */
+    internal val onlineMetadataSearch = OnlineMetadataSearchHost.forApplication(
+        context = appContext,
+        scope = viewModelScope,
+        edits = metadataEdits,
+        library = { libraryController.uiState.value.songs },
+        libraryChanges = libraryController.uiState.map { it.songs }.distinctUntilChanged { old, new -> old === new },
+        hasUnsavedEdits = { songTagEditor.state?.let { it.isSaving || it.hasUnsavedChanges } == true },
+        onWriteEnded = { song, result ->
+            val key = song.membershipKey()
+            val current = libraryController.uiState.value.songs.firstOrNull { it.membershipKey() == key } ?: song
+            when (result) {
+                ReviewedTextWriteResult.WRITTEN -> songTagEditor.follow(current, isAppliedOnline = true)
+                ReviewedTextWriteResult.RESTORED -> songTagEditor.follow(current)
+                else -> songTagEditor.forgetApplied(current)
+            }
+        }
+    )
+
+    /**
+     * Embedding an image from the device in music files, from artwork management and the album
+     * metadata editor. The same writes, checks and library refresh as for an online image, in
+     * every build and whatever is decided about online features.
+     */
+    internal val localAlbumArtworkEmbedding = LocalAlbumArtworkEmbedding.forApplication(
+        context = appContext,
+        scope = viewModelScope,
+        tracks = libraryController::albumArtworkTracks,
+        files = metadataEdits.repository.frontArtworkFiles(),
+        afterWrites = { changes ->
+            // First: the editor this was started from must not take its own writes for someone else's.
+            metadataEdits.publisher.publishWrites(changes.settled, changes.needsRecovery) {
+                batchMetadataEditor.followOwnWrites(changes.ownWrites)
+            }
+        }
     )
 
     /**
@@ -861,14 +873,8 @@ class MusicViewModel(
      * library reads them again with their artwork, as after a batch edit. A file left for recovery
      * is not published; it is offered for recovery at once and rescanned when that is settled.
      */
-    private suspend fun publishEmbeddedArtwork(changes: OnlineAlbumArtworkFileChanges): Boolean =
-        withContext(Dispatchers.Main.immediate) {
-            if (changes.needsRecovery) fileWriteRecovery.refresh()
-            if (changes.settled.isEmpty()) return@withContext true
-            val scanned = scanBatchMetadataFiles(appContext, changes.settled)
-            val refreshed = refreshBatchMetadataLibrary(changes.settled)
-            scanned.status == BatchPostWriteStageStatus.SUCCESS && refreshed.status == BatchPostWriteStageStatus.SUCCESS
-        }
+    private suspend fun publishEmbeddedArtwork(changes: AlbumArtworkFileChanges): Boolean =
+        metadataEdits.publisher.publishWrites(changes.settled, changes.needsRecovery)
 
     val librarySelectionUiState = librarySelectionController.uiState
 
@@ -932,28 +938,7 @@ class MusicViewModel(
         toPlaybackOrder: Int
     ) = playbackQueueUiController.reorderEntry(queueId, entryId, toPlaybackOrder)
 
-    private val batchMetadataOperationController = BatchMetadataOperationController(
-        scope = viewModelScope,
-        artworkPreparer = BatchArtworkPreparer { uri ->
-            withContext(Dispatchers.IO) {
-                tagEditorRepository.prepareBatchArtwork(appContext, uri)
-            }
-        },
-        executor = BatchPlanExecutor { plan, songs, artwork, cancellation, onProgress ->
-            withContext(Dispatchers.IO) {
-                batchMetadataExecutor.execute(plan, songs, artwork, cancellation, onProgress)
-            }
-        },
-        scanner = BatchSuccessfulTargetScanner { songs ->
-            scanBatchMetadataFiles(appContext, songs)
-        },
-        refresher = BatchSuccessfulTargetRefresher { songs ->
-            refreshBatchMetadataLibrary(songs)
-        },
-        interruptionStore = PreferencesBatchInterruptionStore(appContext)
-    )
-
-    val batchMetadataOperationState = batchMetadataOperationController.state
+    val batchMetadataOperationState = metadataEdits.batchOperations.state
 
     private val listeningHistoryReconciliationController =
         ListeningHistoryReconciliationController(
@@ -1007,6 +992,7 @@ class MusicViewModel(
                 .collectLatest(playbackController::setReplayGainMode)
         }
         playbackController.connect()
+        metadataEdits.attach(shownLibrary)
         libraryController.loadSavedUserData()
     }
 
@@ -1646,6 +1632,8 @@ class MusicViewModel(
             if (databaseCommitted) onlineArtistPictureSearch.close()
             // Restored album artwork replaces whatever an open artwork search reviewed.
             if (databaseCommitted) onlineAlbumArtworkSearch.close()
+            // A restore withdraws the consent an open metadata search was made under.
+            if (databaseCommitted) onlineMetadataSearch.leave()
             val onlineReset = if (databaseCommitted) onlineRestoreReset.reset() else null
             if (onlineReset == OnlineRestoreResetOutcome.NOT_SAVED) {
                 Log.w(BACKUP_RESTORE_LOG_TAG, "Online features were turned off, but that could not be saved")
@@ -1685,62 +1673,8 @@ class MusicViewModel(
         )
     }
 
-    fun refreshSongsAfterTagEdit(
-        originalSong: Song,
-        editedTags: EditableSongTags
-    ) {
-        // A same-size tag edit can share MediaStore's one-second modification timestamp.
-        // Explicitly invalidate the affected lyric source, independently of the library refresh.
-        viewModelScope.launch {
-            lyricsRepository.invalidate(LyricsInvalidation(trackKey = originalSong.toLyricsIdentity().trackKey))
-        }
-        libraryController.refreshSongsAfterTagEdit(
-            originalSong = originalSong,
-            editedTags = editedTags
-        )
-    }
-
-    private suspend fun refreshBatchMetadataLibrary(
-        songs: List<Song>
-    ): BatchPostWriteStageResult {
-        songs.distinctBy { it.membershipKey() }.forEach { song ->
-            lyricsRepository.invalidate(LyricsInvalidation(trackKey = song.toLyricsIdentity().trackKey))
-        }
-        val refreshed = try {
-            withContext(Dispatchers.IO) {
-                songs.distinctBy { it.membershipKey() }.map { song ->
-                    song to tagEditorRepository.readTags(song)
-                }
-            }
-        } catch (exception: Exception) {
-            return BatchPostWriteStageResult(
-                BatchPostWriteStageStatus.FAILED,
-                exception.message ?: "Updated metadata could not be reread for library refresh."
-            )
-        }
-        val completion = withTimeoutOrNull(DEFAULT_BATCH_REFRESH_TIMEOUT_MS) {
-            suspendCancellableCoroutine<Result<Unit>> { continuation ->
-                libraryController.refreshSongsAfterBatchEdit(refreshed) { result ->
-                    if (continuation.isActive) continuation.resume(result)
-                }
-            }
-        }
-        return when {
-            completion == null -> BatchPostWriteStageResult(
-                BatchPostWriteStageStatus.TIMED_OUT,
-                "The library refresh did not finish within " +
-                    "${DEFAULT_BATCH_REFRESH_TIMEOUT_MS / 1_000} seconds. " +
-                    "Metadata writes remain verified."
-            )
-            completion.isSuccess -> BatchPostWriteStageResult.Success
-            else -> BatchPostWriteStageResult(
-                BatchPostWriteStageStatus.FAILED,
-                completion.exceptionOrNull()?.message ?: "The library refresh failed."
-            )
-        }
-    }
-
     override fun onCleared() {
+        metadataEdits.detach(shownLibrary)
         listeningAnalyticsController.release()
         equalizerUiController.release()
         playbackController.release()

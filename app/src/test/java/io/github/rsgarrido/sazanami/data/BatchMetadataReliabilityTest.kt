@@ -1,6 +1,7 @@
 package io.github.rsgarrido.sazanami.data
 
 import android.net.Uri
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -238,6 +239,33 @@ class BatchMetadataReliabilityTest {
     }
 
     @Test
+    fun `access counts only for a request that was made and only once`() {
+        var writes = 0
+        val controller = controller(permissionBatchSize = 1, execute = { attemptPlan, _, _, _, _ ->
+            writes++
+            result(attemptPlan)
+        })
+        val songs = listOf(song("one"), song("two"))
+        controller.begin(plan("one", "two"), songs, null, true)
+        val awaiting = controller.awaitState<BatchMetadataOperationState.AwaitingPermission>()
+        val operation = awaiting.operationId
+
+        controller.onPermissionResult(operation, 0, true)
+        assertEquals("Nothing was asked yet", awaiting, controller.state.value)
+        assertNotNull(controller.consumePermissionRequest(operation, 0))
+        assertEquals("A recreated screen does not ask again", null, controller.consumePermissionRequest(operation, 0))
+        controller.onPermissionResult(operation, 0, true)
+        controller.onPermissionResult(operation, 0, true)
+        controller.onPermissionResult(operation, 1, true)
+        assertEquals("The second group is still to be asked for", 0, writes)
+        assertNotNull(controller.consumePermissionRequest(operation, 1))
+        repeat(2) { controller.onPermissionResult(operation, 1, true) }
+        controller.awaitState<BatchMetadataOperationState.Complete>()
+        controller.onPermissionResult(operation, 1, true)
+        assertEquals(1, writes)
+    }
+
+    @Test
     fun `permission denial on retry preserves earlier successful targets`() {
         var writes = 0
         val controller = controller(execute = { attemptPlan, songs, _, _, _ ->
@@ -335,6 +363,36 @@ class BatchMetadataReliabilityTest {
 
         assertEquals(1, preparations)
         assertEquals(listOf("hash", "hash"), received.map { it?.hash })
+    }
+
+    @Test
+    fun `closing the interface gives up what was not written and leaves the rest alone`() {
+        var writes = 0
+        val written = CompletableDeferred<Unit>()
+        val store = FakeInterruptionStore()
+        val songs = listOf(song("one"))
+        val controller = controller(store = store, execute = { attemptPlan, current, _, _, _ ->
+            writes++
+            written.await()
+            result(attemptPlan, targetResult(attemptPlan, "one", BatchTargetStatus.SUCCESS, current))
+        })
+
+        controller.begin(plan("one"), songs, null, true)
+        controller.cancelBeforeWriting()
+        val givenUp = controller.state.value as BatchMetadataOperationState.Complete
+        assertEquals(BatchTargetStatus.NOT_PROCESSED, givenUp.result.targetResults.single().status)
+        assertEquals(0, writes)
+        controller.dismiss()
+
+        controller.begin(plan("one"), songs, null, false)
+        controller.awaitState<BatchMetadataOperationState.Running>()
+        controller.cancelBeforeWriting()
+        assertFalse((controller.state.value as BatchMetadataOperationState.Running).cancellationRequested)
+        written.complete(Unit)
+        // The next interface finds the result here, and no mark of an interruption.
+        assertEquals(1, controller.awaitState<BatchMetadataOperationState.Complete>().result.successCount)
+        assertEquals(1, writes)
+        assertEquals(null, store.activeId)
     }
 
     private fun controller(

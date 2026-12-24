@@ -1,18 +1,54 @@
 package io.github.rsgarrido.sazanami.data
 
+import android.os.Build
+import android.system.Os
 import java.io.File
 
-/** The state of an audio file a decision was made about: a write decided for it applies to no other one. */
-internal data class AudioFileRevision(val sizeBytes: Long, val modifiedMillis: Long) {
-    fun matches(file: File): Boolean =
-        file.isFile && file.length() == sizeBytes && file.lastModified() == modifiedMillis
+/**
+ * What the file system tells of an audio file a decision was made about: a write decided for it
+ * applies to no other one. It is evidence of a change, never proof that there was none: what the file
+ * holds is compared as well ([AudioFileBaseline]).
+ */
+data class AudioFileRevision(
+    val sizeBytes: Long,
+    val modifiedMillis: Long,
+    /**
+     * When the file system last recorded any change of the file ([fileChangeTimeNanos]). Unlike the
+     * modification time no application can set it, so it also tells of a file that was replaced, or
+     * edited and given its old time back. Null where it is not known; it then decides nothing.
+     */
+    val changedNanos: Long? = null
+) {
+    fun matches(file: File): Boolean = of(file)?.let(::agreesWith) == true
+
+    /** Whether nothing known of the two differs. */
+    fun agreesWith(other: AudioFileRevision): Boolean =
+        sizeBytes == other.sizeBytes && modifiedMillis == other.modifiedMillis &&
+            (changedNanos == null || other.changedNanos == null || changedNanos == other.changedNanos)
 
     companion object {
-        /** Null when there is no such file. */
+        /** Null when there is no such file. Reads nothing of its content. */
         fun of(file: File): AudioFileRevision? =
-            if (file.isFile) AudioFileRevision(file.length(), file.lastModified()) else null
+            if (file.isFile) AudioFileRevision(file.length(), file.lastModified(), fileChangeTimeNanos(file)) else null
     }
 }
+
+/** The change time (`ctime`) of [file], or null where the platform does not tell it. */
+private fun fileChangeTimeNanos(file: File): Long? = try {
+    val status = Os.stat(file.path)
+    val nanos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+        status.st_ctim.tv_sec * NANOS_PER_SECOND + status.st_ctim.tv_nsec
+    } else {
+        status.st_ctime * NANOS_PER_SECOND
+    }
+    nanos.takeIf { it > 0L }
+} catch (_: Exception) {
+    null
+} catch (_: LinkageError) {
+    null
+}
+
+private const val NANOS_PER_SECOND = 1_000_000_000L
 
 /** Whether a cover can be embedded in a file, as far as can be told without changing anything. */
 internal sealed interface FrontArtworkInspection {
@@ -21,7 +57,8 @@ internal sealed interface FrontArtworkInspection {
      * (its layout, or playback using it), before changing it.
      */
     data class Writable(
-        val revision: AudioFileRevision,
+        /** The file as it was inspected, with what its tag held then. */
+        val baseline: AudioFileBaseline,
         /** An embedded front cover, which a new front cover replaces and a new back cover never touches. */
         val hasFrontCover: Boolean,
         /**
@@ -94,14 +131,16 @@ internal interface FrontArtworkFiles {
     /**
      * Makes [artwork]'s exact bytes the cover for [side] of [song]'s file, if it is still
      * [reviewed]. The other side and every other picture are kept. [guard] may end the write
-     * until its commit boundary; from there it is always settled.
+     * until its commit boundary; from there it is always settled. [onSettled] receives the file as
+     * a write (or a restoration) left it and verified it, and nothing when it was not modified.
      */
     fun embed(
         song: Song,
         side: AlbumArtworkSide,
         artwork: FrontArtworkImageData,
-        reviewed: AudioFileRevision,
-        guard: EmbeddedLyricsWriteGuard
+        reviewed: AudioFileBaseline,
+        guard: EmbeddedLyricsWriteGuard,
+        onSettled: (AudioFileBaseline) -> Unit = {}
     ): FrontArtworkEmbedResult
 }
 

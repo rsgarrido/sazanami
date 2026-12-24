@@ -12,7 +12,7 @@
     <string name="album_artwork_manage">Manage artwork</string>
     <string name="album_artwork_manage_title">Album artwork</string>
     <string name="album_artwork_manage_close">Close album artwork</string>
-    <string name="album_artwork_manage_notice">Images you save here are kept within Sazanami. Saving one never changes your music files, their embedded artwork or the images in your album folders.</string>
+    <string name="album_artwork_manage_notice">Saving an image keeps it within Sazanami and never changes your music files, their embedded artwork or the images in your album folders. Embedding an image is a separate choice, which writes it into the music files you select.</string>
     <string name="album_artwork_side_front_title">Front cover</string>
     <string name="album_artwork_side_back_title">Back cover</string>
     <string name="album_artwork_view_front">View front cover</string>
@@ -58,6 +58,25 @@
     <string name="album_artwork_save_failed">The artwork couldn\'t be saved. Try another image.</string>
     <string name="album_artwork_remove_failed">The artwork couldn\'t be removed. Try again.</string>
     <string name="album_artwork_pick_stale">The album changed while you were choosing an image. Try again.</string>
+
+    <!-- Embedding an image from the device in music files, which is separate from saving it in Sazanami -->
+    <string name="album_artwork_save_in_app">Save in Sazanami</string>
+    <string name="album_artwork_preview_embed_note">Writes the image into the music files you choose, once you have reviewed them. Artwork saved in Sazanami isn\'t changed, and is still shown instead of embedded artwork.</string>
+    <string name="album_artwork_embed_local_title_front">Embed front cover</string>
+    <string name="album_artwork_embed_local_title_back">Embed back cover</string>
+    <string name="album_artwork_embed_local_checking">Checking the image…</string>
+    <string name="album_artwork_embed_local_exact">The image is written exactly as it is, including any details stored in it, such as where a photo was taken.</string>
+    <string name="album_artwork_embed_local_unreadable">This image can\'t be read, so it can\'t be embedded. No music file was changed. Choose another one.</string>
+    <string name="album_artwork_embed_local_too_large">This image is too large to embed. The limits are 8 MB, 8192 pixels on each side and 24 megapixels. No music file was changed. Choose a smaller one, or save it in Sazanami from Manage artwork instead.</string>
+    <string name="album_artwork_embed_local_format">Only JPEG and PNG images that aren\'t animated can be embedded, and Sazanami doesn\'t convert them. No music file was changed. Choose another one, or save this one in Sazanami from Manage artwork instead.</string>
+    <string name="album_artwork_embed_local_incomplete">This image is incomplete or has other data attached, such as a motion photo, so it can\'t be embedded safely. No music file was changed. Choose another one, or save this one in Sazanami from Manage artwork instead.</string>
+    <string name="album_artwork_embed_local_retry">Try again</string>
+    <string name="album_artwork_embed_local_close">Close</string>
+    <string name="album_back_cover_embed_title">Embedded back cover</string>
+    <string name="album_back_cover_embed_body">Write an image from this device into this album\'s music files as their back cover. MP3 and FLAC files that already have an embedded front cover are supported.</string>
+    <string name="album_back_cover_embed_separate">This isn\'t part of the planned changes below. You review and confirm it on its own, and your unsaved changes stay here without being applied.</string>
+    <string name="album_back_cover_embed_precedence">This album has a back cover saved in Sazanami, which is shown instead of an embedded one.</string>
+    <string name="album_back_cover_embed_choose">Choose back cover image</string>
 
     <!-- Saved artwork of a different album kept in the same place (same folders, same side) -->
     <string name="album_artwork_occupied_title_front">Replace another album\'s front cover?</string>

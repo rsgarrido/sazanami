@@ -56,7 +56,7 @@ internal object ArtworkContainerFixtures {
     /**
      * A mono 16-bit PCM WAV: `fmt `, `bext`, `data`, an odd-sized unknown `Xtra` chunk, then
      * (unless null) an INFO list and an `id3 ` chunk. [infoBeforeData] places the INFO list
-     * before the audio instead, which the tag writer must move without touching the audio.
+     * before the audio instead, which moves when the list changes size but must not change.
      * [extraChunks] are appended as given (for example a second list).
      */
     fun wav(
@@ -204,7 +204,8 @@ internal object ArtworkContainerFixtures {
      * An Ogg Vorbis file: the identification header alone on the first page, the comment and
      * setup headers on the next (or on as many pages as [headerSegments] lacing values per page
      * need), then [audio] on pages of at most [audioSegments] lacing values, the last marked as
-     * the end of the stream.
+     * the end of the stream. A [commentHeader] replaces the one made of [comments]; with
+     * [audioOnHeaderPage] the audio begins on the page the headers end on.
      */
     fun oggVorbis(
         directory: File,
@@ -214,9 +215,11 @@ internal object ArtworkContainerFixtures {
         serial: Int = 0x5a4e4d,
         headerSegments: Int = 255,
         audioSegments: Int = 3,
-        identification: ByteArray = vorbisIdentification()
+        identification: ByteArray = vorbisIdentification(),
+        commentHeader: ByteArray = vorbisComment(comments),
+        audioOnHeaderPage: Boolean = false
     ): File = File(directory, name).apply {
-        writeBytes(oggStream(serial, comments, audio, headerSegments, audioSegments, identification))
+        writeBytes(oggStream(serial, comments, audio, headerSegments, audioSegments, identification, commentHeader, audioOnHeaderPage))
     }
 
     fun oggStream(
@@ -225,12 +228,19 @@ internal object ArtworkContainerFixtures {
         audio: List<OggPacket> = vorbisAudio(),
         headerSegments: Int = 255,
         audioSegments: Int = 3,
-        identification: ByteArray = vorbisIdentification()
+        identification: ByteArray = vorbisIdentification(),
+        commentHeader: ByteArray = vorbisComment(comments),
+        audioOnHeaderPage: Boolean = false
     ): ByteArray {
         val pages = mutableListOf<PageSpec>()
         pages += paginate(listOf(OggPacket(identification, 0)), 255)
-        pages += paginate(listOf(OggPacket(vorbisComment(comments), 0), OggPacket(vorbisSetup(), 0)), headerSegments)
-        pages += paginate(audio, audioSegments)
+        val headers = listOf(OggPacket(commentHeader, 0), OggPacket(vorbisSetup(), 0))
+        if (audioOnHeaderPage) {
+            pages += paginate(headers + audio, headerSegments)
+        } else {
+            pages += paginate(headers, headerSegments)
+            pages += paginate(audio, audioSegments)
+        }
         val out = ByteArrayOutputStream()
         pages.forEachIndexed { index, page ->
             val flags = (if (page.continued) 1 else 0) or (if (index == 0) 2 else 0) or (if (index == pages.lastIndex) 4 else 0)

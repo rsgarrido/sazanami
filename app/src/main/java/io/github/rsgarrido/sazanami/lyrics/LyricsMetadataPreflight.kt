@@ -42,8 +42,18 @@ internal object LyricsMetadataPreflight {
     }
 
     private fun flac(input: RandomAccessFile, checkCancelled: () -> Unit) {
-        if (input.ascii(4) != "fLaC") throw IOException("Not native FLAC")
         var total = 0L
+        var marker = input.ascii(4)
+        if (marker.startsWith("ID3")) {
+            // Some applications put an ID3v2 tag before the stream; the tag reader skips it.
+            input.seek(0)
+            id3(input)
+            input.seek(6)
+            repeat(4) { total = (total shl 7) or input.readUnsignedByte().toLong() }
+            input.skipChecked(total)
+            marker = input.ascii(4)
+        }
+        if (marker != "fLaC") throw IOException("Not native FLAC")
         repeat(MAX_HEADERS) {
             checkCancelled()
             val header = input.readUnsignedByte()

@@ -1,50 +1,51 @@
 package io.github.rsgarrido.sazanami.ui
 
-import android.net.Uri
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
-import io.github.rsgarrido.sazanami.data.TagEditorResult
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import io.github.rsgarrido.sazanami.R
 import io.github.rsgarrido.sazanami.ui.tageditor.localizedMessage
-import io.github.rsgarrido.sazanami.data.BatchMetadataEditorState
 import io.github.rsgarrido.sazanami.data.BatchMetadataOperationState
-import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataActions
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorContext
+import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorController
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorScreen
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataExecutionScreen
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchSongSelectionScreen
 import io.github.rsgarrido.sazanami.ui.tageditor.DiscardTagChangesDialog
-import io.github.rsgarrido.sazanami.ui.tageditor.TagEditorActions
+import io.github.rsgarrido.sazanami.ui.tageditor.OnlineMetadataSearchEntry
+import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorController
 import io.github.rsgarrido.sazanami.ui.tageditor.TagEditorScreen
 
-/** Editor presentation only. Targets, workflow actions and picker registration stay screen-owned. */
+/** Editor presentation only. What is edited belongs to the editors' owners; picker registration stays screen-owned. */
 @Composable
 internal fun MusicMetadataPresentation(
-    songForTagEdit: Song?,
-    batchEditorState: BatchMetadataEditorState?,
+    songTagEditor: SongTagEditorController,
+    batchEditor: BatchMetadataEditorController,
     batchExecutionState: BatchMetadataOperationState?,
-    batchEditorContext: BatchMetadataEditorContext,
     currentSongId: Long?,
-    isTagSaveInProgress: Boolean,
-    selectedArtworkUri: Uri?,
-    tagEditorActions: TagEditorActions,
     batchMetadataActions: BatchMetadataActions,
-    onReadEditableSongTags: (Song) -> EditableSongTags,
-    onGetTagEditingIssue: (Song) -> TagEditorResult?,
-    onRequestCloseTagEditor: () -> Unit,
     onChooseTagArtwork: () -> Unit,
-    onUnsavedTagChangesChanged: (Boolean) -> Unit,
-    onBatchEditorStateChanged: (BatchMetadataEditorState) -> Unit,
     onChooseBatchArtwork: () -> Unit,
-    onCloseBatchEditor: () -> Unit,
+    onReviewChangedBatchFiles: () -> Unit,
     onCloseBatchResults: () -> Unit
 ) {
+    val screenModifier = Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+    val batchEditorState = batchEditor.editor
+    val tagEditorState = songTagEditor.state
     if (batchExecutionState != null) {
         BatchMetadataExecutionScreen(
             state = batchExecutionState,
@@ -53,76 +54,84 @@ internal fun MusicMetadataPresentation(
             onContinueUnprocessed = batchMetadataActions.continueUnprocessed,
             onRetryRefresh = batchMetadataActions.retryRefresh,
             onDone = onCloseBatchResults,
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
+            isReviewing = batchEditor.isPreparing,
+            onReviewChanged = onReviewChangedBatchFiles,
+            modifier = screenModifier
         )
     } else if (batchEditorState != null) {
         BatchMetadataEditorScreen(
             state = batchEditorState,
-            context = batchEditorContext,
-            onStateChanged = onBatchEditorStateChanged,
+            context = batchEditor.context,
+            onStateChanged = batchEditor::update,
             onChooseArtwork = onChooseBatchArtwork,
             onApply = batchMetadataActions.apply,
-            onBack = onCloseBatchEditor,
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
+            onBack = batchEditor::close,
+            needsReview = batchEditor.needsReview,
+            isArtworkChoiceLost = batchEditor.isArtworkChoiceLost,
+            isReloading = batchEditor.isPreparing,
+            onReload = batchEditor::reload,
+            modifier = screenModifier
         )
-    } else if (songForTagEdit != null) {
-        val initialEditableTags = remember(songForTagEdit.id, songForTagEdit.filePath) {
-            onReadEditableSongTags(songForTagEdit)
+    } else if (tagEditorState != null) {
+        val reviewed = tagEditorState.reviewed
+        val draft = tagEditorState.draft
+        if (reviewed == null || draft == null) {
+            ReadingTags(screenModifier)
+        } else {
+            TagEditorScreen(
+                song = tagEditorState.song,
+                initialTags = reviewed.tags,
+                currentTags = draft,
+                onTagsChanged = songTagEditor::edit,
+                isAdvancedMetadataExpanded = tagEditorState.isAdvancedExpanded,
+                onAdvancedMetadataExpandedChanged = songTagEditor::setAdvancedExpanded,
+                isSaving = tagEditorState.isSaving,
+                unsupportedMessage = tagEditorState.issue?.localizedMessage(LocalResources.current),
+                isCurrentSong = currentSongId == tagEditorState.song.id,
+                selectedArtworkUri = tagEditorState.artworkUri,
+                onChangeArtworkClick = onChooseTagArtwork,
+                onBackClick = songTagEditor::requestClose,
+                onSaveClick = songTagEditor::save,
+                isStale = tagEditorState.isStale,
+                isArtworkChoiceLost = tagEditorState.isArtworkChoiceLost,
+                onReloadClick = songTagEditor::reload,
+                showsAppliedMetadata = tagEditorState.showsAppliedMetadata,
+                fieldSources = { enabled -> OnlineMetadataSearchEntry(songTagEditor, enabled) },
+                modifier = screenModifier
+            )
         }
-        val tagEditingIssue = remember(songForTagEdit.id, songForTagEdit.filePath) {
-            onGetTagEditingIssue(songForTagEdit)
-        }
-        TagEditorScreen(
-            song = songForTagEdit,
-            initialTags = initialEditableTags,
-            isSaving = isTagSaveInProgress,
-            unsupportedMessage = tagEditingIssue?.localizedMessage(LocalResources.current),
-            isCurrentSong = currentSongId == songForTagEdit.id,
-            selectedArtworkUri = selectedArtworkUri,
-            onChangeArtworkClick = onChooseTagArtwork,
-            onBackClick = onRequestCloseTagEditor,
-            onSaveClick = { editedTags ->
-                tagEditorActions.saveTags(songForTagEdit, editedTags, selectedArtworkUri)
-            },
-            onUnsavedChangesChanged = onUnsavedTagChangesChanged,
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        )
+    }
+}
+
+@Composable
+private fun ReadingTags(modifier: Modifier) {
+    val description = stringResource(R.string.metadata_reading)
+    Box(modifier, contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(Modifier.semantics { contentDescription = description })
     }
 }
 
 /** Invoke separately at the existing dialog position, after bottom chrome and before player overlays. */
 @Composable
 internal fun MusicMetadataDialogs(
-    isBatchSongSelectionVisible: Boolean,
-    songs: List<Song>,
-    isBatchPreparationInProgress: Boolean,
-    isDiscardTagChangesDialogVisible: Boolean,
-    onDismissBatchSelection: () -> Unit,
-    onContinueBatchSelection: (List<Song>) -> Unit,
-    onDismissTagDiscard: () -> Unit,
-    onConfirmTagDiscard: () -> Unit
+    songTagEditor: SongTagEditorController,
+    batchEditor: BatchMetadataEditorController,
+    songs: List<Song>
 ) {
-    if (isBatchSongSelectionVisible) {
+    if (batchEditor.isSelecting) {
         BatchSongSelectionScreen(
             songs = songs,
-            isPreparing = isBatchPreparationInProgress,
-            onDismiss = onDismissBatchSelection,
-            onContinue = onContinueBatchSelection
+            selectedKeys = batchEditor.selectedKeys,
+            onSelectionChanged = batchEditor::select,
+            isPreparing = batchEditor.isPreparing,
+            onDismiss = batchEditor::stopSelecting,
+            onContinue = { batchEditor.prepare(it, BatchMetadataEditorContext.SongSelection) }
         )
     }
-    if (isDiscardTagChangesDialogVisible) {
+    if (songTagEditor.state?.isDiscardConfirmationVisible == true) {
         DiscardTagChangesDialog(
-            onDismiss = onDismissTagDiscard,
-            onConfirmDiscardClick = onConfirmTagDiscard
+            onDismiss = songTagEditor::keepEditing,
+            onConfirmDiscardClick = songTagEditor::discard
         )
     }
 }

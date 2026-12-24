@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Online features settings: song metadata category and its provider disclosure. -->
+    <string name="online_settings_metadata">Metadatos de canciones</string>
+    <string name="online_settings_metadata_summary">Busca el título, el artista, el álbum y otros datos de una canción en MusicBrainz desde su editor de etiquetas. Las búsquedas solo se hacen cuando las inicias.</string>
+    <string name="online_metadata_disclosure_title">¿Activar la búsqueda de metadatos de canciones?</string>
+    <string name="online_metadata_disclosure_provider">Las grabaciones y ediciones se buscan en MusicBrainz (musicbrainz.org), un servicio en línea de terceros.</string>
+    <string name="online_metadata_disclosure_user_initiated">Solo se busca cuando inicias una búsqueda desde el editor de etiquetas de una canción. Activar esta opción no busca nada, y tu biblioteca nunca se consulta en segundo plano.</string>
+    <string name="online_metadata_disclosure_sent">Cada búsqueda envía a MusicBrainz el título de la canción, el artista y, si no lo dejas vacío, el álbum que aparecen en los campos de búsqueda, que puedes editar antes. Cuando eliges una grabación o una edición, se envía su identificador para consultar sus ediciones o canciones. La duración de la canción se compara en tu dispositivo y no se envía.</string>
+    <string name="online_metadata_disclosure_connection">Como cualquier sitio web, MusicBrainz también recibe información normal de la conexión, como tu dirección IP y que la solicitud procede de Sazanami.</string>
+    <string name="online_metadata_disclosure_not_uploaded">No se suben tus archivos de música, nombres ni rutas de archivos, historial de reproducción ni identificadores del dispositivo.</string>
+    <string name="online_metadata_disclosure_provider_policies">Lo que MusicBrainz registre o conserve de las solicitudes que recibe depende de MusicBrainz, no de Sazanami.</string>
+    <string name="online_metadata_disclosure_files">Encontrar algo nunca cambia un archivo de música por sí solo. En el archivo de la canción solo se escriben los valores que seleccionas, revisas y confirmas.</string>
+    <string name="online_metadata_disclosure_offline">Lo que escribas permanece en el archivo de música, también sin conexión, aunque desactives esta opción más adelante.</string>
+
+    <!-- Entry point in the single-song tag editor. -->
+    <string name="online_metadata_find">Buscar metadatos en línea</string>
+    <string name="online_metadata_open_failed">Esta canción no se puede consultar ahora. Puede que haya cambiado en tu biblioteca o que los metadatos en línea se hayan desactivado.</string>
+    <string name="online_metadata_unsaved_title">Tienes cambios sin guardar</string>
+    <string name="online_metadata_unsaved_body">Los resultados en línea se comparan con lo que el archivo tiene guardado y no se combinan con lo que has escrito. Guarda antes tus cambios o descártalos para continuar.</string>
+    <string name="online_metadata_unsaved_discard">Descartar y continuar</string>
+
+    <!-- Search interface: query and recordings. -->
+    <string name="online_metadata_close">Cerrar la búsqueda de metadatos</string>
+    <string name="online_metadata_for">Metadatos para</string>
+    <string name="online_metadata_query_title">Título de la canción</string>
+    <string name="online_metadata_query_artist">Artista</string>
+    <string name="online_metadata_query_album">Álbum (opcional)</string>
+    <string name="online_metadata_reading">Leyendo el archivo de música…</string>
+    <string name="online_metadata_local_missing">No se encontró el archivo de música, así que no hay nada con qué comparar.</string>
+    <string name="online_metadata_local_unreadable">No se pueden leer los metadatos de este archivo, así que no se puede comparar nada con ellos.</string>
+    <string name="online_metadata_idle">Revisa el título, el artista y el álbum, y luego busca. No se envía nada hasta que lo hagas.</string>
+    <string name="online_metadata_searching">Buscando grabaciones…</string>
+    <string name="online_metadata_no_recordings">No se encontraron grabaciones. Prueba con otra forma de escribirlo o busca sin el álbum.</string>
+    <string name="online_metadata_not_authorized">Los metadatos en línea están desactivados y los resultados anteriores se descartaron. Actívalos en la configuración de Funciones en línea.</string>
+    <string name="online_metadata_provider_rejected">El servicio no pudo procesar esta solicitud. Edita la búsqueda e inténtalo de nuevo.</string>
+    <string name="online_metadata_query_missing">Escribe el título de la canción y su artista para buscar.</string>
+    <string name="online_metadata_query_too_long">El título, el artista o el álbum es demasiado largo.</string>
+    <string name="online_metadata_query_characters">El título, el artista o el álbum contiene caracteres que no se pueden buscar.</string>
+    <string name="online_metadata_choose_recording_hint">Elige la grabación que coincide con tu canción para ver sus ediciones. No se consulta nada hasta que lo hagas.</string>
+    <string name="online_metadata_attribution">Datos de grabaciones y ediciones: MusicBrainz</string>
+    <string name="online_metadata_no_artist">Artista no indicado</string>
+    <string name="online_metadata_first_released">Primera publicación: %1$s</string>
+    <string name="online_metadata_listed_on">Aparece en: %1$s</string>
+    <string name="online_metadata_video">Grabación de vídeo</string>
+    <string name="online_metadata_length">Duración: %1$s</string>
+    <string name="online_metadata_length_close">Duración: %1$s, casi igual que tu archivo</string>
+    <string name="online_metadata_length_different">Duración: %1$s. Tu archivo dura %2$s</string>
+    <string name="online_metadata_length_far">Duración: %1$s. Tu archivo dura %2$s, así que probablemente sea otra versión</string>
+    <string name="online_metadata_length_unknown">Duración no indicada</string>
+    <string name="online_metadata_variant_standard">Álbum, sencillo o EP</string>
+    <string name="online_metadata_variant_live">En directo</string>
+    <string name="online_metadata_variant_remix">Remezcla</string>
+    <string name="online_metadata_variant_compilation">Recopilatorio</string>
+    <string name="online_metadata_variant_soundtrack">Banda sonora</string>
+    <string name="online_metadata_variant_dj_mix">Mezcla de DJ</string>
+    <string name="online_metadata_variant_mixtape">Mixtape</string>
+    <string name="online_metadata_variant_demo">Maqueta</string>
+    <string name="online_metadata_variant_other">Otro tipo de edición</string>
+    <string name="online_metadata_show_more">Mostrar más</string>
+    <string name="online_metadata_loading_more">Cargando más…</string>
+    <string name="online_metadata_shown_of_total">Se muestran %1$d de %2$d</string>
+    <plurals name="online_metadata_recordings_found">
+        <item quantity="one">%1$d grabación encontrada. Elígela para ver sus ediciones.</item>
+        <item quantity="many">%1$d grabaciones encontradas. Elige la que coincide con tu canción.</item>
+        <item quantity="other">%1$d grabaciones encontradas. Elige la que coincide con tu canción.</item>
+    </plurals>
+
+    <!-- Search interface: releases and tracks. -->
+    <string name="online_metadata_back_to_recordings">Volver a las grabaciones</string>
+    <string name="online_metadata_releases_loading">Consultando ediciones…</string>
+    <string name="online_metadata_no_releases">No hay ediciones registradas para esta grabación. Elige otra grabación.</string>
+    <string name="online_metadata_recording_gone">Esta grabación ya no está en MusicBrainz. Elige otra.</string>
+    <string name="online_metadata_lookup_cancelled">Consulta cancelada.</string>
+    <string name="online_metadata_choose_release_hint">Cada edición de un álbum aparece por separado y ninguna se elige por ti. Elige la edición de la que procede tu archivo.</string>
+    <plurals name="online_metadata_releases_found">
+        <item quantity="one">%1$d edición en la lista.</item>
+        <item quantity="many">%1$d ediciones en la lista.</item>
+        <item quantity="other">%1$d ediciones en la lista.</item>
+    </plurals>
+    <string name="online_metadata_tracks_loading">Consultando canciones…</string>
+    <string name="online_metadata_release_gone">Esta edición ya no está en MusicBrainz. Elige otra.</string>
+    <string name="online_metadata_release_replaced">MusicBrainz respondió con una edición diferente, así que no se utiliza. Elige otra edición.</string>
+    <string name="online_metadata_recording_not_on_release">Esta edición no contiene la grabación elegida. Elige otra edición.</string>
+    <string name="online_metadata_choose_track_hint">Elige en qué lugar de esta edición está tu canción. La misma grabación puede aparecer más de una vez.</string>
+    <plurals name="online_metadata_tracks_found">
+        <item quantity="one">La grabación está en %1$d lugar de esta edición.</item>
+        <item quantity="many">La grabación está en %1$d lugares de esta edición.</item>
+        <item quantity="other">La grabación está en %1$d lugares de esta edición.</item>
+    </plurals>
+    <string name="online_metadata_tracks_incomplete">No todas las canciones de esta edición aparecen en la lista, así que la grabación puede estar también en otro lugar.</string>
+    <string name="online_metadata_track_place">Disco %1$d, canción %2$d</string>
+    <string name="online_metadata_track_disc">Disco %1$d</string>
+    <string name="online_metadata_track_printed">Impreso como %1$s</string>
+    <string name="online_metadata_track_pregap">Pista oculta antes de la primera</string>
+    <string name="online_metadata_track_data">Pista de datos</string>
+
+    <!-- Search interface: comparison with the file. -->
+    <string name="online_metadata_back_to_tracks">Volver a las canciones</string>
+    <string name="online_metadata_comparing">Comparando con tu archivo…</string>
+    <string name="online_metadata_compare_file_changed">El archivo de música cambió después de abrir esta búsqueda, así que no se compara nada. Cierra la búsqueda y ábrela de nuevo.</string>
+    <string name="online_metadata_compare_hint">Selecciona los valores que quieres en tu archivo. Nada se selecciona por ti y todo lo demás queda como está.</string>
+    <string name="online_metadata_current">En tu archivo</string>
+    <string name="online_metadata_current_none">Sin valor</string>
+    <string name="online_metadata_value_in_place">%1$s (%2$s)</string>
+    <string name="online_metadata_value_stays">Permanece en el archivo: %1$s (%2$s)</string>
+    <string name="online_metadata_several_values">Tu archivo tiene varios valores aquí. Seleccionar uno nuevo los reemplaza todos.</string>
+    <string name="online_metadata_place_tag">etiqueta principal</string>
+    <string name="online_metadata_place_id3">etiqueta ID3</string>
+    <string name="online_metadata_place_id3v1">etiqueta ID3v1 antigua</string>
+    <string name="online_metadata_place_info">lista INFO de WAV</string>
+    <string name="online_metadata_place_other">otro campo</string>
+    <string name="online_metadata_place_leading">etiqueta ID3 anterior a los datos FLAC</string>
+    <string name="online_metadata_leading_tag">Este archivo FLAC también tiene una etiqueta ID3 antes de sus datos FLAC. Sazanami no la cambia ni la elimina, y otras aplicaciones pueden mostrarla. Sus valores para estos campos se indican como valores que permanecen en el archivo.</string>
+    <string name="online_metadata_leading_tag_unreadable">Este archivo FLAC también tiene una etiqueta ID3 antes de sus datos FLAC, y no se puede leer por completo. Puede contener otros valores distintos de los que se muestran aquí. Sazanami no la cambia ni la elimina, y otras aplicaciones pueden mostrarla.</string>
+    <string name="online_metadata_proposed">Encontrado en línea</string>
+    <string name="online_metadata_proposed_none">La fuente no indica este dato.</string>
+    <string name="online_metadata_proposed_one_of">Son alternativas. Selecciona una como máximo.</string>
+    <string name="online_metadata_kind_track_artist">Artista según los créditos de esta canción</string>
+    <string name="online_metadata_kind_release_artist">Artista según los créditos de la edición</string>
+    <string name="online_metadata_kind_release_date">Fecha de publicación de esta edición</string>
+    <string name="online_metadata_kind_original_date">Primera fecha de publicación del álbum</string>
+    <string name="online_metadata_kind_label">Sello de la edición</string>
+    <string name="online_metadata_status_adds">Añade un valor</string>
+    <string name="online_metadata_status_changes">Reemplaza lo que tiene tu archivo</string>
+    <string name="online_metadata_status_same">Igual que en tu archivo</string>
+    <string name="online_metadata_proposal_description">%1$s. %2$s: %3$s. %4$s</string>
+    <string name="online_metadata_note_album">Con esta selección, la biblioteca puede mostrar esta canción en otro álbum, separada del resto del suyo.</string>
+    <string name="online_metadata_note_artist">Con esta selección, la biblioteca muestra esta canción con otro artista.</string>
+    <plurals name="online_metadata_selected">
+        <item quantity="one">%1$d cambio seleccionado</item>
+        <item quantity="many">%1$d cambios seleccionados</item>
+        <item quantity="other">%1$d cambios seleccionados</item>
+    </plurals>
+    <string name="online_metadata_select_all">Seleccionar todo lo disponible</string>
+    <string name="online_metadata_select_missing">Seleccionar los campos que faltan</string>
+    <string name="online_metadata_select_none">Borrar selección</string>
+    <string name="online_metadata_select_left_to_user">Quedan para que los decidas tú: los campos con alternativas y los números o totales de pista o disco que podrían no coincidir con el otro valor de tu archivo.</string>
+    <string name="online_metadata_review_action">Revisar cambios</string>
+    <string name="online_metadata_reviewing">Comprobando la canción…</string>
+
+    <!-- Final review and writing. -->
+    <string name="online_metadata_review_title">¿Escribir en el archivo de música?</string>
+    <string name="online_metadata_review_body">Esto cambia el propio archivo de música, no solo lo que muestra Sazanami. Solo se escriben estos campos:</string>
+    <string name="online_metadata_review_song">Canción: %1$s</string>
+    <string name="online_metadata_review_file">Archivo: %1$s</string>
+    <string name="online_metadata_review_release">Edición elegida</string>
+    <string name="online_metadata_review_now">Ahora: %1$s</string>
+    <string name="online_metadata_review_new">Nuevo: %1$s</string>
+    <string name="online_metadata_review_several">Se reemplazan todos los valores actuales.</string>
+    <string name="online_metadata_review_confirm_each">Confirma cada punto para continuar:</string>
+    <string name="online_metadata_confirm">Escribir en el archivo</string>
+    <string name="online_metadata_awaiting_access">Esperando tu permiso para cambiar el archivo. No se ha escrito nada.</string>
+    <string name="online_metadata_writing">Escribiendo y comprobando el archivo…</string>
+    <string name="online_metadata_stopping">Deteniendo. Si el archivo ya se está reemplazando, primero se termina…</string>
+    <string name="online_metadata_stop">Detener</string>
+    <string name="online_metadata_written_note">El editor vuelve a leer el archivo, así que no necesitas guardar allí.</string>
+    <string name="online_metadata_back_to_comparison">Volver a la comparación</string>
+
+    <!-- What became of a write whose search was closed first. -->
+    <string name="online_metadata_closed_title">Metadatos en línea</string>
+    <string name="online_metadata_closed_synthetic">Los valores seleccionados eran datos de prueba ficticios.</string>
+</resources>

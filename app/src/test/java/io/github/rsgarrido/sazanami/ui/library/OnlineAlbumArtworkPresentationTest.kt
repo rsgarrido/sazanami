@@ -2,9 +2,17 @@ package io.github.rsgarrido.sazanami.ui.library
 
 import androidx.compose.ui.graphics.ImageBitmap
 import io.github.rsgarrido.sazanami.R
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbedStatus
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingAcknowledgement
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingOutcome
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingProblem
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkEmbeddingTrack
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkTrackObstacle
+import io.github.rsgarrido.sazanami.artworkembedding.AlbumArtworkTrackResult
 import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.identityOf
 import io.github.rsgarrido.sazanami.data.AlbumArtworkFixtures.song
 import io.github.rsgarrido.sazanami.data.AlbumArtworkSide
+import io.github.rsgarrido.sazanami.data.AudioFileBaseline
 import io.github.rsgarrido.sazanami.data.AudioFileRevision
 import io.github.rsgarrido.sazanami.data.FrontArtworkEmbedResult
 import io.github.rsgarrido.sazanami.online.OnlineRetryAfter
@@ -16,19 +24,12 @@ import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkUnavai
 import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkWithholding
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkAcknowledgement
 import io.github.rsgarrido.sazanami.online.albumartworkassignment.OnlineAlbumArtworkAssignmentProblem
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingAcknowledgement
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingOutcome
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingProblem
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkEmbeddingTrack
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkTrackObstacle
-import io.github.rsgarrido.sazanami.online.albumartworkembedding.OnlineAlbumArtworkTrackResult
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkPreviewStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSearchState
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSearchTarget
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineAlbumArtworkSelection
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseArtworkStatus
 import io.github.rsgarrido.sazanami.online.albumartworksearch.OnlineReleaseSearchStatus
-import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkEmbedStatus
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkImage
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkImageStatus
 import io.github.rsgarrido.sazanami.online.albumartworkworkflow.OnlineAlbumArtworkSaveStatus
@@ -60,7 +61,7 @@ class OnlineAlbumArtworkPresentationTest {
         releaseChosen: Boolean = preview != null,
         image: OnlineAlbumArtworkImageStatus = OnlineAlbumArtworkImageStatus.None,
         save: OnlineAlbumArtworkSaveStatus = OnlineAlbumArtworkSaveStatus.Idle,
-        embed: OnlineAlbumArtworkEmbedStatus = OnlineAlbumArtworkEmbedStatus.Idle
+        embed: AlbumArtworkEmbedStatus = AlbumArtworkEmbedStatus.Idle
     ): OnlineAlbumArtworkWorkflowState {
         val target = OnlineAlbumArtworkSearchTarget(
             1L, identityOf(listOf(song(1, "Music/Artist/Album"))), MusicBrainzReleaseSearchQuery("Album", "Artist")
@@ -199,45 +200,45 @@ class OnlineAlbumArtworkPresentationTest {
     private fun track(
         id: Long,
         hasFrontCover: Boolean = false,
-        obstacle: OnlineAlbumArtworkTrackObstacle? = null,
+        obstacle: AlbumArtworkTrackObstacle? = null,
         hasBackCover: Boolean = false
     ) =
-        OnlineAlbumArtworkEmbeddingTrack(
-            song(id, "Music/Artist/Album"), AudioFileRevision(1L, 1L).takeIf { obstacle == null }, hasFrontCover, obstacle, hasBackCover
+        AlbumArtworkEmbeddingTrack(
+            song(id, "Music/Artist/Album"), AudioFileBaseline(AudioFileRevision(1L, 1L)).takeIf { obstacle == null }, hasFrontCover, obstacle, hasBackCover
         )
 
-    private fun finished(vararg results: FrontArtworkEmbedResult, endedBy: OnlineAlbumArtworkEmbeddingProblem? = null) =
-        OnlineAlbumArtworkEmbeddingOutcome.Finished(
-            results.mapIndexed { index, result -> OnlineAlbumArtworkTrackResult(track(index + 1L), result) }, endedBy, libraryRefreshed = true
+    private fun finished(vararg results: FrontArtworkEmbedResult, endedBy: AlbumArtworkEmbeddingProblem? = null) =
+        AlbumArtworkEmbeddingOutcome.Finished(
+            results.mapIndexed { index, result -> AlbumArtworkTrackResult(track(index + 1L), result) }, endedBy, libraryRefreshed = true
         )
 
     @Test fun backWaitsForMusicFilesBeingChangedAndThenLeadsOn() {
         val loading = OnlineAlbumArtworkPreviewStatus.Loading
-        fun back(embed: OnlineAlbumArtworkEmbedStatus) = onlineAlbumArtworkBack(state(loading, embed = embed))
-        assertEquals(OnlineAlbumArtworkBack.STAY, back(OnlineAlbumArtworkEmbedStatus.Embedding(1, 3)))
-        assertEquals(OnlineAlbumArtworkBack.STAY, back(OnlineAlbumArtworkEmbedStatus.Embedding(1, 3, stopping = true)))
+        fun back(embed: AlbumArtworkEmbedStatus) = onlineAlbumArtworkBack(state(loading, embed = embed))
+        assertEquals(OnlineAlbumArtworkBack.STAY, back(AlbumArtworkEmbedStatus.Embedding(1, 3)))
+        assertEquals(OnlineAlbumArtworkBack.STAY, back(AlbumArtworkEmbedStatus.Embedding(1, 3, stopping = true)))
         assertEquals(
             OnlineAlbumArtworkBack.TO_ARTWORK,
-            back(OnlineAlbumArtworkEmbedStatus.Finished(finished(FrontArtworkEmbedResult.WRITTEN)))
+            back(AlbumArtworkEmbedStatus.Finished(finished(FrontArtworkEmbedResult.WRITTEN)))
         )
     }
 
     @Test fun everyEmbeddingReasonHasItsOwnMessage() {
         fun distinct(resources: List<Int>) = assertEquals(resources.size, resources.filter { it != 0 }.distinct().size)
-        distinct(OnlineAlbumArtworkEmbeddingProblem.entries.map(::albumArtworkNotEmbeddedRes))
+        distinct(AlbumArtworkEmbeddingProblem.entries.map(::albumArtworkNotEmbeddedRes))
         distinct(FrontArtworkEmbedResult.entries.map(::albumArtworkEmbedResultRes))
         AlbumArtworkSide.entries.forEach { side ->
-            distinct(OnlineAlbumArtworkEmbeddingAcknowledgement.entries.map { albumArtworkEmbeddingAcknowledgementRes(it, side) })
+            distinct(AlbumArtworkEmbeddingAcknowledgement.entries.map { albumArtworkEmbeddingAcknowledgementRes(it, side) })
             distinct(
                 (listOf(track(1), track(1, hasFrontCover = true, hasBackCover = true)) +
-                    OnlineAlbumArtworkTrackObstacle.entries.map { track(1, obstacle = it) })
+                    AlbumArtworkTrackObstacle.entries.map { track(1, obstacle = it) })
                     .map { albumArtworkEmbeddingTrackRes(it, side) }
             )
         }
     }
 
     @Test fun eachSideIsNamedInWhatIsAskedAndReplaced() {
-        val sideNotReported = OnlineAlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED
+        val sideNotReported = AlbumArtworkEmbeddingAcknowledgement.SIDE_NOT_REPORTED
         assertEquals(
             listOf(R.string.online_album_artwork_embed_accept_side, R.string.online_album_artwork_embed_accept_side_back),
             listOf(AlbumArtworkSide.FRONT, AlbumArtworkSide.BACK).map { albumArtworkEmbeddingAcknowledgementRes(sideNotReported, it) }
@@ -248,30 +249,30 @@ class OnlineAlbumArtworkPresentationTest {
     }
 
     @Test fun anEmbeddingSaysHowItIsGoingAndHowItEnded() {
-        val running = OnlineAlbumArtworkEmbedStatus.Embedding(1, 3)
+        val running = AlbumArtworkEmbedStatus.Embedding(1, 3)
         assertEquals("Shown with both numbers instead", null, albumArtworkEmbedMessage(running))
         assertEquals(running, albumArtworkEmbedProgress(running))
         val stopping = running.copy(stopping = true)
         assertNull(albumArtworkEmbedProgress(stopping))
         assertEquals(ArtistPictureMessage.text(R.string.online_album_artwork_embed_stopping), albumArtworkEmbedMessage(stopping))
-        assertTrue(albumArtworkEmbedIsBusy(stopping) && albumArtworkEmbedIsBusy(OnlineAlbumArtworkEmbedStatus.Reviewing))
-        assertFalse(albumArtworkEmbedIsBusy(OnlineAlbumArtworkEmbedStatus.Idle))
+        assertTrue(albumArtworkEmbedIsBusy(stopping) && albumArtworkEmbedIsBusy(AlbumArtworkEmbedStatus.Reviewing))
+        assertFalse(albumArtworkEmbedIsBusy(AlbumArtworkEmbedStatus.Idle))
 
-        fun ended(by: OnlineAlbumArtworkEmbeddingProblem?) = albumArtworkEmbedMessage(
-            OnlineAlbumArtworkEmbedStatus.Finished(finished(FrontArtworkEmbedResult.WRITTEN, endedBy = by))
+        fun ended(by: AlbumArtworkEmbeddingProblem?) = albumArtworkEmbedMessage(
+            AlbumArtworkEmbedStatus.Finished(finished(FrontArtworkEmbedResult.WRITTEN, endedBy = by))
         )
         assertEquals(ArtistPictureMessage.text(R.string.online_album_artwork_embed_finished), ended(null))
         assertEquals(
             "Stopping is what the user asked for",
-            ArtistPictureMessage.text(R.string.online_album_artwork_embed_finished_stopped), ended(OnlineAlbumArtworkEmbeddingProblem.CANCELLED)
+            ArtistPictureMessage.text(R.string.online_album_artwork_embed_finished_stopped), ended(AlbumArtworkEmbeddingProblem.CANCELLED)
         )
         assertEquals(
             ArtistPictureMessage.text(R.string.online_album_artwork_embed_finished_not_authorized, error = true),
-            ended(OnlineAlbumArtworkEmbeddingProblem.NOT_AUTHORIZED)
+            ended(AlbumArtworkEmbeddingProblem.NOT_AUTHORIZED)
         )
         assertEquals(
             ArtistPictureMessage.text(R.string.online_album_artwork_embed_finished_early, error = true),
-            ended(OnlineAlbumArtworkEmbeddingProblem.FAILED)
+            ended(AlbumArtworkEmbeddingProblem.FAILED)
         )
     }
 

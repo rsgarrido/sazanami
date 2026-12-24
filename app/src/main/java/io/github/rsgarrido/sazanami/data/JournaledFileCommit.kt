@@ -15,10 +15,13 @@ import java.util.logging.Logger
  */
 enum class JournaledWriteOperation(val key: String) {
     LYRICS("lyrics"),
-    ARTWORK("artwork");
+    ARTWORK("artwork"),
+
+    /** A metadata edit that changes text and no artwork. Versions before it read its journals as [LYRICS]. */
+    METADATA("metadata");
 
     companion object {
-        /** Missing (an earlier journal) or unknown values read as [LYRICS], the only earlier kind. */
+        /** Missing (an earlier journal) or unknown (a later version's) values read as [LYRICS], the first kind. */
         fun fromKey(key: String?): JournaledWriteOperation = entries.firstOrNull { it.key == key } ?: LYRICS
     }
 }
@@ -75,8 +78,8 @@ internal interface JournaledCommitEdit {
 }
 
 /**
- * The guarded, journaled in-place commit shared by embedded lyrics writes and artwork-changing
- * metadata edits. The caller holds the file's metadata write lock and has made its own checks;
+ * The guarded, journaled in-place commit shared by embedded lyrics writes and metadata
+ * edits. The caller holds the file's metadata write lock and has made its own checks;
  * from there:
  *
  * 1. One read of the original produces two private copies and its digest: the recovery copy
@@ -117,6 +120,12 @@ internal class JournaledFileCommit(
      * Commits [edit] into [file]. [stillExpected] is the caller's cheap check that the original is
      * still the one it inspected (size and modification time); it is asked after the copies are
      * made and again before the final digest check. [identity] and [operation] are journaled.
+     *
+     * [isReviewed] is asked once whether the recovery copy, with its digest, holds what the edit was
+     * decided for; as the original must still equal that copy at the commit boundary, the answer
+     * holds for the original too. [onSettled] receives the file as the verified write or restoration
+     * left it, before playback may read it again. Its digest is that of the verified bytes, so a
+     * change made since by anything else is noticed by comparing with it.
      */
     fun commit(
         file: File,
@@ -124,7 +133,9 @@ internal class JournaledFileCommit(
         operation: JournaledWriteOperation,
         guard: EmbeddedLyricsWriteGuard,
         stillExpected: () -> Boolean,
-        edit: JournaledCommitEdit
+        edit: JournaledCommitEdit,
+        isReviewed: (copy: File, sha256: String) -> Boolean = { _, _ -> true },
+        onSettled: (AudioFileBaseline) -> Unit = {}
     ): JournaledCommitResult {
         var work: File? = null
         var keepWork = false
@@ -148,7 +159,7 @@ internal class JournaledFileCommit(
             } catch (failure: Exception) {
                 return notWritten(JournaledCommitProblem.READ_FAILED, failure)
             }
-            if (!stillExpected()) return notWritten(JournaledCommitProblem.FILE_CHANGED)
+            if (!stillExpected() || !isReviewed(backup, originalSha256)) return notWritten(JournaledCommitProblem.FILE_CHANGED)
 
             val staging = try {
                 edit.editStagedCopy(staged)
@@ -237,6 +248,7 @@ internal class JournaledFileCommit(
             }
             if (verified) {
                 keepWork = false
+                settledBaseline(file, writtenSha256)?.let(onSettled)
                 return JournaledCommitResult.Written
             }
             // Restoring writes again: recorded first, or not attempted (the journal and copies stay).
@@ -247,6 +259,7 @@ internal class JournaledFileCommit(
             }
             val restored = restore(file, backup)
             keepWork = !restored
+            if (restored) settledBaseline(file, originalSha256)?.let(onSettled)
             return if (restored) JournaledCommitResult.Restored(verificationFailed = committed) else JournaledCommitResult.RecoveryFailed
         } catch (failure: Exception) {
             logger.log(Level.WARNING, "The ${operation.key} write failed", failure)

@@ -74,11 +74,12 @@ internal object LyricsAudioFixtures {
 
     fun id3Text(version: Int, id: String, text: String): ByteArray = id3Frame(version, id, encoded(version, text, terminated = false))
 
-    fun id3Comment(version: Int, text: String): ByteArray {
+    /** A comment; one with a [description] is how applications store values of their own. */
+    fun id3Comment(version: Int, text: String, description: String = ""): ByteArray {
         val body = ByteArrayOutputStream()
         body.write(encoding(version))
         body.write("eng".toByteArray(Charsets.ISO_8859_1))
-        body.write(encodedText(version, "", terminated = true))
+        body.write(encodedText(version, description, terminated = true))
         body.write(encodedText(version, text, terminated = false))
         return id3Frame(version, "COMM", body.toByteArray())
     }
@@ -262,7 +263,9 @@ internal object LyricsAudioFixtures {
      * cover art and optional lyrics), then `mdat`. [freeInMeta] reserves space after the item
      * list; [chunkOffsetBias] moves the second chunk's recorded offset (to describe samples
      * outside the media data). [covers] are the `covr` images, in order (none: no `covr` item).
-     * [secondListCovers] adds a second `udta/meta/ilst` holding only those images.
+     * [secondListCovers] adds a second `udta/meta/ilst` holding only those images. [extraItems]
+     * ([mp4Item], [mp4Freeform]) follow the other items, and [userData] ([mp4Chapters]) the
+     * metadata box. With [movieLast], `moov` follows `mdat`.
      */
     fun m4a(
         directory: File,
@@ -272,7 +275,10 @@ internal object LyricsAudioFixtures {
         audio: ByteArray = Random(3).nextBytes(6000),
         chunkOffsetBias: Int = 0,
         covers: List<ByteArray> = listOf(ARTWORK),
-        secondListCovers: List<ByteArray> = emptyList()
+        secondListCovers: List<ByteArray> = emptyList(),
+        extraItems: List<ByteArray> = emptyList(),
+        userData: ByteArray = byteArrayOf(),
+        movieLast: Boolean = false
     ): File {
         val ftyp = box("ftyp", "M4A ".ascii() + int(0) + "M4A ".ascii() + "mp42".ascii() + "isom".ascii())
         val items = mutableListOf(textItem("\u00a9nam", "Synthetic wave 波"), textItem("\u00a9ART", "Synthetic Artist"))
@@ -283,9 +289,10 @@ internal object LyricsAudioFixtures {
             box("data", int(type) + int(0) + cover)
         }.reduce(ByteArray::plus))
         if (covers.isNotEmpty()) items += coverItem(covers)
+        items += extraItems
         val hdlr = box("hdlr", int(0) + int(0) + "mdir".ascii() + "appl".ascii() + int(0) + int(0) + byteArrayOf(0))
         val metaChildren = hdlr + box("ilst", items.reduce(ByteArray::plus)) + if (freeInMeta > 0) box("free", ByteArray(freeInMeta)) else byteArrayOf()
-        val udta = box("udta", box("meta", int(0) + metaChildren)) +
+        val udta = box("udta", box("meta", int(0) + metaChildren) + userData) +
             if (secondListCovers.isEmpty()) byteArrayOf()
             else box("udta", box("meta", int(0) + hdlr + box("ilst", coverItem(secondListCovers))))
         val mvhd = box("mvhd", int(0) + int(0) + int(0) + int(1000) + int(1000) + int(0x00010000) +
@@ -297,10 +304,25 @@ internal object LyricsAudioFixtures {
             val trak = box("trak", box("mdia", box("minf", box("stbl", stsc + stsz + stco))))
             return box("moov", mvhd + trak + udta)
         }
-        val mdatDataStart = ftyp.size + moov(0).size + 8
-        val bytes = ftyp + moov(mdatDataStart) + box("mdat", audio)
+        val mdatDataStart = ftyp.size + 8 + if (movieLast) 0 else moov(0).size
+        val media = box("mdat", audio)
+        val bytes = if (movieLast) ftyp + media + moov(mdatDataStart) else ftyp + moov(mdatDataStart) + media
         return File(directory, name).apply { writeBytes(bytes) }
     }
+
+    /** An item with several text values, of which the tag reader keeps the first. */
+    fun mp4Item(type: String, vararg values: String): ByteArray =
+        box(type, values.map { box("data", int(1) + int(0) + it.toByteArray(Charsets.UTF_8)) }.reduce(ByteArray::plus))
+
+    /** A freeform item of the iTunes domain; [dataType] 1 is text and 0 binary. */
+    fun mp4Freeform(name: String, dataType: Int, data: ByteArray): ByteArray = box(
+        "----",
+        box("mean", int(0) + "com.apple.iTunes".ascii()) + box("name", int(0) + name.ascii()) + box("data", int(dataType) + int(0) + data)
+    )
+
+    /** A chapter list, stored beside the item list and unknown to the tag reader. */
+    fun mp4Chapters(title: String): ByteArray =
+        box("chpl", int(0x01000000) + int(0) + byteArrayOf(1) + ByteArray(8) + byteArrayOf(title.length.toByte()) + title.ascii())
 
     private fun textItem(type: String, text: String): ByteArray =
         box(type, box("data", int(1) + int(0) + text.toByteArray(Charsets.UTF_8)))

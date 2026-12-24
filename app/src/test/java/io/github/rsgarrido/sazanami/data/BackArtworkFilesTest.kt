@@ -265,7 +265,7 @@ class BackArtworkFilesTest {
 
     @Test fun onlyTheReviewedFileIsWritten() {
         val file = mp3(front)
-        val reviewed = (inspect(file) as FrontArtworkInspection.Writable).revision
+        val reviewed = (inspect(file) as FrontArtworkInspection.Writable).baseline.revision
         file.appendBytes(byteArrayOf(0))
         assertUntouched(FrontArtworkEmbedResult.FILE_CHANGED, file) { embed(file, revision = reviewed) }
         assertTrue(file.delete())
@@ -296,7 +296,7 @@ class BackArtworkFilesTest {
         val file = mp3(front, disc)
         val dropsAPicture = object : EmbeddedLyricsWriteHooks {
             override fun afterStagedWrite(staged: File) {
-                val target = MetadataTagIO.openForWrite(staged)
+                val target = LibraryTagWriter(staged)
                 val tag = target.tag as AbstractID3v2Tag
                 tag.setFrame("APIC", EmbeddedPictureInventory.id3PictureFrames(tag).dropLast(1))
                 target.write()
@@ -306,7 +306,7 @@ class BackArtworkFilesTest {
 
         val makesItTheFront = object : EmbeddedLyricsWriteHooks {
             override fun afterStagedWrite(staged: File) {
-                val target = MetadataTagIO.openForWrite(staged)
+                val target = LibraryTagWriter(staged)
                 EmbeddedFrontArtworkEditor.apply(target.tag, FrontArtworkChange.Replace(jpeg))
                 target.write()
             }

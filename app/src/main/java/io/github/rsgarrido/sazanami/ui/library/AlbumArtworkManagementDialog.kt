@@ -92,6 +92,8 @@ import kotlinx.coroutines.launch
 internal const val AlbumArtworkManagementTag = "album_artwork_management"
 internal const val AlbumArtworkManagementStatusTag = "album_artwork_management_status"
 internal const val AlbumArtworkPreviewTag = "album_artwork_preview"
+internal const val AlbumArtworkPreviewSaveTag = "album_artwork_preview_save"
+internal const val AlbumArtworkPreviewEmbedTag = "album_artwork_preview_embed"
 internal const val AlbumArtworkRemoveConfirmationTag = "album_artwork_remove_confirmation"
 internal const val AlbumArtworkReplaceOccupantTag = "album_artwork_replace_occupant"
 internal const val AlbumArtworkReplaceOccupantConfirmTag = "album_artwork_replace_occupant_confirm"
@@ -117,7 +119,9 @@ internal enum class AlbumArtworkSideActivity { SAVING, REMOVING }
 /**
  * Album artwork management for one album, from its page: choose, preview, replace and remove the
  * app-managed front and back artwork independently. The picker result is used only for the side
- * and album it was requested for. Nothing here writes to music files or folder images.
+ * and album it was requested for. Saving, replacing and removing never write to music files or
+ * folder images; embedding a chosen image in music files is a separate choice, which only opens
+ * its own review ([LocalAlbumArtworkEmbeddingDialogHost]) and changes nothing that is saved.
  *
  * Stateful host: reads the album's sides from [LocalAlbumArtworkUi] (again after every album
  * artwork change and every completed action) and owns the photo picker and confirmations. Online
@@ -149,6 +153,7 @@ internal fun AlbumArtworkManagementDialog(
     var confirmingRemoval by rememberSaveable { mutableStateOf<AlbumArtworkSide?>(null) }
     var showingInfo by rememberSaveable { mutableStateOf<AlbumArtworkSide?>(null) }
     val openOnlineSearch = rememberOnlineAlbumArtworkSearchAction()
+    val embedding = LocalDeviceArtworkEmbedding.current?.embedding
     var confirmingReplacement by rememberSaveable(stateSaver = AlbumArtworkReplacementConfirmation.StateSaver) {
         mutableStateOf<AlbumArtworkReplacementConfirmation?>(null)
     }
@@ -257,6 +262,18 @@ internal fun AlbumArtworkManagementDialog(
                     else -> message = R.string.album_artwork_pick_stale
                 }
             },
+            onEmbed = embedding?.let { device ->
+                {
+                    preview = null
+                    val identity = snapshot?.identity
+                    val result = resolveAlbumArtworkPick(chosen.request, chosen.uri, snapshot?.target)
+                    message = when {
+                        result !is AlbumArtworkPickResult.Chosen || identity == null -> R.string.album_artwork_pick_stale
+                        device.open(identity, result.request.side, result.uri) -> null
+                        else -> R.string.online_album_artwork_embed_problem_busy
+                    }
+                }
+            },
             onCancel = { preview = null }
         )
     }
@@ -296,6 +313,8 @@ internal fun AlbumArtworkManagementDialog(
             onCancel = { confirmingRemoval = null }
         )
     }
+
+    LocalAlbumArtworkEmbeddingDialogHost()
 }
 
 internal sealed interface AlbumArtworkManagementLoad {
@@ -599,12 +618,16 @@ private fun AlbumArtworkSideCard(
     }
 }
 
-/** Shows the chosen image, uncropped, before anything is saved. */
+/**
+ * Shows the chosen image, uncropped, before anything is done with it, and offers what can be: saving
+ * it in the app, or embedding it in music files ([onEmbed], null where that is not offered).
+ */
 @Composable
-private fun AlbumArtworkPreviewDialog(
+internal fun AlbumArtworkPreviewDialog(
     side: AlbumArtworkSide,
     uri: Uri,
     onSave: () -> Unit,
+    onEmbed: (() -> Unit)?,
     onCancel: () -> Unit
 ) {
     var unreadable by remember(uri) { mutableStateOf(false) }
@@ -617,7 +640,9 @@ private fun AlbumArtworkPreviewDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
-                    Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp))
+                    // Small enough for the choices below it to be seen as well.
+                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = 200.dp).fillMaxWidth().aspectRatio(1f)
+                        .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     contentAlignment = Alignment.Center
                 ) {
@@ -630,17 +655,35 @@ private fun AlbumArtworkPreviewDialog(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-                Text(
-                    stringResource(if (unreadable) R.string.album_artwork_preview_unreadable else R.string.album_artwork_preview_body),
-                    color = if (unreadable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                )
+                if (unreadable) {
+                    Text(
+                        stringResource(R.string.album_artwork_preview_unreadable),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+                // Each choice says what it changes right where it is made.
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilledTonalButton(
+                        onClick = onSave,
+                        enabled = !unreadable,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(AlbumArtworkPreviewSaveTag)
+                    ) { Text(stringResource(R.string.album_artwork_save_in_app)) }
+                    ArtworkNote(stringResource(R.string.album_artwork_preview_body))
+                }
+                if (onEmbed != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            onClick = onEmbed,
+                            enabled = !unreadable,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(AlbumArtworkPreviewEmbedTag)
+                        ) { Text(stringResource(R.string.online_album_artwork_embed_action)) }
+                        ArtworkNote(stringResource(R.string.album_artwork_preview_embed_note))
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onSave, enabled = !unreadable) { Text(stringResource(R.string.album_artwork_save)) }
-        },
-        dismissButton = {
             TextButton(onClick = onCancel) { Text(stringResource(R.string.album_artwork_cancel)) }
         }
     )

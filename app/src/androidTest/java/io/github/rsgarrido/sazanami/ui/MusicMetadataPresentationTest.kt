@@ -1,29 +1,46 @@
 package io.github.rsgarrido.sazanami.ui
 
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import io.github.rsgarrido.sazanami.R
+import io.github.rsgarrido.sazanami.data.AudioFileBaseline
+import io.github.rsgarrido.sazanami.data.AudioFileRevision
 import io.github.rsgarrido.sazanami.data.BatchArtworkReference
 import io.github.rsgarrido.sazanami.data.BatchEditIntent
 import io.github.rsgarrido.sazanami.data.BatchArtworkValue
@@ -39,11 +56,28 @@ import io.github.rsgarrido.sazanami.data.BatchTargetResult
 import io.github.rsgarrido.sazanami.data.BatchTargetStatus
 import io.github.rsgarrido.sazanami.data.BatchTerminalOutcome
 import io.github.rsgarrido.sazanami.data.EditableSongTags
+import io.github.rsgarrido.sazanami.data.ReviewedSongTags
 import io.github.rsgarrido.sazanami.data.Song
-import io.github.rsgarrido.sazanami.data.deriveBatchMetadataEditorState
+import io.github.rsgarrido.sazanami.data.TagEditorOutcome
+import io.github.rsgarrido.sazanami.data.TagEditorResult
+import io.github.rsgarrido.sazanami.data.membershipKey
+import io.github.rsgarrido.sazanami.ui.tageditor.AppliedMetadataCardTag
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataActions
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorContext
-import io.github.rsgarrido.sazanami.ui.tageditor.TagEditorActions
+import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorController
+import io.github.rsgarrido.sazanami.ui.tageditor.RetainEditorDrafts
+import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorController
+import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorEffects
+import io.github.rsgarrido.sazanami.ui.tageditor.TagEditorCancelTag
+import io.github.rsgarrido.sazanami.ui.tageditor.TagEditorDoneTag
+import io.github.rsgarrido.sazanami.ui.tageditor.TagEditorSaveTag
+import io.github.rsgarrido.sazanami.ui.tageditor.rememberEditorArtworkPicker
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -57,100 +91,222 @@ class MusicMetadataPresentationTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun singleEditorKeepsReadKeysAndDraftAndDelegatesSaveWithSelectedArtwork() {
+    fun singleEditorReadsOnceKeepsItsDraftAndSavesItWithTheSelectedArtwork() {
         val fixture = Fixture(listOf(song(1), song(2)))
         val target = fixture.songs.first()
         val artwork = Uri.parse("content://artwork/selected")
-        fixture.tagTarget.value = target
-        fixture.artwork.value = artwork
         composeRule.setContent { fixture.Content() }
+        composeRule.runOnIdle {
+            fixture.single.open(target)
+            fixture.single.chooseArtwork(artwork)
+        }
         composeRule.onNodeWithText(text(R.string.metadata_edit_tags)).assertExists()
+        composeRule.onNodeWithText(text(R.string.online_metadata_find)).assertDoesNotExist()
         field(R.string.metadata_title).performScrollTo().performTextReplacement("Edited title")
         composeRule.runOnIdle {
-            assertTrue(fixture.dirty.value)
+            assertTrue(fixture.single.state!!.hasUnsavedChanges)
             fixture.currentSongId.value = null
-            fixture.tagTarget.value = target.copy(title = "Refreshed library title")
+            fixture.showPresentation.value = false
         }
-        field(R.string.metadata_title).assertExists()
+        composeRule.runOnIdle { fixture.showPresentation.value = true }
         composeRule.onNodeWithText("Edited title").assertExists()
-        composeRule.runOnIdle {
-            assertEquals(1, fixture.tagReads)
-            assertEquals(1, fixture.capabilityReads)
-        }
+        composeRule.runOnIdle { assertEquals(1, fixture.tagReads) }
         composeRule.onNodeWithText(text(R.string.metadata_save)).performScrollTo().performClick()
         composeRule.runOnIdle {
             val saved = fixture.saves.single()
-            assertSame(fixture.tagTarget.value, saved.song)
+            assertSame(target, saved.song)
             assertEquals("Edited title", saved.tags.title)
             assertSame(artwork, saved.artwork)
+            assertNull(fixture.single.state)
         }
     }
 
     @Test
-    fun singleCancelAndDiscardKeepUsingScreenOwnedCloseAndDiscardPaths() {
+    fun singleCancelAndDiscardAskBeforeUnsavedChangesAreLost() {
         val fixture = Fixture(listOf(song(1), song(2)))
         val target = fixture.songs.first()
-        fixture.tagTarget.value = target
         composeRule.setContent { fixture.Content() }
+        composeRule.runOnIdle { fixture.single.open(target) }
         composeRule.onNodeWithText(text(R.string.metadata_cancel)).performScrollTo().performClick()
         composeRule.runOnIdle {
-            assertEquals(1, fixture.tagCloseRequests)
-            assertNull(fixture.tagTarget.value)
-            fixture.tagTarget.value = target
+            assertNull(fixture.single.state)
+            fixture.single.open(target)
         }
         field(R.string.metadata_title).performScrollTo().performTextReplacement("Unsaved title")
         composeRule.onNodeWithText(text(R.string.metadata_cancel)).performScrollTo().performClick()
         composeRule.onNodeWithText(text(R.string.metadata_discard_confirm_title)).assertExists()
         composeRule.onNodeWithText(text(R.string.metadata_keep_editing)).performClick()
-        composeRule.runOnIdle {
-            assertSame(target, fixture.tagTarget.value)
-            assertTrue(fixture.dirty.value)
-            assertFalse(fixture.discardVisible.value)
-        }
         composeRule.onNodeWithText("Unsaved title").assertExists()
         composeRule.onNodeWithText(text(R.string.metadata_cancel)).performScrollTo().performClick()
         composeRule.onNodeWithText(text(R.string.metadata_discard)).performClick()
         composeRule.runOnIdle {
-            assertEquals(1, fixture.discards)
-            assertNull(fixture.tagTarget.value)
-            assertFalse(fixture.dirty.value)
-            assertNull(fixture.artwork.value)
+            assertNull(fixture.single.state)
+            assertTrue(fixture.saves.isEmpty())
         }
     }
 
     @Test
-    fun tagArtworkUsesTheScreenRegisteredGetContentLauncherAcrossUnmounts() {
+    fun aChangedFileIsExplainedAndNotSavedUntilItIsReloaded() {
+        val fixture = Fixture(listOf(song(1), song(2)))
+        fixture.saveResult = TagEditorResult(TagEditorOutcome.FILE_CHANGED)
+        composeRule.setContent { fixture.Content() }
+        composeRule.runOnIdle { fixture.single.open(fixture.songs.first()) }
+        field(R.string.metadata_title).performScrollTo().performTextReplacement("Edited title")
+        composeRule.onNodeWithText(text(R.string.metadata_save)).performScrollTo().performClick()
+        composeRule.onNodeWithText(text(R.string.metadata_file_changed_reload_body)).performScrollTo().assertExists()
+        composeRule.onNodeWithText("Edited title").assertExists()
+        composeRule.onNodeWithText(text(R.string.metadata_save)).performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText(text(R.string.metadata_reload)).performScrollTo().performClick()
+        composeRule.onNodeWithText(text(R.string.metadata_file_changed_reload_body)).assertDoesNotExist()
+        composeRule.onNodeWithText("Edited title").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertEquals(2, fixture.tagReads)
+            assertEquals(1, fixture.saves.size)
+        }
+    }
+
+    @Test
+    fun metadataWrittenOnlineIsShownAsSavedAndTheEditorIsOnlyClosed() {
         val fixture = Fixture(listOf(song(1), song(2)))
         val target = fixture.songs.first()
-        fixture.tagTarget.value = target
-        composeRule.setContent { fixture.Content() }
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent { fixture.Content() }
+        composeRule.runOnIdle { fixture.single.open(target) }
+        composeRule.onNodeWithTag(AppliedMetadataCardTag).assertDoesNotExist()
+        composeRule.onNodeWithTag(TagEditorCancelTag).performScrollTo().assertIsDisplayed()
+        composeRule.runOnIdle { fixture.single.follow(target.copy(title = "Found online"), isAppliedOnline = true) }
+
+        fun assertShownAsSaved() {
+            composeRule.onNodeWithTag(AppliedMetadataCardTag).performScrollTo().assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            composeRule.onNodeWithText(text(R.string.metadata_applied_body)).assertExists()
+            composeRule.onNodeWithTag(TagEditorDoneTag).performScrollTo().assertIsEnabled().assertHeightIsAtLeast(48.dp)
+            composeRule.onNodeWithTag(TagEditorCancelTag).assertDoesNotExist()
+            composeRule.onNodeWithTag(TagEditorSaveTag).assertDoesNotExist()
+        }
+        assertShownAsSaved()
+        restoration.emulateSavedInstanceStateRestore()
+        assertShownAsSaved()
+
+        field(R.string.metadata_title).performScrollTo().performTextReplacement("Edited title")
+        composeRule.onNodeWithTag(AppliedMetadataCardTag).assertDoesNotExist()
+        composeRule.onNodeWithTag(TagEditorDoneTag).assertDoesNotExist()
+        composeRule.onNodeWithTag(TagEditorCancelTag).performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag(TagEditorSaveTag).assertIsEnabled()
+
+        field(R.string.metadata_title).performScrollTo().performTextReplacement("Found online")
+        assertShownAsSaved()
+        composeRule.onNodeWithTag(TagEditorDoneTag).performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertNull(fixture.single.state)
+            assertTrue("Closing writes nothing", fixture.saves.isEmpty())
+        }
+    }
+
+    // --- Recreation ---------------------------------------------------------------------------------------
+
+    @Test
+    fun anAnswerForARequestOfThePreviousScreenIsTakenOnceAndWritesOnce() {
+        val fixture = Fixture(listOf(song(1), song(2)), asksForAccess = true)
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent { fixture.Content() }
+        composeRule.runOnIdle { fixture.single.open(fixture.songs.first()) }
+        field(R.string.metadata_title).performScrollTo().performTextReplacement("Edited title")
+        composeRule.onNodeWithText(text(R.string.metadata_save)).performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithText("Edited title").assertExists()
+        composeRule.runOnIdle {
+            val request = fixture.registry.requests.single()
+            assertTrue(fixture.saves.isEmpty())
+            fixture.registry.dispatchResult(request.code, ActivityResult(Activity.RESULT_OK, null))
+            fixture.registry.dispatchResult(request.code, ActivityResult(Activity.RESULT_OK, null))
+        }
+        composeRule.runOnIdle {
+            assertEquals("Edited title", fixture.saves.single().tags.title)
+            assertNull(fixture.single.state)
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.runOnIdle {
+            assertEquals(1, fixture.registry.requests.size)
+            assertEquals(1, fixture.saves.size)
+        }
+    }
+
+    @Test
+    fun aDeniedRequestOfThePreviousScreenKeepsTheDraft() {
+        val fixture = Fixture(listOf(song(1), song(2)), asksForAccess = true)
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent { fixture.Content() }
+        composeRule.runOnIdle { fixture.single.open(fixture.songs.first()) }
+        field(R.string.metadata_title).performScrollTo().performTextReplacement("Edited title")
+        composeRule.onNodeWithText(text(R.string.metadata_save)).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.runOnIdle {
+            fixture.registry.dispatchResult(fixture.registry.requests.single().code, ActivityResult(Activity.RESULT_CANCELED, null))
+        }
+        composeRule.onNodeWithText("Edited title").assertExists()
+        composeRule.runOnIdle {
+            assertTrue(fixture.saves.isEmpty())
+            assertFalse(fixture.single.state!!.isSaving)
+        }
+    }
+
+    @Test
+    fun anImagePickedForThePreviousScreenReachesTheSameEditor() {
+        val fixture = Fixture(listOf(song(1), song(2)))
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent { fixture.Content() }
+        composeRule.runOnIdle { fixture.single.open(fixture.songs.first()) }
         composeRule.onNodeWithText(text(R.string.metadata_change_artwork)).performClick()
-        var requestCode = 0
+        composeRule.waitForIdle()
+        restoration.emulateSavedInstanceStateRestore()
         val artwork = Uri.parse("content://artwork/late-result")
         composeRule.runOnIdle {
             val request = fixture.registry.requests.single()
             assertTrue(request.contract is ActivityResultContracts.GetContent)
             assertEquals("image/*", request.input)
-            requestCode = request.code
-            fixture.showPresentation.value = false
-        }
-        composeRule.runOnIdle {
-            fixture.registry.dispatchResult(requestCode, artwork)
-            assertSame(artwork, fixture.artwork.value)
-            assertSame(target, fixture.tagTarget.value)
-            fixture.showPresentation.value = true
+            fixture.registry.dispatchResult(request.code, artwork)
         }
         composeRule.onNodeWithText(text(R.string.metadata_new_artwork_selected)).assertExists()
-        composeRule.onNodeWithText(text(R.string.metadata_choose_different_artwork)).performClick()
-        composeRule.runOnIdle { assertEquals(requestCode, fixture.registry.requests.last().code) }
+        composeRule.runOnIdle { assertEquals(artwork, fixture.single.state!!.artworkUri) }
     }
+
+    @Test
+    fun draftsComeBackInANewProcessWithoutTheirSaveOrImage() {
+        val before = Fixture(listOf(song(1), song(2)), asksForAccess = true)
+        val after = Fixture(before.songs, asksForAccess = true)
+        val processes = ArrayDeque(listOf(before, after))
+        val restoration = StateRestorationTester(composeRule)
+        // The same saved state, then with editors that know nothing of it.
+        restoration.setContent { remember { processes.removeFirst() }.Retained() }
+        composeRule.runOnIdle {
+            before.single.open(before.songs.first())
+            before.single.edit(before.single.state!!.draft!!.copy(title = "Edited title"))
+            before.single.chooseArtwork(Uri.parse("content://artwork/lost"))
+            before.single.save()
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.runOnIdle {
+            val state = after.single.state!!
+            assertEquals("Edited title", state.draft!!.title)
+            assertEquals(before.single.state!!.reviewed, state.reviewed)
+            assertNull(state.save)
+            assertNull(state.artworkUri)
+            assertTrue(state.isArtworkChoiceLost)
+            assertTrue(before.saves.isEmpty() && after.saves.isEmpty())
+        }
+    }
+
+    // --- Batches -------------------------------------------------------------------------------------------
 
     @Test
     fun batchEditorUpdatesOwnerStateUsesOpenDocumentAndAppliesTheExistingAction() {
         val fixture = Fixture(listOf(song(1), song(2)))
-        fixture.batchEditor.value = fixture.initialBatch
-        fixture.batchContext.value = BatchMetadataEditorContext.Album("/music", "Album", null)
         composeRule.setContent { fixture.Content() }
+        val initial = composeRule.runOnIdle { fixture.openBatch(albumContext) }
         composeRule.onNodeWithText(text(R.string.metadata_edit_album_metadata)).assertExists()
         field(R.string.metadata_album).performScrollTo().performTextReplacement("Changed album")
         composeRule.onNodeWithText(text(R.string.metadata_choose_replacement)).performScrollTo().performClick()
@@ -165,75 +321,92 @@ class MusicMetadataPresentationTest {
         composeRule.onNodeWithText(text(R.string.metadata_apply)).performClick()
         composeRule.onNodeWithText(text(R.string.metadata_preparing_batch)).assertExists()
         composeRule.runOnIdle {
-            val expected = fixture.initialBatch.set(BatchMetadataField.ALBUM, "Changed album")
+            val expected = initial.set(BatchMetadataField.ALBUM, "Changed album")
                 .replaceArtwork(BatchArtworkReference(artwork.toString(), artwork.toString())).plan()
             assertEquals(expected, fixture.applied.single())
             assertEquals(expected, (fixture.execution.value as BatchMetadataOperationState.Preparing).plan)
             assertEquals(BatchEditIntent.Set(BatchArtworkValue.Present(
                 BatchArtworkReference(artwork.toString(), artwork.toString())
-            )), fixture.batchEditor.value?.artwork?.intent)
+            )), fixture.batch.editor?.artwork?.intent)
         }
     }
 
     @Test
-    fun executionHasPriorityAndSwitchingPresentationPreservesScreenOwnedState() {
+    fun explicitBatchChangesAndTheConfirmationSurviveRecreation() {
         val fixture = Fixture(listOf(song(1), song(2)))
-        val target = fixture.songs.first()
-        val editedBatch = fixture.initialBatch.set(BatchMetadataField.ALBUM, "Pending album")
-        val context = BatchMetadataEditorContext.Album("/music", "Album", null)
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent { fixture.Content() }
+        composeRule.runOnIdle { fixture.openBatch(albumContext) }
+        field(R.string.metadata_album).performScrollTo().performTextReplacement("Changed album")
+        composeRule.onNodeWithText(text(R.string.metadata_review_apply)).performScrollTo().performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithText(text(R.string.metadata_apply)).performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, fixture.applied.size)
+            assertEquals(setOf(BatchMetadataField.ALBUM), fixture.applied.single().fieldChanges.keys)
+            assertEquals("Nothing was read again", 2, fixture.tagReads)
+        }
+    }
+
+    @Test
+    fun executionHasPriorityAndSwitchingPresentationPreservesTheEditors() {
+        val fixture = Fixture(listOf(song(1), song(2)))
         val artwork = Uri.parse("content://artwork/pending")
-        fixture.tagTarget.value = target
-        fixture.artwork.value = artwork
-        fixture.batchEditor.value = editedBatch
-        fixture.batchContext.value = context
-        fixture.execution.value = BatchMetadataOperationState.Running(
-            "operation", editedBatch.plan(), BatchMetadataProgress(0, 2, null)
-        )
         composeRule.setContent { fixture.Content() }
+        val editedBatch = composeRule.runOnIdle {
+            fixture.single.open(fixture.songs.first())
+            fixture.single.chooseArtwork(artwork)
+            fixture.openBatch(albumContext)
+            fixture.batch.update(fixture.batch.editor!!.set(BatchMetadataField.ALBUM, "Pending album"))
+            fixture.batch.editor!!.also {
+                fixture.execution.value = BatchMetadataOperationState.Running("operation", it.plan(), BatchMetadataProgress(0, 2, null))
+            }
+        }
         composeRule.onNodeWithText(text(R.string.metadata_updating)).assertExists()
         composeRule.onNodeWithText(text(R.string.metadata_edit_tags)).assertDoesNotExist()
         composeRule.onNodeWithText(text(R.string.metadata_edit_album_metadata)).assertDoesNotExist()
         composeRule.onNodeWithText(text(R.string.metadata_cancel)).performScrollTo().performClick()
         composeRule.runOnIdle {
             assertEquals(listOf("cancel"), fixture.batchCalls)
-            assertSame(editedBatch, fixture.batchEditor.value)
-            assertSame(context, fixture.batchContext.value)
-            assertSame(target, fixture.tagTarget.value)
-            assertSame(artwork, fixture.artwork.value)
             fixture.execution.value = null
         }
         composeRule.onNodeWithText(text(R.string.metadata_edit_album_metadata)).assertExists()
         composeRule.onNodeWithText(text(R.string.metadata_edit_tags)).assertDoesNotExist()
         composeRule.runOnIdle { fixture.showPresentation.value = false }
         composeRule.runOnIdle {
-            assertSame(editedBatch, fixture.batchEditor.value)
-            assertSame(context, fixture.batchContext.value)
-            assertSame(target, fixture.tagTarget.value)
-            assertSame(artwork, fixture.artwork.value)
+            assertSame(editedBatch, fixture.batch.editor)
+            assertSame(albumContext, fixture.batch.context)
             fixture.showPresentation.value = true
         }
         composeRule.onNodeWithText(text(R.string.metadata_edit_album_metadata)).assertExists()
-        composeRule.runOnIdle { fixture.batchEditor.value = null }
+        composeRule.runOnIdle { fixture.batch.close() }
         composeRule.onNodeWithText(text(R.string.metadata_edit_tags)).assertExists()
-        composeRule.runOnIdle { assertSame(artwork, fixture.artwork.value) }
+        composeRule.runOnIdle { assertSame(artwork, fixture.single.state!!.artworkUri) }
+    }
+
+    @Test
+    fun refusedFilesAreOfferedForReview() {
+        val fixture = Fixture(listOf(song(1), song(2)))
+        composeRule.setContent { fixture.Content() }
+        composeRule.runOnIdle {
+            val plan = fixture.openBatch().plan()
+            fixture.execution.value = completed(plan, BatchTargetStatus.SUCCESS, BatchTargetStatus.IDENTITY_MISMATCH)
+        }
+        composeRule.onNodeWithText(text(R.string.metadata_batch_changed_detail)).performScrollTo().assertExists()
+        composeRule.onNodeWithText(text(R.string.metadata_retry_failed)).assertDoesNotExist()
+        composeRule.onNodeWithText(text(R.string.metadata_review_changed)).performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(listOf("review"), fixture.batchCalls) }
     }
 
     @Test
     fun completedBatchDelegatesRetryContinueRefreshAndScreenCoordinatedClose() {
         val fixture = Fixture(listOf(song(1), song(2)))
-        val plan = fixture.initialBatch.plan()
-        fixture.batchEditor.value = fixture.initialBatch
-        fixture.execution.value = BatchMetadataOperationState.Complete(
-            "operation", plan,
-            BatchMetadataExecutionResult(plan, listOf(
-                BatchTargetResult(plan.selectedTargets[0], BatchTargetStatus.WRITE_FAILED),
-                BatchTargetResult(plan.selectedTargets[1], BatchTargetStatus.NOT_PROCESSED)
-            ), wasCancelled = false),
-            BatchPostWriteStageResult.Success,
-            BatchPostWriteStageResult(BatchPostWriteStageStatus.TIMED_OUT),
-            BatchTerminalOutcome.PARTIAL_SUCCESS
-        )
         composeRule.setContent { fixture.Content() }
+        composeRule.runOnIdle {
+            fixture.execution.value = completed(
+                fixture.openBatch().plan(), BatchTargetStatus.WRITE_FAILED, BatchTargetStatus.NOT_PROCESSED
+            )
+        }
         composeRule.onNodeWithText(text(R.string.metadata_retry_failed)).performScrollTo().performClick()
         composeRule.onNodeWithText(text(R.string.metadata_continue_unprocessed)).performScrollTo().performClick()
         composeRule.onNodeWithText(text(R.string.metadata_retry_refresh)).performScrollTo().performClick()
@@ -242,51 +415,48 @@ class MusicMetadataPresentationTest {
             assertEquals(listOf("retry", "continue", "refresh", "close"), fixture.batchCalls)
             assertEquals(1, fixture.resultCloseRequests)
             assertNull(fixture.execution.value)
-            assertNull(fixture.batchEditor.value)
-            assertSame(BatchMetadataEditorContext.SongSelection, fixture.batchContext.value)
+            assertNull(fixture.batch.editor)
+            assertSame(BatchMetadataEditorContext.SongSelection, fixture.batch.context)
         }
     }
 
     @Test
-    fun batchCancelAndDiscardDelegateToTheSameScreenCloseCallback() {
+    fun batchCancelAndDiscardCloseTheEditor() {
         val fixture = Fixture(listOf(song(1), song(2)))
-        fixture.batchEditor.value = fixture.initialBatch
         composeRule.setContent { fixture.Content() }
+        composeRule.runOnIdle { fixture.openBatch() }
         composeRule.onNodeWithText(text(R.string.metadata_cancel)).performScrollTo().performClick()
         composeRule.runOnIdle {
-            assertEquals(1, fixture.batchCloseRequests)
-            fixture.batchEditor.value = fixture.initialBatch.set(BatchMetadataField.ALBUM, "Changed")
+            assertNull(fixture.batch.editor)
+            fixture.batch.update(fixture.openBatch().set(BatchMetadataField.ALBUM, "Changed"))
         }
         composeRule.onNodeWithText(text(R.string.metadata_discard_changes)).performScrollTo().performClick()
         composeRule.onNodeWithText(text(R.string.metadata_keep_editing)).performClick()
-        composeRule.runOnIdle {
-            assertEquals(1, fixture.batchCloseRequests)
-            assertEquals(1, fixture.batchEditor.value?.plan()?.changeCount)
-        }
+        composeRule.runOnIdle { assertEquals(1, fixture.batch.editor?.plan()?.changeCount) }
         composeRule.onNodeWithText(text(R.string.metadata_discard_changes)).performScrollTo().performClick()
         composeRule.onNodeWithText(text(R.string.metadata_discard)).performClick()
-        composeRule.runOnIdle {
-            assertEquals(2, fixture.batchCloseRequests)
-            assertNull(fixture.batchEditor.value)
-        }
+        composeRule.runOnIdle { assertNull(fixture.batch.editor) }
     }
 
     @Test
-    fun batchSelectionPassesSelectedSongsAndBlocksCloseDuringPreparation() {
+    fun batchSelectionSurvivesRecreationAndBlocksCloseDuringPreparation() {
         val fixture = Fixture(listOf(song(1), song(2)))
-        fixture.selectionVisible.value = true
-        composeRule.setContent { fixture.Content() }
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent { fixture.Content() }
+        composeRule.runOnIdle { fixture.batch.startSelecting() }
         fixture.songs.forEach { composeRule.onNodeWithText(it.title).performClick() }
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.runOnIdle { fixture.background.isHeld = true }
         composeRule.onNodeWithText(text(R.string.metadata_continue_count, 2)).performClick()
         composeRule.onNodeWithContentDescription(text(R.string.metadata_back)).assertIsNotEnabled()
         composeRule.runOnIdle {
-            assertEquals(fixture.songs, fixture.preparedSongs.single())
-            assertTrue(fixture.preparing.value)
-            assertTrue(fixture.selectionVisible.value)
-            fixture.preparing.value = false
+            assertTrue(fixture.batch.isPreparing && fixture.batch.isSelecting)
+            fixture.background.release()
         }
-        composeRule.onNodeWithContentDescription(text(R.string.metadata_back)).performClick()
-        composeRule.runOnIdle { assertFalse(fixture.selectionVisible.value) }
+        composeRule.runOnIdle {
+            assertFalse(fixture.batch.isSelecting)
+            assertEquals(fixture.songs.map(Song::membershipKey), fixture.batch.editor!!.targets.map { it.id.referenceKey })
+        }
     }
 
     @Test
@@ -297,19 +467,33 @@ class MusicMetadataPresentationTest {
         composeRule.onNodeWithText(text(R.string.metadata_edit_metadata)).assertDoesNotExist()
         composeRule.runOnIdle {
             assertTrue(fixture.bottomNavigationVisible())
-            fixture.tagTarget.value = fixture.songs.first()
+            fixture.single.open(fixture.songs.first())
             assertFalse(fixture.bottomNavigationVisible())
-            fixture.tagTarget.value = null
-            fixture.batchEditor.value = fixture.initialBatch
+            fixture.single.requestClose()
+            fixture.openBatch()
             assertFalse(fixture.bottomNavigationVisible())
-            fixture.batchEditor.value = null
+            fixture.batch.close()
             fixture.execution.value = BatchMetadataOperationState.Interrupted("operation")
             assertFalse(fixture.bottomNavigationVisible())
             fixture.execution.value = null
-            fixture.selectionVisible.value = true
+            fixture.batch.startSelecting()
             assertTrue(fixture.bottomNavigationVisible())
         }
     }
+
+    private val albumContext = BatchMetadataEditorContext.Album("/music", "Album", null)
+
+    private fun completed(plan: BatchMetadataPlan, first: BatchTargetStatus, second: BatchTargetStatus) =
+        BatchMetadataOperationState.Complete(
+            "operation", plan,
+            BatchMetadataExecutionResult(plan, listOf(
+                BatchTargetResult(plan.selectedTargets[0], first),
+                BatchTargetResult(plan.selectedTargets[1], second)
+            ), wasCancelled = false),
+            BatchPostWriteStageResult.Success,
+            BatchPostWriteStageResult(BatchPostWriteStageStatus.TIMED_OUT),
+            BatchTerminalOutcome.PARTIAL_SUCCESS
+        )
 
     private fun field(label: Int) = composeRule.onNode(hasSetTextAction() and hasText(text(label)))
     private fun text(resource: Int, vararg args: Any) = composeRule.activity.getString(resource, *args)
@@ -329,39 +513,65 @@ class MusicMetadataPresentationTest {
         }
     }
 
-    private class Fixture(val songs: List<Song>) {
+    /** Runs background work at once, on the main thread, unless it is held. */
+    private class HoldableWork : CoroutineDispatcher() {
+        var isHeld = false
+        private val waiting = ArrayDeque<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (isHeld) waiting += block else block.run()
+        }
+        fun release() {
+            isHeld = false
+            while (waiting.isNotEmpty()) waiting.removeFirst().run()
+        }
+    }
+
+    /** The editors as the ViewModel owns them, beside a screen that may be replaced. */
+    private class Fixture(val songs: List<Song>, asksForAccess: Boolean = false) {
         val registry = RecordingRegistry()
-        val tagTarget = mutableStateOf<Song?>(null)
-        val artwork = mutableStateOf<Uri?>(null)
-        val saving = mutableStateOf(false)
-        val dirty = mutableStateOf(false)
-        val discardVisible = mutableStateOf(false)
-        val initialBatch = deriveBatchMetadataEditorState(songs, ::tags)
-        val batchEditor = mutableStateOf<BatchMetadataEditorState?>(null)
-        val batchContext = mutableStateOf<BatchMetadataEditorContext>(BatchMetadataEditorContext.SongSelection)
+        val background = HoldableWork()
         val execution = mutableStateOf<BatchMetadataOperationState?>(null)
-        val selectionVisible = mutableStateOf(false)
-        val preparing = mutableStateOf(false)
         val showPresentation = mutableStateOf(true)
         val currentSongId = mutableStateOf<Long?>(songs.first().id)
         val saves = mutableListOf<SavedTags>()
         val applied = mutableListOf<BatchMetadataPlan>()
         val batchCalls = mutableListOf<String>()
-        val preparedSongs = mutableListOf<List<Song>>()
         var tagReads = 0
-        var capabilityReads = 0
-        var tagCloseRequests = 0
-        var batchCloseRequests = 0
         var resultCloseRequests = 0
-        var discards = 0
+        var saveResult = TagEditorResult(TagEditorOutcome.SAVED)
+
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val read = { song: Song ->
+            tagReads++
+            ReviewedSongTags(tags(song), AudioFileBaseline(AudioFileRevision(100L, song.id)))
+        }
+        val single = SongTagEditorController(
+            scope,
+            read = { read(it) to null },
+            write = { song, edited, uri, _ -> saves += SavedTags(song, edited, uri); saveResult },
+            publish = { _, _, _ -> },
+            asksForAccess = asksForAccess,
+            ioDispatcher = background
+        )
+        val batch = BatchMetadataEditorController(scope, read, ioDispatcher = background)
+
+        fun openBatch(
+            context: BatchMetadataEditorContext = BatchMetadataEditorContext.SongSelection
+        ): BatchMetadataEditorState {
+            assertTrue(batch.prepare(songs, context))
+            return batch.editor!!
+        }
 
         fun bottomNavigationVisible() = shouldShowPrimaryBottomNavigation(
             isPlayerExpanded = false, isFolderScreenVisible = false, isDiagnosticsScreenVisible = false,
             isEqualizerScreenVisible = false, isStatisticsScreenVisible = false,
             isListeningHistoryImportVisible = false, isListeningHistoryReconciliationVisible = false,
             isSettingsScreenVisible = false,
-            isTagEditorVisible = tagTarget.value != null || batchEditor.value != null || execution.value != null
+            isTagEditorVisible = single.state != null || batch.editor != null || execution.value != null
         )
+
+        @Composable
+        fun Retained() = RetainEditorDrafts(single, batch, { execution.value != null }, songs)
 
         @Composable
         fun Content() {
@@ -372,14 +582,18 @@ class MusicMetadataPresentationTest {
             }
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
                 // Registration remains above the conditional presenter, just as it does in MusicScreen.
-                val tagPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
-                    if (it != null) artwork.value = it
-                }
-                val batchPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-                    if (it != null) batchEditor.value = batchEditor.value?.replaceArtwork(
-                        BatchArtworkReference(it.toString(), it.toString())
+                SongTagEditorEffects(single, remember { SnackbarHostState() }) { context, _ ->
+                    val intent = PendingIntent.getActivity(
+                        context, 0, Intent(context, ComponentActivity::class.java), PendingIntent.FLAG_IMMUTABLE
                     )
+                    IntentSenderRequest.Builder(intent.intentSender).build()
                 }
+                val chooseTagArtwork = rememberEditorArtworkPicker(
+                    ActivityResultContracts.GetContent(), "image/*", single.state?.artworkOwner, single::chooseArtwork
+                )
+                val chooseBatchArtwork = rememberEditorArtworkPicker(
+                    ActivityResultContracts.OpenDocument(), arrayOf("image/*"), batch.artworkOwner
+                ) { batch.chooseArtwork(BatchArtworkReference(it.toString(), it.toString())) }
                 val batchActions = BatchMetadataActions(
                     apply = {
                         applied += it
@@ -394,54 +608,21 @@ class MusicMetadataPresentationTest {
                 MaterialTheme {
                     if (showPresentation.value) {
                         MusicMetadataPresentation(
-                            songForTagEdit = tagTarget.value, batchEditorState = batchEditor.value,
-                            batchExecutionState = execution.value, batchEditorContext = batchContext.value,
-                            currentSongId = currentSongId.value, isTagSaveInProgress = saving.value,
-                            selectedArtworkUri = artwork.value,
-                            tagEditorActions = TagEditorActions { song, edited, uri -> saves += SavedTags(song, edited, uri) },
+                            songTagEditor = single, batchEditor = batch,
+                            batchExecutionState = execution.value, currentSongId = currentSongId.value,
                             batchMetadataActions = batchActions,
-                            onReadEditableSongTags = { tagReads++; tags(it) },
-                            onGetTagEditingIssue = { capabilityReads++; null },
-                            onRequestCloseTagEditor = {
-                                tagCloseRequests++
-                                if (!saving.value) {
-                                    if (dirty.value || artwork.value != null) discardVisible.value = true
-                                    else tagTarget.value = null
-                                }
-                            },
-                            onChooseTagArtwork = { tagPicker.launch("image/*") },
-                            onUnsavedTagChangesChanged = { dirty.value = it },
-                            onBatchEditorStateChanged = { batchEditor.value = it },
-                            onChooseBatchArtwork = { batchPicker.launch(arrayOf("image/*")) },
-                            onCloseBatchEditor = {
-                                batchCloseRequests++
-                                batchEditor.value = null
-                                batchContext.value = BatchMetadataEditorContext.SongSelection
-                            },
+                            onChooseTagArtwork = chooseTagArtwork,
+                            onChooseBatchArtwork = chooseBatchArtwork,
+                            onReviewChangedBatchFiles = { batchCalls += "review" },
                             onCloseBatchResults = {
                                 resultCloseRequests++
                                 batchActions.closeResults()
                                 execution.value = null
-                                batchEditor.value = null
-                                batchContext.value = BatchMetadataEditorContext.SongSelection
+                                batch.close()
                             }
                         )
                     }
-                    MusicMetadataDialogs(
-                        isBatchSongSelectionVisible = selectionVisible.value, songs = songs,
-                        isBatchPreparationInProgress = preparing.value,
-                        isDiscardTagChangesDialogVisible = discardVisible.value,
-                        onDismissBatchSelection = { if (!preparing.value) selectionVisible.value = false },
-                        onContinueBatchSelection = { preparedSongs += it; preparing.value = true },
-                        onDismissTagDiscard = { discardVisible.value = false },
-                        onConfirmTagDiscard = {
-                            discards++
-                            discardVisible.value = false
-                            dirty.value = false
-                            artwork.value = null
-                            tagTarget.value = null
-                        }
-                    )
+                    MusicMetadataDialogs(songTagEditor = single, batchEditor = batch, songs = songs)
                 }
             }
         }

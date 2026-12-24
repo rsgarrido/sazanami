@@ -62,11 +62,16 @@ import io.github.rsgarrido.sazanami.ui.home.rememberResolvedHomePins
 import io.github.rsgarrido.sazanami.ui.library.AlbumArtworkUiEnvironment
 import io.github.rsgarrido.sazanami.ui.library.ArtistPictureUiEnvironment
 import io.github.rsgarrido.sazanami.ui.library.LocalAlbumArtworkUi
+import io.github.rsgarrido.sazanami.ui.library.LocalDeviceArtworkEmbedding
+import io.github.rsgarrido.sazanami.ui.library.RemainingLocalAlbumArtworkEmbeddingHost
+import io.github.rsgarrido.sazanami.ui.library.rememberDeviceArtworkEmbeddingUi
 import io.github.rsgarrido.sazanami.ui.library.LocalArtistPictureUi
 import io.github.rsgarrido.sazanami.ui.library.ClosedAlbumArtworkEmbeddingHost
 import io.github.rsgarrido.sazanami.ui.library.LocalOnlineAlbumArtworkSearch
 import io.github.rsgarrido.sazanami.ui.library.LocalOnlineArtistPictureSearch
 import io.github.rsgarrido.sazanami.ui.library.OnlineArtistPictureSearchDialogHost
+import io.github.rsgarrido.sazanami.ui.tageditor.ClosedOnlineMetadataWriteHost
+import io.github.rsgarrido.sazanami.ui.tageditor.LocalOnlineMetadataSearch
 import io.github.rsgarrido.sazanami.ui.library.OnboardingFolderSelectionScreen
 import io.github.rsgarrido.sazanami.ui.library.AddToAnotherQueueDialog
 import io.github.rsgarrido.sazanami.ui.library.LibraryQueueUiEnvironment
@@ -238,6 +243,7 @@ internal fun MusicRoute(
             onRemove = musicViewModel::removeAlbumArtwork
         )
     }
+    val deviceArtworkEmbeddingUi = rememberDeviceArtworkEmbeddingUi(musicViewModel.localAlbumArtworkEmbedding)
     var quickRateMode by remember { mutableStateOf(false) }
 
     LaunchedEffect(libraryUiState.songs, librarySelectionUiState.entity) {
@@ -343,6 +349,7 @@ internal fun MusicRoute(
         LocalOnlineLyricsSearch provides musicViewModel.onlineLyricsSearch,
         LocalOnlineArtistPictureSearch provides musicViewModel.onlineArtistPictureSearch,
         LocalOnlineAlbumArtworkSearch provides musicViewModel.onlineAlbumArtworkSearch,
+        LocalOnlineMetadataSearch provides musicViewModel.onlineMetadataSearch,
         LocalDefaultPlayerPresetSettings provides DefaultPlayerPresetSettings(
             storage = defaultPlayerPresetStorage,
             onOperation = musicViewModel::changeDefaultPlayerPreset,
@@ -376,6 +383,7 @@ internal fun MusicRoute(
         ),
         LocalHomePinUi provides homePinUiEnvironment,
         LocalAlbumArtworkUi provides albumArtworkUiEnvironment,
+        LocalDeviceArtworkEmbedding provides deviceArtworkEmbeddingUi,
         LocalArtistPictureUi provides ArtistPictureUiEnvironment(
             assignments = libraryUiState.artistPictureAssignments,
             localArtwork = libraryUiState.localArtistArtwork,
@@ -688,12 +696,6 @@ internal fun MusicRoute(
                     routeScope.launch { snackbarHostState.showSnackbar(resources.getString(message)) }
                 }
             },
-            onTagsEdited = { originalSong, editedTags ->
-                musicViewModel.refreshSongsAfterTagEdit(
-                    originalSong = originalSong,
-                    editedTags = editedTags
-                )
-            },
             isSleepTimerActive = sleepTimerUiState.isActive,
             sleepTimerDisplayText = sleepTimerUiState.displayText(resources),
             onStartSleepTimerClick = { minutes ->
@@ -848,9 +850,8 @@ internal fun MusicRoute(
                     musicViewModel::
                     setEqualizerComparisonBypassed
             ),
-            onReadEditableSongTags = musicViewModel::readEditableSongTags,
-            onGetTagEditingIssue = musicViewModel::getTagEditingIssue,
-            onWriteTagsAndArtwork = musicViewModel::writeTagsAndArtwork,
+            songTagEditor = musicViewModel.songTagEditor,
+            batchMetadataEditor = musicViewModel.batchMetadataEditor,
             batchMetadataOperationState = batchMetadataOperationState,
             onBeginBatchMetadata = musicViewModel::beginBatchMetadata,
             onConsumeBatchPermissionRequest =
@@ -997,5 +998,9 @@ internal fun MusicRoute(
         OnlineArtistPictureSearchDialogHost()
         // What became of music files when online access ended first; nothing otherwise.
         ClosedAlbumArtworkEmbeddingHost()
+        // Likewise for a song's metadata, also when it was written from an interface that is gone.
+        ClosedOnlineMetadataWriteHost()
+        // An embedding from the device whose screen is gone; nothing while that screen shows it.
+        RemainingLocalAlbumArtworkEmbeddingHost()
     }
 }

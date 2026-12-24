@@ -193,11 +193,13 @@
     <string name="metadata_extension_unsupported">Tag editing is not available for .%1$s files.</string>
     <string name="metadata_artwork_unreadable">The selected artwork could not be read.</string>
     <string name="metadata_artwork_preparation_failed">The selected artwork could not be prepared.</string>
-    <string name="metadata_tags_unverified">Tags were written, but the saved values could not be verified.</string>
     <string name="metadata_artwork_unverified">The saved artwork could not be verified.</string>
     <string name="metadata_artwork_ambiguous">This file\'s front cover can\'t be told apart from its other embedded pictures, so nothing was saved. Its existing pictures were kept.</string>
     <string name="metadata_artwork_existing_unreadable">Some of this file\'s tag data, which may include a picture, can\'t be read and could be lost, so nothing was saved. The music file wasn\'t changed.</string>
-    <string name="metadata_artwork_format_unsupported">Artwork can\'t be changed safely in this file format yet, so nothing was saved. You can still edit its text tags.</string>
+    <string name="metadata_artwork_format_unsupported">Artwork can\'t be changed safely in this file, so nothing was saved. Its text tags may still be editable.</string>
+    <string name="metadata_text_layout_unsupported">Sazanami can\'t confirm that this file\'s audio and other tags would stay unchanged, so nothing was saved. The music file wasn\'t changed.</string>
+    <string name="metadata_value_not_storable">This file\'s tags can\'t store one of these values exactly as entered, so nothing was saved. The music file wasn\'t changed.</string>
+    <string name="metadata_extension_mismatch">This file is named .%1$s, but its contents are %2$s, so nothing was saved. The music file wasn\'t changed or renamed.</string>
     <string name="metadata_artwork_in_use">This song is playing, paused or loaded for playback, so nothing was saved. Stop playback or play a different song, then try again.</string>
     <string name="metadata_artwork_not_verified">The change couldn\'t be verified on a private copy of the file, so nothing was saved. The music file wasn\'t changed.</string>
     <string name="metadata_artwork_not_saved">The change couldn\'t be prepared, so nothing was saved. The music file wasn\'t changed. Try again.</string>
@@ -207,4 +209,16 @@
     <string name="metadata_status_restored">Failed — original restored and verified</string>
     <string name="metadata_tag_write_failed">Could not save the changes to this audio file.</string>
     <string name="metadata_recovery_pending">An earlier write to this audio file was interrupted and isn\'t resolved yet. Restore, export or discard its kept copy before editing this file.</string>
+    <string name="metadata_file_changed">This file changed after it was opened here, so nothing was saved. Reload it and review its current metadata.</string>
+    <string name="metadata_file_changed_title">File changed</string>
+    <string name="metadata_file_changed_reload_body">This music file was changed outside this editor. Nothing can be saved until you reload it. Reloading shows its current metadata and replaces what you entered here.</string>
+    <string name="metadata_files_changed_review_body">Some of these music files changed since you reviewed them. Reload them to continue. The changes you entered are kept for you to review.</string>
+    <string name="metadata_reload">Reload</string>
+    <string name="metadata_applied_title">Already saved to the music file</string>
+    <string name="metadata_applied_body">The metadata you selected online was written and checked. There is nothing left to save, and closing the editor doesn\'t undo it.</string>
+    <string name="metadata_artwork_choice_lost">The image you chose is no longer available. Choose it again if you still want to use it.</string>
+    <string name="metadata_reading">Reading metadata</string>
+    <string name="metadata_batch_preparation_failed">Could not prepare the selected metadata.</string>
+    <string name="metadata_batch_changed_detail">Some files changed after you reviewed them, so they were left as they are. Review their current metadata before applying the changes again.</string>
+    <string name="metadata_review_changed">Review changed files</string>
 </resources>

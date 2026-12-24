@@ -1,5 +1,6 @@
 package io.github.rsgarrido.sazanami.data
 
+import android.content.Context
 import android.net.Uri
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.audio.wav.WavOptions
@@ -37,9 +38,9 @@ class WavMetadataIntegrationTest {
         val originalUnknown = requireChunk(file.readBytes(), "Xtra")
         val originalBext = requireChunk(file.readBytes(), "bext")
         val originalIXml = requireChunk(file.readBytes(), "iXML")
-        val repository = TagEditorRepository()
+        val repository = repository()
 
-        val result = repository.writeTags(
+        val result = repository.save(
             song(file),
             EditableSongTags(
                 title = "Direct title",
@@ -141,8 +142,8 @@ class WavMetadataIntegrationTest {
         initialTag.getID3Tag().setField(FieldKey.CATALOG_NO, "CAT-001")
         AudioFileIO.write(initial)
 
-        val repository = TagEditorRepository()
-        val result = repository.writeTags(
+        val repository = repository()
+        val result = repository.save(
             song(file).copy(title = "Old title", artist = "Artist", album = "Album"),
             EditableSongTags("New title", "Artist", "Album", "", "")
         )
@@ -184,13 +185,13 @@ class WavMetadataIntegrationTest {
         val originalIXml = requireChunk(before, "iXML")
         val originalUnknown = requireChunk(before, "Xtra")
 
-        val repository = TagEditorRepository()
+        val repository = repository()
         val song = song(file).copy(title = "Keep title", artist = "Keep artist")
         val edited = repository.readTags(song).copy(
             composer = "New composer",
             bpm = "123"
         )
-        val result = repository.writeTags(song, edited)
+        val result = repository.save(song, edited)
 
         assertTrue(result.outcome.name, result.wasSuccessful)
         val updated = AudioFileIO.read(file).tag as WavTag
@@ -211,12 +212,12 @@ class WavMetadataIntegrationTest {
     @Test
     fun `no-op repository save leaves WAV byte-for-byte unchanged`() {
         val file = minimalWav("no-op.wav")
-        val repository = TagEditorRepository()
+        val repository = repository()
         val song = song(file)
         val unchangedTags = repository.readTags(song)
         val before = file.readBytes()
 
-        val result = repository.writeTags(song, unchangedTags)
+        val result = repository.save(song, unchangedTags)
 
         assertTrue(result.outcome.name, result.wasSuccessful)
         assertEquals(TagEditorOutcome.NO_CHANGES, result.outcome)
@@ -226,17 +227,28 @@ class WavMetadataIntegrationTest {
     @Test
     fun `invalid BPM is rejected before WAV is written`() {
         val file = minimalWav("invalid-bpm.wav")
-        val repository = TagEditorRepository()
+        val repository = repository()
         val song = song(file)
         val invalidTags = repository.readTags(song).copy(bpm = "0")
         val before = file.readBytes()
 
-        val result = repository.writeTags(song, invalidTags)
+        val result = repository.save(song, invalidTags)
 
         assertTrue(!result.wasSuccessful)
         assertEquals(TagEditorOutcome.INVALID_BPM, result.outcome)
         assertArrayEquals(before, file.readBytes())
     }
+
+    private fun repository(): TagEditorRepository {
+        val work = temporaryFolder.newFolder("work")
+        return TagEditorRepository(
+            EmbeddedLyricsRecovery(work, MetadataFileWriteLocks())::isPending,
+            ArtworkMetadataFileWriter(work, playback = PlaybackFileUsage())
+        )
+    }
+
+    private fun TagEditorRepository.save(song: Song, tags: EditableSongTags) =
+        writeTagsAndArtwork(mock(Context::class.java), song, tags, artworkUri = null)
 
     private fun song(file: File) = Song(
         id = 1L,

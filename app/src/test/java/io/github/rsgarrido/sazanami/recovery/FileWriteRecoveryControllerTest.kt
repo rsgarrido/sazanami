@@ -109,10 +109,13 @@ class FileWriteRecoveryControllerTest {
         assertTrue(controller.state.value.items.isEmpty())
     }
 
-    @Test fun anOutcomeRemembersWhichKindOfWriteItBelongedTo() = runBlocking {
+    @Test fun anOutcomeRemembersWhichKindOfWriteItBelongedTo() =
+        listOf(JournaledWriteOperation.ARTWORK, JournaledWriteOperation.METADATA).forEach(::assertOutcomeKeeps)
+
+    private fun assertOutcomeKeeps(operation: JournaledWriteOperation) = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val artwork = item.copy(id = "journal-artwork", operation = JournaledWriteOperation.ARTWORK)
+            val artwork = item.copy(id = "journal-other", operation = operation)
             val fake = FakeRecovering(listOf(artwork))
             val controller = FileWriteRecoveryController(scope, fake)
             controller.refresh()
@@ -121,9 +124,9 @@ class FileWriteRecoveryControllerTest {
             controller.restore(artwork.id, granted = true)
 
             assertEquals(FileWriteRecoveryOutcome.Restored, controller.outcome())
-            // The item is gone, but the outcome is still described as an artwork write's.
+            // The item is gone, but the outcome is still described as that kind of write's.
             assertNull(controller.state.value.current)
-            assertEquals(JournaledWriteOperation.ARTWORK, controller.state.value.outcomeOperation)
+            assertEquals(operation, controller.state.value.outcomeOperation)
         } finally {
             scope.cancel()
         }

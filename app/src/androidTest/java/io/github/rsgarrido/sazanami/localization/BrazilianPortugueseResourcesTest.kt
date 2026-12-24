@@ -169,6 +169,11 @@ class BrazilianPortugueseResourcesTest {
             TagEditorResult(TagEditorOutcome.UNSUPPORTED_FORMAT, "xyz").localizedMessage(resources)
         )
         assertEquals(
+            "Este arquivo tem a extensão .mp3, mas o conteúdo é MP4, então nada foi salvo. " +
+                "O arquivo de música não foi alterado nem renomeado.",
+            TagEditorResult(TagEditorOutcome.EXTENSION_MISMATCH, "mp3", "MP4").localizedMessage(resources)
+        )
+        assertEquals(
             "Não foi possível definir a imagem do artista.",
             resources.getString(R.string.library_artist_picture_set_failed)
         )

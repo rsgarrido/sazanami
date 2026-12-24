@@ -28,9 +28,6 @@ import org.jaudiotagger.tag.wav.WavTag
  * an artwork or lyrics write is offered.
  */
 internal object EmbeddedPictureSafeguard {
-    /** Above this the tag reader stops at a Vorbis comment (jaudiotagger's `VorbisCommentReader`). */
-    private const val MAX_VORBIS_COMMENT_BYTES = 10_000_000
-
     private const val ID3_HEADER_BYTES = 10L
 
     /**
@@ -48,12 +45,13 @@ internal object EmbeddedPictureSafeguard {
     }
 
     /**
-     * The same question for a write that edits [file] directly and verifies only the edited values:
-     * nothing else refuses a layout [AudioContainerLayout] cannot follow, so it is examined as far
-     * as possible instead. An unusual layout alone is no reason to refuse. A further ID3 tag, which
-     * the tag writer drops or leaves behind without the tag reader having read it, is.
+     * The same question before a text edit is offered to the writer, for a layout
+     * [AudioContainerLayout] cannot follow as well: it is examined as far as possible, so a file
+     * that holds something unreadable is refused for that and not for its layout. An unusual layout
+     * alone is not reported. A further ID3 tag, which the tag writer drops or leaves behind without
+     * the tag reader having read it, is.
      */
-    fun directWriteCouldLosePictures(tag: Tag?, file: File, kind: AudioContainerKind): Boolean =
+    fun couldLosePicturesInAnyLayout(tag: Tag?, file: File, kind: AudioContainerKind): Boolean =
         unread(tag, file, kind) {
             val contents = AudioContainerLayout.tagContents(file, kind)
             // The tag reader also finds chunks after one that lacks its pad byte.
@@ -118,7 +116,7 @@ internal object EmbeddedPictureSafeguard {
         }
         if (!skip(Int.MAX_VALUE) || header.remaining() < Int.SIZE_BYTES) return true
         val comments = header.getInt()
-        for (index in 0 until comments) if (!skip(MAX_VORBIS_COMMENT_BYTES)) return true
+        for (index in 0 until comments) if (!skip(StoredVorbisHeader.MAX_COMMENT_BYTES)) return true
         return false
     }
 }

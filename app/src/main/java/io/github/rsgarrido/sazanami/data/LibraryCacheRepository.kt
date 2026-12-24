@@ -43,6 +43,12 @@ class LibraryCacheRepository(
         )
     }
 
+    /** Replaces only the rows of [songs]. */
+    suspend fun updateCachedSongs(songs: List<Song>) {
+        val cachedAt = System.currentTimeMillis()
+        cachedSongDao.insertCachedSongs(songs.map { it.toCachedSongEntity(cachedAt = cachedAt) })
+    }
+
     suspend fun clearCachedSongs() {
         cachedSongDao.clearCachedSongs()
     }

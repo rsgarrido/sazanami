@@ -204,11 +204,13 @@
     <string name="metadata_extension_unsupported">A edição de tags não está disponível para arquivos .%1$s.</string>
     <string name="metadata_artwork_unreadable">Não foi possível ler a capa selecionada.</string>
     <string name="metadata_artwork_preparation_failed">Não foi possível preparar a capa selecionada.</string>
-    <string name="metadata_tags_unverified">As tags foram gravadas, mas não foi possível verificar os valores salvos.</string>
     <string name="metadata_artwork_unverified">Não foi possível verificar a capa salva.</string>
     <string name="metadata_artwork_ambiguous">Não é possível distinguir a capa deste arquivo das outras imagens incorporadas, então nada foi salvo. As imagens existentes foram mantidas.</string>
     <string name="metadata_artwork_existing_unreadable">Não é possível ler uma parte dos metadados deste arquivo, que pode incluir uma imagem, e ela poderia ser perdida, então nada foi salvo. O arquivo de música não foi alterado.</string>
-    <string name="metadata_artwork_format_unsupported">Ainda não é possível alterar a capa com segurança neste formato de arquivo, então nada foi salvo. Você ainda pode editar as tags de texto.</string>
+    <string name="metadata_artwork_format_unsupported">Não é possível alterar a capa com segurança neste arquivo, então nada foi salvo. Talvez ainda seja possível editar as tags de texto.</string>
+    <string name="metadata_text_layout_unsupported">O Sazanami não consegue confirmar que o áudio e as outras tags deste arquivo permaneceriam inalterados, então nada foi salvo. O arquivo de música não foi alterado.</string>
+    <string name="metadata_value_not_storable">As tags deste arquivo não conseguem armazenar um destes valores exatamente como foi digitado, então nada foi salvo. O arquivo de música não foi alterado.</string>
+    <string name="metadata_extension_mismatch">Este arquivo tem a extensão .%1$s, mas o conteúdo é %2$s, então nada foi salvo. O arquivo de música não foi alterado nem renomeado.</string>
     <string name="metadata_artwork_in_use">Esta música está tocando, pausada ou carregada para reprodução, então nada foi salvo. Pare a reprodução ou toque outra música e tente novamente.</string>
     <string name="metadata_artwork_not_verified">Não foi possível verificar a alteração em uma cópia privada do arquivo, então nada foi salvo. O arquivo de música não foi alterado.</string>
     <string name="metadata_artwork_not_saved">Não foi possível preparar a alteração, então nada foi salvo. O arquivo de música não foi alterado. Tente novamente.</string>
@@ -218,4 +220,16 @@
     <string name="metadata_status_restored">Falha — original restaurado e verificado</string>
     <string name="metadata_tag_write_failed">Não foi possível salvar as alterações neste arquivo de áudio.</string>
     <string name="metadata_recovery_pending">Uma gravação anterior neste arquivo de áudio foi interrompida e ainda não foi resolvida. Restaure, exporte ou descarte a cópia guardada antes de editar este arquivo.</string>
+    <string name="metadata_file_changed">O arquivo mudou depois de ser aberto aqui, então nada foi salvo. Recarregue-o e confira os metadados atuais.</string>
+    <string name="metadata_file_changed_title">O arquivo mudou</string>
+    <string name="metadata_file_changed_reload_body">Este arquivo de música foi alterado fora deste editor. Nada pode ser salvo até você recarregá-lo. Ao recarregar, os metadados atuais são exibidos e substituem o que você digitou aqui.</string>
+    <string name="metadata_files_changed_review_body">Alguns destes arquivos de música mudaram desde que você os conferiu. Recarregue-os para continuar. As alterações que você fez são mantidas para você conferir.</string>
+    <string name="metadata_reload">Recarregar</string>
+    <string name="metadata_applied_title">Já está salvo no arquivo de música</string>
+    <string name="metadata_applied_body">Os metadados que você selecionou on-line foram gravados e verificados. Não há mais nada para salvar, e fechar o editor não desfaz isso.</string>
+    <string name="metadata_artwork_choice_lost">A imagem escolhida não está mais disponível. Escolha-a de novo se ainda quiser usá-la.</string>
+    <string name="metadata_reading">Lendo metadados</string>
+    <string name="metadata_batch_preparation_failed">Não foi possível preparar os metadados selecionados.</string>
+    <string name="metadata_batch_changed_detail">Alguns arquivos mudaram depois que você os conferiu, então ficaram como estão. Confira os metadados atuais antes de aplicar as alterações de novo.</string>
+    <string name="metadata_review_changed">Conferir arquivos alterados</string>
 </resources>

@@ -247,12 +247,14 @@ private fun OutcomeText(outcome: FileWriteRecoveryOutcome, operation: JournaledW
 internal fun recoveryTitle(operation: JournaledWriteOperation): Int = when (operation) {
     JournaledWriteOperation.LYRICS -> R.string.online_lyrics_recovery_title
     JournaledWriteOperation.ARTWORK -> R.string.file_recovery_artwork_title
+    JournaledWriteOperation.METADATA -> R.string.file_recovery_metadata_title
 }
 
 /** What restoring undoes, confirmed before anything is written. */
 internal fun recoveryRestoreDetail(operation: JournaledWriteOperation): Int = when (operation) {
     JournaledWriteOperation.LYRICS -> R.string.online_lyrics_recovery_restore_detail
     JournaledWriteOperation.ARTWORK -> R.string.file_recovery_artwork_restore_detail
+    JournaledWriteOperation.METADATA -> R.string.file_recovery_metadata_restore_detail
 }
 
 internal fun recoveryStateMessage(
@@ -262,6 +264,7 @@ internal fun recoveryStateMessage(
     EmbeddedLyricsRecoveryState.INTERRUPTED -> when (operation) {
         JournaledWriteOperation.LYRICS -> R.string.online_lyrics_recovery_interrupted
         JournaledWriteOperation.ARTWORK -> R.string.file_recovery_artwork_interrupted
+        JournaledWriteOperation.METADATA -> R.string.file_recovery_metadata_interrupted
     }
     EmbeddedLyricsRecoveryState.CHANGED -> R.string.online_lyrics_recovery_changed
     EmbeddedLyricsRecoveryState.UNAVAILABLE -> R.string.online_lyrics_recovery_unavailable
@@ -278,6 +281,7 @@ internal fun recoveryOutcomeMessage(
     is FileWriteRecoveryOutcome.AlreadyResolved -> when {
         !outcome.writeCompleted -> R.string.online_lyrics_recovery_already_original
         operation == JournaledWriteOperation.ARTWORK -> R.string.file_recovery_artwork_already_written
+        operation == JournaledWriteOperation.METADATA -> R.string.file_recovery_metadata_already_written
         else -> R.string.online_lyrics_recovery_already_written
     }
     is FileWriteRecoveryOutcome.NotRestored -> when (outcome.problem) {
