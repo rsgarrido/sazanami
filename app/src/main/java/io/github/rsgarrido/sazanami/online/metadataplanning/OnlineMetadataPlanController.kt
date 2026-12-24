@@ -569,7 +569,8 @@ internal class OnlineMetadataPlanController(
             OnlineMetadataPlanEntry(comparison?.target ?: file.target, file.status, file.assessment, file.mapping, comparison)
         },
         mayBeIncomplete = matched.mayBeIncomplete,
-        coversAlbum = group.coversAlbum
+        coversAlbum = group.coversAlbum,
+        unfilledPlaces = matched.matcher.occurrences.size - group.files.count { it.mapping != null }
     )
 
     // --- Requests ----------------------------------------------------------------------------------------

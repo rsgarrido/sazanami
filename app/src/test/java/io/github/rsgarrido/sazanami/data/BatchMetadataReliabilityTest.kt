@@ -14,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
+import java.io.IOException
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 
@@ -239,6 +240,125 @@ class BatchMetadataReliabilityTest {
     }
 
     @Test
+    fun `permission groups hold exactly the given songs and none twice`() {
+        val songs = listOf(song("one"), song("two"), song("three"))
+        assertEquals(listOf(songs.take(2), songs.drop(2)), batchPermissionGroups(songs + songs.first(), 2))
+        assertEquals(listOf(songs), batchPermissionGroups(songs, 3))
+        assertEquals(emptyList<List<Song>>(), batchPermissionGroups(emptyList(), 2))
+    }
+
+    @Test
+    fun `a batch has the slot from its beginning until the library followed it`() {
+        val slot = BatchMetadataSlot()
+        val written = CompletableDeferred<Unit>()
+        val refreshed = CompletableDeferred<Unit>()
+        val controller = controller(
+            slot = slot,
+            execute = { attemptPlan, songs, _, _, _ ->
+                written.await()
+                result(attemptPlan, targetResult(attemptPlan, "one", BatchTargetStatus.SUCCESS, songs))
+            },
+            refresh = { refreshed.await(); BatchPostWriteStageResult.Success }
+        )
+        assertFalse(slot.isTaken)
+        assertTrue(controller.begin(plan("one"), listOf(song("one")), null, true))
+        val awaiting = controller.awaitState<BatchMetadataOperationState.AwaitingPermission>()
+        assertTrue("While it waits for access", slot.isTaken)
+        controller.consumePermissionRequest(awaiting.operationId, 0)
+        controller.onPermissionResult(awaiting.operationId, 0, true)
+        controller.awaitState<BatchMetadataOperationState.Running>()
+        controller.cancel()
+        assertTrue("Stopped, but not settled", slot.isTaken)
+        written.complete(Unit)
+        controller.awaitState<BatchMetadataOperationState.PostProcessing>()
+        assertTrue("Until it was published", slot.isTaken)
+        refreshed.complete(Unit)
+        controller.awaitState<BatchMetadataOperationState.Complete>()
+        assertFalse(slot.isTaken)
+    }
+
+    @Test
+    fun `a batch that ends before it wrote anything gives the slot back`() {
+        val slot = BatchMetadataSlot()
+        val songs = listOf(song("one"))
+        val controller = controller(slot = slot, execute = { attemptPlan, _, _, _, _ -> result(attemptPlan) })
+        val ways = listOf<(String) -> Unit>(
+            { controller.cancel() },
+            { controller.cancelBeforeWriting() },
+            { operation -> controller.onPermissionResult(operation, 0, false) }
+        )
+        ways.forEach { end ->
+            assertTrue(controller.begin(plan("one"), songs, null, true))
+            end(controller.awaitState<BatchMetadataOperationState.AwaitingPermission>().operationId)
+            controller.awaitState<BatchMetadataOperationState.Complete>()
+            assertFalse(slot.isTaken)
+        }
+        // Artwork that cannot be prepared.
+        assertTrue(controller.begin(plan("one"), songs, mock(Uri::class.java), true))
+        controller.awaitState<BatchMetadataOperationState.Complete>()
+        assertFalse(slot.isTaken)
+    }
+
+    @Test
+    fun `nothing begins or is retried while a batch of another kind is under way`() {
+        val slot = BatchMetadataSlot()
+        val store = FakeInterruptionStore()
+        var writes = 0
+        var scans = 0
+        val controller = controller(
+            store = store,
+            slot = slot,
+            execute = { attemptPlan, songs, _, _, _ ->
+                writes++
+                result(
+                    attemptPlan,
+                    *attemptPlan.selectedTargets.map { target ->
+                        val status = when (target.displayName) {
+                            "one" -> BatchTargetStatus.SUCCESS
+                            "two" -> BatchTargetStatus.WRITE_FAILED
+                            else -> BatchTargetStatus.NOT_PROCESSED
+                        }
+                        targetResult(attemptPlan, target.displayName, status, songs)
+                    }.toTypedArray()
+                )
+            },
+            scan = { scans++; BatchPostWriteStageResult(BatchPostWriteStageStatus.TIMED_OUT) }
+        )
+        val songs = listOf(song("one"), song("two"), song("three"))
+
+        assertTrue(slot.take("online"))
+        store.activeId = "online"
+        assertFalse(controller.begin(plan("one"), songs, null, false))
+        assertNull("Nothing is shown of it either", controller.state.value)
+        slot.release("online")
+        store.activeId = null
+
+        assertTrue(controller.begin(plan("one", "two", "three"), songs, null, false))
+        val complete = controller.awaitState<BatchMetadataOperationState.Complete>()
+        assertTrue(slot.take("online"))
+        store.activeId = "online"
+        assertFalse(controller.retryFailed(songs))
+        assertFalse(controller.continueUnprocessed(songs))
+        assertFalse(controller.retryPostWrite())
+        assertEquals("The results stay, to be retried later", complete, controller.state.value)
+        controller.dismiss()
+        assertEquals("The other one's mark is left alone", "online", store.activeId)
+        assertTrue("And so is its slot", slot.isTaken)
+        assertEquals(1, writes)
+        assertEquals(1, scans)
+    }
+
+    @Test
+    fun `a batch whose mark cannot be stored is carried out all the same`() {
+        val store = FakeInterruptionStore().apply { refuses = true }
+        val controller = controller(store = store, execute = { attemptPlan, songs, _, _, _ ->
+            result(attemptPlan, targetResult(attemptPlan, "one", BatchTargetStatus.SUCCESS, songs))
+        })
+        assertTrue(controller.begin(plan("one"), listOf(song("one")), null, false))
+        assertEquals(1, controller.awaitState<BatchMetadataOperationState.Complete>().result.successCount)
+    }
+
+    @Test
     fun `access counts only for a request that was made and only once`() {
         var writes = 0
         val controller = controller(permissionBatchSize = 1, execute = { attemptPlan, _, _, _, _ ->
@@ -411,6 +531,7 @@ class BatchMetadataReliabilityTest {
         },
         prepare: suspend (Uri) -> PreparedBatchArtwork? = { null },
         store: FakeInterruptionStore = FakeInterruptionStore(),
+        slot: BatchMetadataSlot = BatchMetadataSlot(),
         permissionBatchSize: Int = 500
     ) = BatchMetadataOperationController(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
@@ -419,6 +540,7 @@ class BatchMetadataReliabilityTest {
         scanner = BatchSuccessfulTargetScanner(scan),
         refresher = BatchSuccessfulTargetRefresher(refresh),
         interruptionStore = store,
+        slot = slot,
         permissionBatchSize = permissionBatchSize,
         idFactory = object {
             var value = 0
@@ -437,8 +559,12 @@ class BatchMetadataReliabilityTest {
 
     private class FakeInterruptionStore(initial: String? = null) : BatchInterruptionStore {
         var activeId: String? = initial
+        var refuses = false
         override fun interruptedOperationId(): String? = activeId
-        override fun markActive(operationId: String) { activeId = operationId }
+        override fun markActive(operationId: String) {
+            if (refuses) throw IOException("Synthetic")
+            activeId = operationId
+        }
         override fun clear(operationId: String) {
             if (activeId == operationId) activeId = null
         }

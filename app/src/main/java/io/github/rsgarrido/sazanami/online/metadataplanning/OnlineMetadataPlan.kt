@@ -72,24 +72,31 @@ class OnlineMetadataPlanEntry internal constructor(
     val retained: List<OnlineMetadataFieldComparison> = comparison?.fields.orEmpty()
         .filter { field -> field.stored.values.isNotEmpty() && field.proposals.none { it.isSelectable } }
 
-    val warnings: Set<OnlineMetadataPlanWarning> = buildSet {
-        if (comparison == null || mapping == null) return@buildSet
-        val evidence = mapping.evidence
-        if (!mapping.isChosen) add(OnlineMetadataPlanWarning.MATCH_ONLY_SUGGESTED)
-        if (evidence.doubtful.isNotEmpty()) add(OnlineMetadataPlanWarning.MATCH_DOUBTFUL)
-        if (evidence.conflicting.isNotEmpty()) add(OnlineMetadataPlanWarning.MATCH_CONTRADICTED)
-        if (evidence.mayNotBeAudio) add(OnlineMetadataPlanWarning.MAY_NOT_BE_AUDIO)
-        if (eligible.any { it.replacesSeveralValues }) add(OnlineMetadataPlanWarning.REPLACES_SEVERAL_VALUES)
-        if (eligible.any { it.remaining.isNotEmpty() }) add(OnlineMetadataPlanWarning.VALUES_REMAIN)
-        if (comparison.leadingTag == LeadingTag.NOT_ALL_READABLE) add(OnlineMetadataPlanWarning.LEADING_TAG_UNREADABLE)
-        if (eligible.any { it.mayRegroupAlbum }) add(OnlineMetadataPlanWarning.MAY_REGROUP_ALBUM)
-        if (eligible.any { it.mayRegroupArtist }) add(OnlineMetadataPlanWarning.MAY_REGROUP_ARTIST)
-    }
+    val warnings: Set<OnlineMetadataPlanWarning> =
+        if (comparison == null || mapping == null) emptySet() else warningsOf(mapping, comparison.leadingTag, eligible)
 
     private fun proposals(): List<OnlineMetadataProposal> = comparison?.fields.orEmpty().flatMap { it.proposals }
 
     /** Never includes a path or a value. */
     override fun toString(): String = "OnlineMetadataPlanEntry($fileStatus, $mapping, ${eligible.size} eligible, $warnings)"
+}
+
+/** What to warn of before any of [proposals] is written to a file that is taken for the place of [mapping]. */
+internal fun warningsOf(
+    mapping: OnlineTrackMapping,
+    leadingTag: LeadingTag,
+    proposals: List<OnlineMetadataProposal>
+): Set<OnlineMetadataPlanWarning> = buildSet {
+    val evidence = mapping.evidence
+    if (!mapping.isChosen) add(OnlineMetadataPlanWarning.MATCH_ONLY_SUGGESTED)
+    if (evidence.doubtful.isNotEmpty()) add(OnlineMetadataPlanWarning.MATCH_DOUBTFUL)
+    if (evidence.conflicting.isNotEmpty()) add(OnlineMetadataPlanWarning.MATCH_CONTRADICTED)
+    if (evidence.mayNotBeAudio) add(OnlineMetadataPlanWarning.MAY_NOT_BE_AUDIO)
+    if (proposals.any { it.replacesSeveralValues }) add(OnlineMetadataPlanWarning.REPLACES_SEVERAL_VALUES)
+    if (proposals.any { it.remaining.isNotEmpty() }) add(OnlineMetadataPlanWarning.VALUES_REMAIN)
+    if (leadingTag == LeadingTag.NOT_ALL_READABLE) add(OnlineMetadataPlanWarning.LEADING_TAG_UNREADABLE)
+    if (proposals.any { it.mayRegroupAlbum }) add(OnlineMetadataPlanWarning.MAY_REGROUP_ALBUM)
+    if (proposals.any { it.mayRegroupArtist }) add(OnlineMetadataPlanWarning.MAY_REGROUP_ARTIST)
 }
 
 /**
@@ -108,7 +115,10 @@ class OnlineMetadataPlan internal constructor(
     val entries: List<OnlineMetadataPlanEntry>,
     /** The provider did not list every track, so a file without a place may be on the release all the same. */
     val mayBeIncomplete: Boolean,
-    private val coversAlbum: Boolean
+    /** Whether [entries] are all files of the library's album. */
+    val coversAlbum: Boolean,
+    /** How many places on the release no file is mapped to, such as those of songs the library does not have. */
+    val unfilledPlaces: Int = 0
 ) {
     /** At most one for each file, and none two of the same place on the release. */
     val comparisons: List<OnlineMetadataComparison>

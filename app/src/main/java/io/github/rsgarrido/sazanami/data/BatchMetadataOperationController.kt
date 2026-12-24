@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.UUID
 
 enum class BatchWriteOutcome {
@@ -122,9 +123,15 @@ fun interface BatchSuccessfulTargetRefresher {
     suspend fun refresh(songs: List<Song>): BatchPostWriteStageResult
 }
 
+/** The marks of batches under way, which are left behind when the process ends before they do. */
 interface BatchInterruptionStore {
+    /** A batch that is marked: before any could begin, one of an earlier process. */
     fun interruptedOperationId(): String?
+
+    /** Throws [IOException] if it cannot be stored. Leaves the marks of other batches alone. */
     fun markActive(operationId: String)
+
+    /** Clears the mark of that batch alone. */
     fun clear(operationId: String)
 }
 
@@ -135,6 +142,8 @@ internal class BatchMetadataOperationController(
     private val scanner: BatchSuccessfulTargetScanner,
     private val refresher: BatchSuccessfulTargetRefresher,
     private val interruptionStore: BatchInterruptionStore,
+    /** Shared with every other kind of batch in the process, none of which begins while this has one under way. */
+    private val slot: BatchMetadataSlot,
     private val permissionBatchSize: Int = DEFAULT_PERMISSION_BATCH_SIZE,
     private val idFactory: () -> String = { UUID.randomUUID().toString() }
 ) {
@@ -147,16 +156,18 @@ internal class BatchMetadataOperationController(
     private var operationJob: Job? = null
     private var cancellationSignal: BatchCancellationSignal? = null
 
+    /** Returns whether it began: not while another batch is under way, of this editor or any other. */
     fun begin(
         reviewedPlan: BatchMetadataPlan,
         songs: List<Song>,
         artworkUri: Uri?,
         requiresWritePermission: Boolean
-    ) {
-        if (mutableState.value.isBusy()) return
+    ): Boolean {
+        if (mutableState.value.isBusy()) return false
         val operationId = idFactory()
         val frozenPlan = reviewedPlan.frozenCopy()
-        interruptionStore.markActive(operationId)
+        if (!slot.take(operationId)) return false
+        markActive(operationId)
         mutableState.value = BatchMetadataOperationState.Preparing(operationId, frozenPlan)
         operationJob = scope.launch {
             val preparedArtwork = try {
@@ -190,6 +201,7 @@ internal class BatchMetadataOperationController(
             )
             requestPermissionOrExecute(operationId)
         }
+        return true
     }
 
     fun consumePermissionRequest(operationId: String, batchIndex: Int): List<Uri>? {
@@ -287,31 +299,34 @@ internal class BatchMetadataOperationController(
         }
     }
 
-    fun retryFailed(currentSongs: List<Song>) {
-        val complete = mutableState.value as? BatchMetadataOperationState.Complete ?: return
+    /** Like the other retries, returns whether it began, as [begin] does. */
+    fun retryFailed(currentSongs: List<Song>): Boolean {
+        val complete = mutableState.value as? BatchMetadataOperationState.Complete ?: return false
         val targets = complete.result.targetResults
             .filter(BatchTargetResult::isRetryableFailure)
             .map(BatchTargetResult::target)
-        startRetry(complete, targets, currentSongs)
+        return startRetry(complete, targets, currentSongs)
     }
 
-    fun continueUnprocessed(currentSongs: List<Song>) {
-        val complete = mutableState.value as? BatchMetadataOperationState.Complete ?: return
+    fun continueUnprocessed(currentSongs: List<Song>): Boolean {
+        val complete = mutableState.value as? BatchMetadataOperationState.Complete ?: return false
         val targets = complete.result.targetResults
             .filter { it.status == BatchTargetStatus.NOT_PROCESSED }
             .map(BatchTargetResult::target)
-        startRetry(complete, targets, currentSongs)
+        return startRetry(complete, targets, currentSongs)
     }
 
-    fun retryPostWrite() {
-        val complete = mutableState.value as? BatchMetadataOperationState.Complete ?: return
-        if (!complete.scan.hasWarning && !complete.refresh.hasWarning) return
+    fun retryPostWrite(): Boolean {
+        val complete = mutableState.value as? BatchMetadataOperationState.Complete ?: return false
+        if (!complete.scan.hasWarning && !complete.refresh.hasWarning) return false
         val changedSongs = complete.result.changedSongs()
-        if (changedSongs.isEmpty()) return
+        if (changedSongs.isEmpty()) return false
         val operationId = idFactory()
+        if (!slot.take(operationId)) return false
         active = active?.copy(songs = changedSongs)
-        interruptionStore.markActive(operationId)
+        markActive(operationId)
         postProcess(operationId, complete.plan, complete.result, changedSongs)
+        return true
     }
 
     fun dismiss() {
@@ -451,12 +466,13 @@ internal class BatchMetadataOperationController(
         complete: BatchMetadataOperationState.Complete,
         targets: List<BatchMetadataTargetId>,
         currentSongs: List<Song>
-    ) {
-        if (targets.isEmpty()) return
-        val previous = active ?: return
+    ): Boolean {
+        if (targets.isEmpty()) return false
+        val previous = active ?: return false
         val operationId = idFactory()
         val retryPlan = complete.plan.copy(selectedTargets = targets.map(BatchMetadataTargetId::copy))
-        interruptionStore.markActive(operationId)
+        if (!slot.take(operationId)) return false
+        markActive(operationId)
         active = previous.copy(
             attemptPlan = retryPlan,
             songs = currentSongs.toList(),
@@ -464,6 +480,15 @@ internal class BatchMetadataOperationController(
         )
         mutableState.value = BatchMetadataOperationState.Preparing(operationId, retryPlan)
         requestPermissionOrExecute(operationId)
+        return true
+    }
+
+    /** Without its mark a batch goes on: each file has its own journal, and only the notice would be missing. */
+    private fun markActive(operationId: String) {
+        try {
+            interruptionStore.markActive(operationId)
+        } catch (_: IOException) {
+        }
     }
 
     private fun finishBeforeWrites(
@@ -500,6 +525,8 @@ internal class BatchMetadataOperationController(
         if (!isCurrent(operationId)) return
         interruptionStore.clear(operationId)
         active = active?.copy(previousScan = scan, previousRefresh = refresh)
+        // Every way a batch ends leads here. Whoever sees that it did can begin another at once.
+        slot.release(operationId)
         mutableState.value = BatchMetadataOperationState.Complete(
             operationId,
             plan,
@@ -534,14 +561,15 @@ internal fun buildBatchPermissionGroups(
     songs: List<Song>,
     maximumBatchSize: Int
 ): List<List<Uri>> {
-    require(maximumBatchSize > 0)
     val selectedKeys = plan.selectedTargets.mapTo(mutableSetOf()) { it.referenceKey }
-    return songs.asSequence()
-        .filter { it.membershipKey() in selectedKeys }
-        .map(Song::uri)
-        .distinct()
-        .toList()
-        .chunked(maximumBatchSize)
+    return batchPermissionGroups(songs.filter { it.membershipKey() in selectedKeys }, maximumBatchSize)
+        .map { group -> group.map(Song::uri) }
+}
+
+/** Exactly [songs], in groups the system can be asked for access to at once. None is asked for twice. */
+internal fun batchPermissionGroups(songs: List<Song>, maximumBatchSize: Int): List<List<Song>> {
+    require(maximumBatchSize > 0)
+    return songs.distinctBy(Song::uri).chunked(maximumBatchSize)
 }
 
 internal fun BatchTargetResult.isRetryableFailure(): Boolean = when (status) {
