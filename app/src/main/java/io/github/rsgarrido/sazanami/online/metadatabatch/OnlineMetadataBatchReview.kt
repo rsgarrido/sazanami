@@ -21,6 +21,9 @@ internal enum class OnlineMetadataBatchAcknowledgement {
     /** A file gets the values of a track although something says that it is another one, or not music at all. */
     CONTRADICTED_MATCHES,
 
+    /** Several files get the values of one and the same track, as each was matched without regard to the other. */
+    REPEATS_TRACKS,
+
     /** Only part of an album gets values that decide which album a track is in. */
     DIVIDES_ALBUM,
 
@@ -137,11 +140,19 @@ internal class OnlineMetadataBatchReview(
     val sessionId: Long = requireNotNull(selection.sessionId)
     val albums: List<OnlineMetadataBatchAlbum> = items.groupBy { it.selected.plan }.map { (plan, items) -> OnlineMetadataBatchAlbum(plan, items) }
 
+    /**
+     * The files, by key, that are taken for the same place on the same release as another one here. No
+     * plan has two of them, but plans of songs that were looked up alone, or of two albums, may.
+     */
+    val sharingTrack: Set<String> = items.groupBy { it.release.id to it.mapping.track }.values
+        .filter { it.size > 1 }.flatMapTo(HashSet()) { same -> same.map { it.key } }
+
     val required: Set<OnlineMetadataBatchAcknowledgement> = buildSet {
         val warnings = items.flatMapTo(HashSet()) { it.warnings }
         if (OnlineMetadataPlanWarning.MATCH_CONTRADICTED in warnings || OnlineMetadataPlanWarning.MAY_NOT_BE_AUDIO in warnings) {
             add(OnlineMetadataBatchAcknowledgement.CONTRADICTED_MATCHES)
         }
+        if (sharingTrack.isNotEmpty()) add(OnlineMetadataBatchAcknowledgement.REPEATS_TRACKS)
         if (albums.any { it.mayBeDivided }) add(OnlineMetadataBatchAcknowledgement.DIVIDES_ALBUM)
         if (OnlineMetadataPlanWarning.MAY_REGROUP_ALBUM in warnings || OnlineMetadataPlanWarning.MAY_REGROUP_ARTIST in warnings) {
             add(OnlineMetadataBatchAcknowledgement.REGROUPS_TRACKS)

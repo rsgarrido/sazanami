@@ -181,6 +181,32 @@ class OnlineMetadataBatchWorkflowTest {
         assertEquals(mapOf(1 to trackId(1), 2 to trackId(2), 7 to trackId(4)), places())
     }
 
+    @Test fun twoSongsFoundByThemselvesToBeTheSameTrackAreNotWrittenWithoutBeingToldOf() = batchWorkflowTest(temporary.root, source) {
+        source.lookup = { stated(statedTrack(11), statedTrack(13), release = release(2)) }
+        source.search = { _, _ -> recordings(13) }
+        shelve(files.song(1), files.song(2), files.song(3))
+        open(1, 2, 3)
+        listOf(2, 3).forEach { number ->
+            lookUp(number, recording = 13, release = 2)
+            act { useFinding() }
+            until { state -> state.lookup == null && state.selection.songs.any { it.key == key(number) } }
+        }
+        assertEquals("Each in a plan of its own", 3, state.discovery.groups.size)
+        selectTitles(2, 3)
+        val both = review()
+        assertEquals(keys(2, 3), both.sharingTrack)
+        assertTrue(OnlineMetadataBatchAcknowledgement.REPEATS_TRACKS in both.required)
+        act { (both.required - OnlineMetadataBatchAcknowledgement.REPEATS_TRACKS).forEach { acknowledge(both, it, true) } }
+        assertFalse("Not without this one", confirming.canConfirm)
+        act { confirm(both) }
+        assertSame(OnlineMetadataBatchState.Idle, batches.current)
+
+        act { dismiss(both) }
+        act { setIncluded(keys(3), false) }
+        assertFalse("One of them alone", OnlineMetadataBatchAcknowledgement.REPEATS_TRACKS in review().required)
+        files.assertUntouched(1, 2, 3)
+    }
+
     @Test fun leavingTheSearchForOneSongChangesNothing() = batchWorkflowTest(temporary.root, source) {
         shelve(files.song(1), files.song(2))
         plan(1, 2)
@@ -314,6 +340,7 @@ class OnlineMetadataBatchWorkflowTest {
         assertEquals(mapOf(1 to OnlineMetadataBatchOutcome.WRITTEN, 2 to OnlineMetadataBatchOutcome.PERMISSION_DENIED), files.outcomes(report()))
 
         assertEquals(keys(1), state.written)
+        assertEquals("Whatever became of them", keys(1, 2), state.batched)
         until { state -> state.discovery.groups.single().files.first().status == OnlinePlanFileStatus.CHANGED }
         assertSame("Its own writes are no reason to give up the others", undecided.comparison, song(3).comparison)
         assertFalse("Nothing could be decided meanwhile", song(3).isIncluded)
@@ -327,7 +354,8 @@ class OnlineMetadataBatchWorkflowTest {
         confirm(review())
         assertEquals(mapOf(3 to OnlineMetadataBatchOutcome.WRITTEN), files.outcomes(report()))
         assertEquals("Of both batches", keys(1, 3), state.written)
+        assertEquals("Of the last one", keys(3), state.batched)
         open(2, 3)
-        assertTrue("Another search is about the files as they are now", state.written.isEmpty())
+        assertTrue("Another search is about the files as they are now", state.written.isEmpty() && state.batched.isEmpty())
     }
 }

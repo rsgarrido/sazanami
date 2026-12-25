@@ -66,6 +66,7 @@ internal class OnlineMetadataBatchWorkflow(
     /** The batch last confirmed here, with the keys of its files in its order. */
     private var confirmed: Pair<String, List<String>>? = null
     private var written: Set<String> = emptySet()
+    private var batched: Set<String> = emptySet()
 
     init {
         scope.launch { applier.state.collect { followBatch(it) } }
@@ -91,6 +92,7 @@ internal class OnlineMetadataBatchWorkflow(
                 opened = songs.associateBy { it.membershipKey() }
                 confirmed = null
                 written = emptySet()
+                batched = emptySet()
             }
         }
         sync()
@@ -314,6 +316,7 @@ internal class OnlineMetadataBatchWorkflow(
             decision = when (confirmation) {
                 is OnlineMetadataBatchConfirmation.Accepted -> {
                     confirmed = confirmation.id to review.items.map { it.key }
+                    batched = review.items.mapTo(HashSet()) { it.key }
                     OnlineMetadataBatchDecision.None
                 }
                 is OnlineMetadataBatchConfirmation.AcknowledgementRequired -> confirming
@@ -386,6 +389,6 @@ internal class OnlineMetadataBatchWorkflow(
             else -> current
         }
         val lookup = lookedUp?.let { OnlineMetadataSongLookup(it, single.state.value, handover) }
-        _state.value = OnlineMetadataBatchWorkflowState(found, selection, songs, written, lookup, decision)
+        _state.value = OnlineMetadataBatchWorkflowState(found, selection, songs, written, batched, lookup, decision)
     }
 }

@@ -629,6 +629,29 @@ class OnlineMetadataBatchScreenTest {
         assertNull(device.session)
     }
 
+    @Test fun whatWasChosenForAnotherAlbumIsNotLostUnnoticedByClosingABatch() {
+        createDevice(severalAlbums).run {
+            open()
+            match(index = 1)
+            host.act { confirmSuggestions(session!!.discovery.groups[1].id) }
+            compare()
+            select(1, 2)
+            confirmSelected()
+        }
+        showLibrary()
+        assertResult(OnlineMetadataBatchOutcome.WRITTEN, 2)
+        await(OnlineMetadataBatchDoneTag).performClick()
+        await(hasText(text(R.string.online_metadata_batch_discard_others_body))).assertIsDisplayed()
+        await(hasText(text(R.string.online_metadata_batch_keep))).performClick()
+        await(OnlineMetadataBatchRunTag)
+        assertEquals("Still there", setOf(3, 4), device.places(1).keys)
+        await(OnlineMetadataBatchCloseTag).performClick()
+        await(OnlineMetadataBatchDiscardTag).performClick()
+        awaitNone(OnlineMetadataBatchTag)
+        assertNull(device.session)
+        assertEquals("Closing changes no file", listOf(1, 2), device.files.written.map { it.first })
+    }
+
     // --- Layouts ----------------------------------------------------------------------------------------------------------------
 
     @Test fun sideBySideTheAlbumsStayBesideTheOneThatIsWorkedOn() {

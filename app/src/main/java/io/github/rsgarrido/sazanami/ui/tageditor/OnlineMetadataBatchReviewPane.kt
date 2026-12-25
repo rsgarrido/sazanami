@@ -122,7 +122,9 @@ internal fun BatchReviewPane(panes: BatchPanes, confirming: OnlineMetadataBatchD
                 item(key = "album/${album.plan.groupId}", contentType = "album") {
                     ReviewedAlbum(panes.groups.firstOrNull { it.id == album.plan.groupId }?.let { groupName(it) }, album)
                 }
-                items(album.items, key = { "file/${it.key}" }, contentType = { "file" }) { ReviewedFile(it) }
+                items(album.items, key = { "file/${it.key}" }, contentType = { "file" }) {
+                    ReviewedFile(it, sharesTrack = it.key in review.sharingTrack)
+                }
             }
         }
         HorizontalDivider()
@@ -169,12 +171,19 @@ private fun ReviewedAlbum(name: String?, album: OnlineMetadataBatchAlbum) {
 
 /** One file with its track, the exact values before and after, and what stays. */
 @Composable
-private fun ReviewedFile(item: OnlineMetadataBatchItem) {
+private fun ReviewedFile(item: OnlineMetadataBatchItem, sharesTrack: Boolean) {
     BatchCard {
         SectionTitle(songName(item.song))
         ArtworkNote(stringResource(R.string.online_metadata_review_file, item.song.filePath))
         Text(stringResource(R.string.online_metadata_batch_review_track), style = MaterialTheme.typography.labelLarge)
         PlaceSummary(item.mapping.occurrence)
+        if (sharesTrack) {
+            Text(
+                stringResource(R.string.online_metadata_batch_review_repeated),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         EvidenceNotes(item.mapping.evidence)
         if (!item.mapping.isChosen) ArtworkNote(stringResource(R.string.online_metadata_batch_warn_suggested))
         Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -199,7 +208,13 @@ private fun ReviewedFile(item: OnlineMetadataBatchItem) {
 /** From the confirmation to what became of every file. It needs neither the search nor online access. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun BatchRunPane(view: OnlineMetadataBatchView, developmentNoticeRes: Int?, actions: OnlineMetadataBatchActions, modifier: Modifier) {
+internal fun BatchRunPane(
+    view: OnlineMetadataBatchView,
+    developmentNoticeRes: Int?,
+    actions: OnlineMetadataBatchActions,
+    onClose: () -> Unit,
+    modifier: Modifier
+) {
     val batch = view.batch
     Column(modifier) {
         LazyColumn(
@@ -225,7 +240,7 @@ internal fun BatchRunPane(view: OnlineMetadataBatchView, developmentNoticeRes: I
                         Text(stringResource(R.string.online_metadata_batch_back_to_songs))
                     }
                 }
-                OutlinedButton(onClick = actions.onClose, modifier = Modifier.testTag(OnlineMetadataBatchDoneTag)) {
+                OutlinedButton(onClick = onClose, modifier = Modifier.testTag(OnlineMetadataBatchDoneTag)) {
                     Text(stringResource(R.string.online_artist_picture_done))
                 }
             } else {
@@ -235,7 +250,7 @@ internal fun BatchRunPane(view: OnlineMetadataBatchView, developmentNoticeRes: I
                     modifier = Modifier.testTag(OnlineMetadataBatchStopTag)
                 ) { Text(stringResource(R.string.online_metadata_stop)) }
                 if (batch is OnlineMetadataBatchState.Running) {
-                    OutlinedButton(onClick = actions.onClose) { Text(stringResource(R.string.online_metadata_batch_hide)) }
+                    OutlinedButton(onClick = onClose) { Text(stringResource(R.string.online_metadata_batch_hide)) }
                 }
             }
         }

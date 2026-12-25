@@ -57,6 +57,8 @@ internal data class OnlineMetadataBatchWorkflowState(
     val songs: Map<String, Song> = emptyMap(),
     /** The files, by key, that a batch confirmed in this search has written. They are not offered again. */
     val written: Set<String> = emptySet(),
+    /** The files, by key, of the batch that was confirmed last in this search, whatever became of them. */
+    val batched: Set<String> = emptySet(),
     /** Shown in place of everything else while it is open. */
     val lookup: OnlineMetadataSongLookup? = null,
     val decision: OnlineMetadataBatchDecision = OnlineMetadataBatchDecision.None

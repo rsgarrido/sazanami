@@ -122,6 +122,73 @@ class OnlineTrackMatcherTest {
         }
     }
 
+    @Test fun twoVersionsOfOneKindAreToldApartByWhatTheirTitlesSayOfThem() {
+        listOf(
+            "Song (Someone Remix)" to "Song (Another Remix)",
+            "Song (Live at the Harbor)" to "Song (Live in the City)",
+            "Song (Live)" to "Song (Live at the Harbor)",
+            "Song - Live 1999" to "Song (Live 2004)",
+            "Song (2009 Remaster)" to "Song (Remastered 2015)",
+            "Song (Live 2009) (Remastered)" to "Song (Live) (2009 Remaster)",
+            "Song (Take 1)" to "Song (Take 2)",
+            "Song (Demo)" to "Song (Demo 2)",
+            "Song (Part 1, live)" to "Song (Part 2, live)",
+            "Song (Spanish Version)" to "Song (French Version)",
+            "Song (Radio Edit)" to "Song (Single Edit)",
+            "Song (Extended Mix)" to "Song (Extended Dub)",
+            "Song (Clean)" to "Song (Explicit)",
+            "Song (Clean Version)" to "Song"
+        ).forEach { (one, other) ->
+            listOf(one to other, other to one).forEach { (held, stated) ->
+                // The number, the artist and the length say the same of every version.
+                val found = album(place(1, stated)).match(listOf(file(held, 1, lengthOf(1)))).single()
+                assertEquals("$held for $stated", OnlineTextAgreement.PARTIAL, found.candidates.single().title)
+                assertAmbiguous(OnlineTrackAmbiguity.TOO_LITTLE_EVIDENCE, found)
+            }
+        }
+    }
+
+    @Test fun theRightOneOfSeveralRemixesIsSuggestedAndNoOther() {
+        val matcher = album(
+            place(1, "Song (Someone remix)", lengthMillis = 300_000L), place(2, "Song (Another remix)", lengthMillis = 301_000L)
+        )
+        assertEquals(trackId(2), matcher.match(listOf(file("Song (Another Remix)", lengthMillis = 300_500L))).single().place)
+        assertNull("Not on this release", matcher.match(listOf(file("Song (Third Remix)", 1, 300_000L))).single().suggestion)
+    }
+
+    @Test fun oneVersionPutInAnotherWayIsTheSameTrack() {
+        listOf(
+            "Song (2011 Remaster)" to "Song - Remastered 2011",
+            "Song (2011 Remastered Version)" to "Song [2011 re-master]",
+            "Song - Live at the Harbor" to "Song (live at the harbor)",
+            "Canción (En Vivo)" to "Cancion (live)",
+            "Song (Acoustic Version)" to "Song (acústico)",
+            "Song (Live Acoustic)" to "Song (live) (acoustic)",
+            "Song (12\" Mix)" to "Song (12-inch mix)",
+            "Song (Someone Remix)" to "Song [SOMEONE Remixed]",
+            "Song (Album Version)" to "Song",
+            "Song [Explicit]" to "Song",
+            "Song (Original Mix)" to "Song"
+        ).forEach { (one, other) ->
+            listOf(one to other, other to one).forEach { (held, stated) ->
+                val found = album(place(1, stated)).match(listOf(file(held, 1, lengthOf(1)))).single()
+                assertEquals("$held for $stated", OnlineTextAgreement.EQUIVALENT, found.candidates.single().title)
+                assertEquals("$held for $stated", trackId(1), found.place)
+            }
+        }
+    }
+
+    @Test fun titlesNamingDifferentGuestsAreLeftToTheUser() {
+        val matcher = album(place(1, "Song (feat. Guest)"))
+        fun matched(title: String) = matcher.match(listOf(file(title, 1, lengthOf(1)))).single()
+        listOf("Song (feat. Stranger)", "Song (feat. Guest & Stranger)").forEach {
+            assertEquals(it, OnlineTextAgreement.PARTIAL, matched(it).candidates.single().title)
+            assertAmbiguous(OnlineTrackAmbiguity.TOO_LITTLE_EVIDENCE, matched(it))
+        }
+        assertEquals("The same one", trackId(1), matched("Song ft. Guest").place)
+        assertEquals("Naming none says nothing against it", trackId(1), matched("Song").place)
+    }
+
     @Test fun whatTheReleaseDoesNotStateIsUnknownAndNotAConflict() {
         val matcher = OnlineTrackMatcher(
             tracks(medium(1, MusicBrainzTrack(trackId(1), MusicBrainzTrackKind.REGULAR, null, 1, "Song 1", artist, null, recording(1, lengthMillis = null))))

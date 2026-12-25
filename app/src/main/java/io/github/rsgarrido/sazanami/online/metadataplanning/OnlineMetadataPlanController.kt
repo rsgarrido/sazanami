@@ -62,8 +62,10 @@ import kotlinx.coroutines.withContext
  * 2. [search] sends the text the user reviewed and shows the matching releases.
  * 3. [selectRelease] looks up all tracks of the chosen release in one request, whatever the number
  *    of files, and suggests where on it each file clearly is.
- * 4. [assign] and [unassign] are the user's own decisions on that. No place is ever given to two files.
- *    A song that is on another release can be looked up by itself elsewhere, and [adopt] takes that over.
+ * 4. [assign] and [unassign] are the user's own decisions on that. No place is ever given to two files
+ *    of a group. A song that is on another release can be looked up by itself elsewhere, and [adopt]
+ *    takes that over. Groups know nothing of each other: that files of two of them have the same place
+ *    is for whoever acts on their plans to tell.
  * 5. [preparePlan] reads the mapped files again and compares each with its place.
  *
  * No release is ever selected for the user, however few there are, no group is searched for because

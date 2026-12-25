@@ -4,6 +4,7 @@ import io.github.rsgarrido.sazanami.data.BatchMetadataTargetId
 import io.github.rsgarrido.sazanami.data.ReviewedEmbeddedMetadata
 import io.github.rsgarrido.sazanami.data.ReviewedMetadataField
 import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
+import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsRecordingVersion
 import io.github.rsgarrido.sazanami.online.lyrics.OnlineLyricsText
 import io.github.rsgarrido.sazanami.online.metadata.OnlineDurationEvidence
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingText
@@ -54,7 +55,11 @@ internal class OnlineTrackClues(
     }
 }
 
-/** The forms of a title that are compared. The rules are those lyrics are matched by. */
+/**
+ * The forms of a title that are compared. It is read by the rules lyrics are matched by, but the kind
+ * of a version is not enough here, where a file may be given the track's values: two remixes, two
+ * concerts, or two takes are the same only if the titles say the same of them.
+ */
 internal class ComparableTitle private constructor(raw: String) {
     private val parsed = OnlineLyricsText.parseTitle(raw)
     private val canonical = OnlineLyricsText.canonical(raw)
@@ -64,17 +69,39 @@ internal class ComparableTitle private constructor(raw: String) {
     /** Guests named in the title, who may be credited as artists elsewhere. */
     val guests: List<String> = parsed.featured.map(OnlineLyricsText::identity)
 
+    /** Every word that tells the version from others of its kind, with the kind it is said of. */
+    private val details: Set<Pair<Set<OnlineLyricsRecordingVersion>, String>> =
+        parsed.descriptors.flatMapTo(HashSet()) { descriptor -> detailsOf(descriptor).map { descriptor.versions to it } }
+
     /** Titles that are the same at least in part share one of these. */
     val keys: Set<String> = setOf(base, core)
 
     fun comparedWith(other: ComparableTitle): OnlineTextAgreement = when {
         canonical == other.canonical -> OnlineTextAgreement.SAME
-        base == other.base && parsed.versions == other.parsed.versions -> OnlineTextAgreement.EQUIVALENT
+        base == other.base && isVersionOf(other) && hasGuestsOf(other) -> OnlineTextAgreement.EQUIVALENT
         base == other.base || core == other.core -> OnlineTextAgreement.PARTIAL
         else -> OnlineTextAgreement.DIFFERENT
     }
 
+    private fun isVersionOf(other: ComparableTitle): Boolean = parsed.versions == other.parsed.versions && details == other.details
+
+    /** A title need not name its guests, but one that names others is of another recording. */
+    private fun hasGuestsOf(other: ComparableTitle): Boolean =
+        guests.isEmpty() || other.guests.isEmpty() || guests.toSet() == other.guests.toSet()
+
     companion object {
+        /** Words that only name a kind of version, in every form and language it is told by, or nothing at all. */
+        private val KIND = Regex(
+            "(?<![\\p{L}\\p{N}])(?:live|en vivo|ao vivo|en directo|acoustic|acustic[oa]|instrumental|inst|demo|remix(?:ed)?|rmx|" +
+                "extended|re ?master(?:ed|ing|izad[oa])?|version|versao|inch)(?![\\p{L}\\p{N}])"
+        )
+
+        private fun detailsOf(descriptor: OnlineLyricsText.Descriptor.Version): List<String> {
+            val words = OnlineLyricsText.identity(descriptor.text).replace(KIND, " ").split(' ').filter(String::isNotEmpty)
+            // "Album Version" and the like say nothing. A clean recording is another one than the explicit one.
+            return if (descriptor.versions.isEmpty()) words.filter { it == "clean" } else words
+        }
+
         fun ofKnown(text: String?): ComparableTitle? =
             text?.takeUnless { it.isBlank() || MusicBrainzRecordingText.isUnknownTitle(it) }?.let(::ComparableTitle)
     }

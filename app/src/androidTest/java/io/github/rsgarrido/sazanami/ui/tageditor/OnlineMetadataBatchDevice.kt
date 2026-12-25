@@ -360,6 +360,11 @@ internal class OnlineMetadataBatchDevice(
         open()
         compare()
         select(*numbers)
+        confirmSelected()
+    }
+
+    /** Has everything that is selected confirmed, with everything its review asks for. */
+    fun confirmSelected() {
         host.act { review() }
         until("They are reviewed") { session?.decision is OnlineMetadataBatchDecision.Confirming }
         val review = (session?.decision as OnlineMetadataBatchDecision.Confirming).review

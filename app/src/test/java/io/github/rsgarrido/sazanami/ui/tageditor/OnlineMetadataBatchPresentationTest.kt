@@ -174,6 +174,26 @@ class OnlineMetadataBatchPresentationTest {
         assertFalse("Going back to the matches keeps them", losesDecisions(state, group().id, withMatches = false))
     }
 
+    @Test fun closingBesideABatchLosesOnlyWhatWasDecidedForOtherAlbums() = batchWorkflowTest(temporary.root) {
+        shelve(files.song(1), files.song(2), files.song(11, folder = "Two"))
+        plan(1, 2, 11)
+        selectTitles(1)
+        act { setSelected(key(2), proposal(2, ReviewedMetadataField.TITLE), true) }
+        fun loses(batch: OnlineMetadataBatchState) = closingLosesDecisions(OnlineMetadataBatchView(batch, state))
+        val awaiting = OnlineMetadataBatchState.AwaitingAccess(OnlineMetadataBatchAccess("batch-1", 0, 1, listOf(song)), wasRequested = true)
+        val running = OnlineMetadataBatchState.Running("batch-1", progress(MetadataWritePhase.COMMITTING))
+        assertTrue("Nothing is confirmed yet", loses(OnlineMetadataBatchState.Idle))
+
+        confirm(review())
+        val ended = OnlineMetadataBatchState.Ended(report())
+        assertEquals(keys(1), state.batched)
+        assertFalse("What the batch left out of its album was left out on purpose", loses(running) || loses(ended))
+        act { setIncluded(keys(11), true) }
+        assertTrue("The other album was not part of it", loses(running) && loses(ended))
+        assertFalse("Giving up the batch keeps the search", loses(awaiting))
+        assertFalse("There is no search any more", closingLosesDecisions(OnlineMetadataBatchView(ended, null)))
+    }
+
     // --- Back ------------------------------------------------------------------------------------------------------------
 
     @Test fun backGoesOneStepAndNeverPastABatchOrAReview() = batchWorkflowTest(temporary.root) {

@@ -83,6 +83,7 @@ import io.github.rsgarrido.sazanami.online.metadataworkflow.OnlineMetadataBatchW
 import io.github.rsgarrido.sazanami.online.metadataworkflow.OnlineMetadataHandover
 import io.github.rsgarrido.sazanami.online.metadataworkflow.OnlineMetadataSongLookup
 import io.github.rsgarrido.sazanami.online.metadataworkflow.OnlineMetadataWorkflowState
+import io.github.rsgarrido.sazanami.online.metadataworkflow.isUnderWay
 import io.github.rsgarrido.sazanami.ui.library.ArtworkNote
 import io.github.rsgarrido.sazanami.ui.library.ArtworkStatusMessage
 import io.github.rsgarrido.sazanami.ui.library.DevelopmentNotice
@@ -366,7 +367,8 @@ internal fun OnlineMetadataBatchDialog(view: OnlineMetadataBatchView, developmen
     val session = view.session
     val name = "$processName/${session?.discovery?.sessionId}"
     var stored by rememberSaveable(stateSaver = BatchPosition.Saver) { mutableStateOf(BatchPosition()) }
-    var asking by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // Asked anew once a batch has ended: what became of it is to be seen first.
+    var asking by remember(view.batch.isUnderWay) { mutableStateOf<(() -> Unit)?>(null) }
     val panes = if (session == null) null else {
         BatchPanes(
             state = session,
@@ -379,20 +381,13 @@ internal fun OnlineMetadataBatchDialog(view: OnlineMetadataBatchView, developmen
             act = actions.act
         )
     }
-    val close = {
-        // What a batch writes, or wrote, was decided on; that much is not lost by closing.
-        if (panes != null && view.batch == OnlineMetadataBatchState.Idle) {
-            panes.ifNothingIsLost(losesDecisions(panes.state, group = null), actions.onClose)
-        } else {
-            actions.onClose()
-        }
-    }
+    val close: () -> Unit = { if (closingLosesDecisions(view)) asking = actions.onClose else actions.onClose() }
     Dialog(
         onDismissRequest = {
             val group = panes?.group
             when (onlineMetadataBatchBack(view, group, panes?.choosing != null, panes?.isFromGroups == true)) {
                 OnlineMetadataBatchBack.STAY -> Unit
-                OnlineMetadataBatchBack.STOP_WAITING, OnlineMetadataBatchBack.HIDE -> actions.onClose()
+                OnlineMetadataBatchBack.STOP_WAITING, OnlineMetadataBatchBack.HIDE, OnlineMetadataBatchBack.CLOSE -> close()
                 OnlineMetadataBatchBack.TO_SONGS -> actions.onBackToSongs()
                 OnlineMetadataBatchBack.DISMISS_REVIEW ->
                     (session?.decision as? OnlineMetadataBatchDecision.Confirming)?.let { actions.act { dismiss(it.review) } }
@@ -401,7 +396,6 @@ internal fun OnlineMetadataBatchDialog(view: OnlineMetadataBatchView, developmen
                 OnlineMetadataBatchBack.TO_GROUPS -> panes?.move?.invoke { it.copy(group = null) }
                 OnlineMetadataBatchBack.TO_MATCHES -> if (panes != null && group != null) panes.backToMatches(group)
                 OnlineMetadataBatchBack.TO_RELEASES -> if (panes != null && group != null) panes.backToReleases(group)
-                OnlineMetadataBatchBack.CLOSE -> close()
             }
         },
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -410,6 +404,7 @@ internal fun OnlineMetadataBatchDialog(view: OnlineMetadataBatchView, developmen
     }
     asking?.let { action ->
         BatchDiscardDialog(
+            isBesideBatch = view.batch != OnlineMetadataBatchState.Idle,
             onKeep = { asking = null },
             onDiscard = {
                 asking = null
@@ -420,11 +415,17 @@ internal fun OnlineMetadataBatchDialog(view: OnlineMetadataBatchView, developmen
 }
 
 @Composable
-private fun BatchDiscardDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
+private fun BatchDiscardDialog(
+    /** Files are being written, or were: only what was decided for other albums is discarded. */
+    isBesideBatch: Boolean,
+    onKeep: () -> Unit,
+    onDiscard: () -> Unit
+) {
+    val body = if (isBesideBatch) R.string.online_metadata_batch_discard_others_body else R.string.online_metadata_batch_discard_body
     AlertDialog(
         onDismissRequest = onKeep,
         title = { Text(stringResource(R.string.online_metadata_batch_discard_title)) },
-        text = { Text(stringResource(R.string.online_metadata_batch_discard_body), Modifier.verticalScroll(rememberScrollState())) },
+        text = { Text(stringResource(body), Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
             TextButton(onClick = onDiscard, modifier = Modifier.testTag(OnlineMetadataBatchDiscardTag)) {
                 Text(stringResource(R.string.online_metadata_batch_discard))
@@ -466,7 +467,7 @@ internal fun OnlineMetadataBatchContent(
         HorizontalDivider()
         val confirming = panes?.state?.decision as? OnlineMetadataBatchDecision.Confirming
         when {
-            view.batch != OnlineMetadataBatchState.Idle -> BatchRunPane(view, developmentNoticeRes, actions, Modifier.weight(1f))
+            view.batch != OnlineMetadataBatchState.Idle -> BatchRunPane(view, developmentNoticeRes, actions, onClose, Modifier.weight(1f))
             panes == null -> Unit
             confirming != null -> BatchReviewPane(panes, confirming, Modifier.weight(1f))
             else -> {

@@ -10,10 +10,10 @@ enum class OnlineTextAgreement {
     /** The same but for case, white space and typographic variants. */
     SAME,
 
-    /** The same but for accents, punctuation, or how guests are credited. */
+    /** The same but for accents, punctuation, whether guests are named, or how the same version is put. */
     EQUIVALENT,
 
-    /** Partly the same: a title naming another version or addition, or a credit sharing some of its names. */
+    /** Partly the same: a title naming another version, addition or guest, or a credit sharing some of its names. */
     PARTIAL,
 
     /** One of the two is not known, which speaks neither for the track nor against it. */

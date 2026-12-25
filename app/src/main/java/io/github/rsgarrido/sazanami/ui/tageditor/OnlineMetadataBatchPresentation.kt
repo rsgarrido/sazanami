@@ -114,6 +114,21 @@ internal fun losesDecisions(state: OnlineMetadataBatchWorkflowState, group: Long
     }
 }
 
+/**
+ * Whether closing the interface now would lose a decision of the user. A confirmed batch goes on, or
+ * was seen, but the search it came from ends: what was decided for albums it has no song of is lost.
+ */
+internal fun closingLosesDecisions(view: OnlineMetadataBatchView): Boolean {
+    val state = view.session ?: return false
+    return when (view.batch) {
+        OnlineMetadataBatchState.Idle -> losesDecisions(state, group = null)
+        // Only the batch is given up, and the search stays.
+        is OnlineMetadataBatchState.AwaitingAccess -> false
+        is OnlineMetadataBatchState.Running, is OnlineMetadataBatchState.Ended ->
+            state.discovery.groups.any { group -> group.files.none { it.key in state.batched } && losesDecisions(state, group.id) }
+    }
+}
+
 // --- Albums ---------------------------------------------------------------------------------------------
 
 /** How far the songs of one album are, for the list of albums. */
@@ -301,6 +316,7 @@ internal fun matchWarningRes(warning: OnlineMetadataPlanWarning): Int? = when (w
 @StringRes
 internal fun acknowledgementRes(acknowledgement: OnlineMetadataBatchAcknowledgement): Int = when (acknowledgement) {
     OnlineMetadataBatchAcknowledgement.CONTRADICTED_MATCHES -> R.string.online_metadata_batch_accept_contradicted
+    OnlineMetadataBatchAcknowledgement.REPEATS_TRACKS -> R.string.online_metadata_batch_accept_repeats
     OnlineMetadataBatchAcknowledgement.DIVIDES_ALBUM -> R.string.online_metadata_batch_accept_divides
     OnlineMetadataBatchAcknowledgement.REGROUPS_TRACKS -> R.string.online_metadata_batch_accept_regroups
     OnlineMetadataBatchAcknowledgement.REPLACES_SEVERAL_VALUES -> R.string.online_metadata_batch_accept_several

@@ -10,6 +10,7 @@ import io.github.rsgarrido.sazanami.online.metadataplanning.OnlineMatchSignal
 import io.github.rsgarrido.sazanami.online.metadataplanning.OnlineMetadataPlanWarning
 import io.github.rsgarrido.sazanami.online.metadataplanning.OnlinePlanFileStatus
 import io.github.rsgarrido.sazanami.online.metadataplanning.OnlineTrackAssignment
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -188,6 +189,22 @@ class OnlineMetadataBatchSelectionTest {
         assertTrue("The review stays open", applier.isCurrent(review))
         assertSame(OnlineMetadataBatchState.Idle, applier.state.value)
         assertUntouched(1, 3)
+    }
+
+    @Test fun songsOfTwoAlbumsThatGetTheSameTrackHaveToBeAccepted() = batchTest(temporary.root) {
+        val copy = flac(1).copyTo(File(music, "5.flac"))
+        plan(song(1), song(2), song(5, copy, folder = "Two"), releases = listOf(releaseId(1), releaseId(1)))
+        selectTitles(1, 2)
+        assertEquals("Nothing is written to the copy", emptySet<OnlineMetadataBatchAcknowledgement>(), review().required)
+
+        selectTitles(5)
+        val review = review()
+        assertEquals(listOf(trackId(1), trackId(2), trackId(1)), review.items.map { it.mapping.track })
+        assertEquals("Which these are", keys(1, 5), review.sharingTrack)
+        assertEquals(setOf(OnlineMetadataBatchAcknowledgement.REPEATS_TRACKS), review.required)
+        assertEquals(OnlineMetadataBatchConfirmation.AcknowledgementRequired(review.required), applier.confirm(review))
+        assertSame(OnlineMetadataBatchState.Idle, applier.state.value)
+        assertUntouched(1, 2, 5)
     }
 
     @Test fun changingOnlyPartOfAnAlbumIsWarnedOfAsDividingIt() = batchTest(temporary.root) {

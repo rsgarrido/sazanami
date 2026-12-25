@@ -10,6 +10,7 @@
     <string name="online_metadata_batch_hide">Cerrar y continuar en segundo plano</string>
     <string name="online_metadata_batch_discard_title">¿Descartar lo que elegiste?</string>
     <string name="online_metadata_batch_discard_body">Se descartan las canciones de la edición que elegiste y los valores que seleccionaste aquí. No se modifica ningún archivo de música.</string>
+    <string name="online_metadata_batch_discard_others_body">Se descarta lo que elegiste para tus otros álbumes. Los archivos de este lote no se ven afectados.</string>
     <string name="online_metadata_batch_discard">Descartar</string>
     <string name="online_metadata_batch_keep">Conservar</string>
 
@@ -117,10 +118,12 @@
     <string name="online_metadata_batch_review_no_undo">Los archivos se escriben uno tras otro y no se pueden deshacer todos juntos. Si detienes el proceso o falla uno, los ya escritos quedan cambiados.</string>
     <string name="online_metadata_batch_review_access">Después de que confirmes, Android pedirá tu permiso para modificar estos archivos.</string>
     <string name="online_metadata_batch_review_track">Canción asignada</string>
+    <string name="online_metadata_batch_review_repeated">Otra canción de esta revisión tiene asignada la misma canción de la edición.</string>
     <string name="online_metadata_batch_review_divided">Solo una parte de este álbum recibe estos datos de álbum, así que tu biblioteca puede dividirlo.</string>
     <string name="online_metadata_batch_review_part">No abriste la búsqueda para el álbum completo.</string>
     <string name="online_metadata_batch_review_retained">Queda como está: %1$s</string>
     <string name="online_metadata_batch_accept_contradicted">Revisé las canciones cuyos datos no coinciden con los de la canción asignada y quiero escribirlas de todos modos.</string>
+    <string name="online_metadata_batch_accept_repeats">Varias canciones tienen asignada la misma canción de la misma edición, así que todas reciben sus valores.</string>
     <string name="online_metadata_batch_accept_divides">Un álbum puede dividirse en mi biblioteca porque solo cambian algunas de sus canciones.</string>
     <string name="online_metadata_batch_accept_regroups">Mi biblioteca puede mostrar canciones en otro álbum o con otro artista.</string>
     <string name="online_metadata_batch_accept_several">Cuando un archivo tiene varios valores en un campo, el nuevo los reemplaza todos.</string>

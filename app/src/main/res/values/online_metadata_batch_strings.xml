@@ -10,6 +10,7 @@
     <string name="online_metadata_batch_hide">Close and continue in the background</string>
     <string name="online_metadata_batch_discard_title">Discard your choices?</string>
     <string name="online_metadata_batch_discard_body">The tracks you chose and the values you selected here are discarded. No music file is changed.</string>
+    <string name="online_metadata_batch_discard_others_body">What you chose for your other albums is discarded. The files of this batch aren\'t affected.</string>
     <string name="online_metadata_batch_discard">Discard</string>
     <string name="online_metadata_batch_keep">Keep them</string>
 
@@ -117,10 +118,12 @@
     <string name="online_metadata_batch_review_no_undo">The files are written one after another, and there is no undo for all of them together. If you stop, or one fails, those already written stay changed.</string>
     <string name="online_metadata_batch_review_access">After you confirm, Android asks for your permission to change these files.</string>
     <string name="online_metadata_batch_review_track">Assigned track</string>
+    <string name="online_metadata_batch_review_repeated">Another song in this review is assigned to the same track.</string>
     <string name="online_metadata_batch_review_divided">Only part of this album gets these album details, so your library may split it.</string>
     <string name="online_metadata_batch_review_part">You didn\'t open the search for the whole album.</string>
     <string name="online_metadata_batch_review_retained">Stays as it is: %1$s</string>
     <string name="online_metadata_batch_accept_contradicted">I checked the songs whose details conflict with their track, and want to write them anyway.</string>
+    <string name="online_metadata_batch_accept_repeats">Several songs are assigned to the same track of the same release, so each of them gets that track\'s values.</string>
     <string name="online_metadata_batch_accept_divides">An album may be split in my library, because only some of its songs are changed.</string>
     <string name="online_metadata_batch_accept_regroups">My library may list songs in another album or under another artist.</string>
     <string name="online_metadata_batch_accept_several">Where a file has several values for a field, all of them are replaced by the new one.</string>
