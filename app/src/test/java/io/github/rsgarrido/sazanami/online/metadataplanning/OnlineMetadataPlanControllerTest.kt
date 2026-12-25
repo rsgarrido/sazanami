@@ -9,6 +9,7 @@ import io.github.rsgarrido.sazanami.data.ReviewedMetadataField
 import io.github.rsgarrido.sazanami.data.Song
 import io.github.rsgarrido.sazanami.data.membershipKey
 import io.github.rsgarrido.sazanami.data.resolveLibraryAlbums
+import io.github.rsgarrido.sazanami.online.OnlineAuthorizationTicket
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment
 import io.github.rsgarrido.sazanami.online.OnlineClientTestEnvironment.Companion.consented
 import io.github.rsgarrido.sazanami.online.OnlineConsentRecord
@@ -30,6 +31,7 @@ import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.revie
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.track
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFixtures.trackId
 import io.github.rsgarrido.sazanami.online.metadata.OnlineReleaseMatch
+import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataFinding
 import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataMismatch
 import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataResults
 import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataStep
@@ -362,6 +364,97 @@ class OnlineMetadataPlanControllerTest {
         controller.assign(group.id, key(2), trackId(2))
         assertSame("The plan was of other choices", OnlineMetadataPlanStatus.None, group.plan)
         assertNull(controller.authorizationOf(made))
+    }
+
+    @Test fun allSuggestionsAreConfirmedAtOnceAndNothingElseIs() = sessionTest {
+        source.lookup = { id -> tracksOf(id, "Intro", "Song 2", "Intro") }
+        file = { song ->
+            if (song.id == 2L) held(2) else EmbeddedMetadataReview.Read(
+                reviewed(
+                    ReviewedMetadataField.TITLE to listOf(if (song.id == 1L) "Intro" else "Unrelated"), ReviewedMetadataField.ARTIST to listOf("Artist"),
+                    baseline = baseline("file ${song.id}")
+                )
+            )
+        }
+        match()
+        assertEquals(1, controller.confirmSuggestions(group.id))
+        assertEquals("Neither what resembles it nor what does not", mapOf(1L to null, 2L to trackId(2), 3L to null), places())
+        assertTrue(matching.files[1].mapping!!.isChosen)
+        preparePlan()
+        val made = plan
+        assertEquals("There is nothing left to confirm", 0, controller.confirmSuggestions(group.id))
+        assertSame(made, plan)
+        assertEquals(0, controller.confirmSuggestions(-1L))
+    }
+
+    // --- Songs looked up by themselves ----------------------------------------------------------------------------------
+
+    /** What a search for song [number] alone comes to: the track [place] of release [release]. */
+    private fun Fixture.finding(
+        number: Int,
+        place: Int,
+        release: Int,
+        target: BatchMetadataTargetId = group.files.single { it.target.mediaStoreId == number.toLong() }.target,
+        ticket: OnlineAuthorizationTicket = env.manager.authorize(metadata)!!
+    ) = OnlineMetadataFinding(
+        target, releases.matches.single { it.release.id == releaseId(release) }, trackId(place),
+        tracksOf(releaseId(release)).value.tracks, ticket
+    )
+
+    @Test fun aSongFoundOnAnotherReleaseGetsAPlanOfItsOwnAndLeavesTheOthersAsTheyAre() = sessionTest {
+        match()
+        preparePlan()
+        val before = plan
+        val calls = source.calls.toList()
+        assertEquals(OnlineTrackAssignment.ASSIGNED, controller.adopt(finding(3, place = 4, release = 2)))
+        assertEquals(listOf(listOf(1L, 2L), listOf(3L)), groups.map { group -> group.files.map { it.target.mediaStoreId } })
+        assertEquals(listOf(releaseId(1), releaseId(2)), groups.map { it.selectedRelease?.release?.id })
+        assertEquals(listOf(false, true), groups.map { it.isLookedUpAlone })
+        assertTrue("Compared once", plan.comparisons.zip(before.comparisons).all { (now, then) -> now === then })
+        assertEquals(2, plan.entries.size)
+        assertFalse("Part of the album is elsewhere now", plan.coversAlbum)
+
+        val alone = groups.last()
+        assertEquals(mapOf(3L to trackId(4)), places(alone))
+        val mapping = done(alone.matching).files.single().mapping!!
+        assertTrue("The user's own choice, with what speaks against it", mapping.isChosen && OnlineMatchSignal.TITLE in mapping.evidence.conflicting)
+        assertSame(OnlineMetadataPlanStatus.None, alone.plan)
+        preparePlan(alone)
+        val planned = (groups.last().plan as OnlineMetadataPlanStatus.Ready).plan
+        assertTrue(planned.comparisons.single().selected.isEmpty())
+        assertNotNull(controller.authorizationOf(planned))
+        assertEquals("Nothing is asked for again", calls, source.calls.toList())
+    }
+
+    @Test fun aSongFoundOnTheReleaseOfItsAlbumIsAssignedThere() = sessionTest {
+        match(song(1), song(2), song(9))
+        assertEquals(OnlineTrackAssignment.PLACE_TAKEN, controller.adopt(finding(9, place = 1, release = 1)))
+        assertEquals(mapOf(1L to trackId(1), 2L to trackId(2), 9L to null), places())
+        assertEquals(OnlineTrackAssignment.ASSIGNED, controller.adopt(finding(9, place = 3, release = 1)))
+        assertEquals(1, groups.size)
+        assertEquals(trackId(3), places()[9L])
+    }
+
+    @Test fun theLastSongOfAnAlbumTakesTheAlbumWithIt() = sessionTest {
+        match(song(1))
+        assertEquals(OnlineTrackAssignment.ASSIGNED, controller.adopt(finding(1, place = 2, release = 2)))
+        assertEquals(listOf(releaseId(2)), groups.map { it.selectedRelease?.release?.id })
+        preparePlan()
+        assertTrue("It is all of the album still", plan.coversAlbum)
+    }
+
+    @Test fun aFindingIsWorthNothingForAnotherFileOrOnceItsAuthorizationEnded() = sessionTest {
+        match()
+        val read = group.files.last().target
+        listOf(read.copy(baseline = baseline("something else")), read.copy(baseline = null), read.copy(referenceKey = "no such file")).forEach {
+            assertEquals(OnlineTrackAssignment.NOT_AVAILABLE, controller.adopt(finding(3, place = 4, release = 2, target = it)))
+        }
+        assertEquals("Not on that release", OnlineTrackAssignment.NOT_AVAILABLE, controller.adopt(finding(3, place = 9, release = 2)))
+        val earlier = finding(3, place = 4, release = 2)
+        env.policy.setFeatureEnabled(metadata, false)
+        env.policy.setFeatureEnabled(metadata, true)
+        assertEquals(OnlineTrackAssignment.NOT_AVAILABLE, controller.adopt(earlier))
+        assertEquals(1, groups.size)
     }
 
     // --- Plans -------------------------------------------------------------------------------------------------------

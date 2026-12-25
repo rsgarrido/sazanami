@@ -173,6 +173,10 @@ class OnlineAccessPolicy internal constructor(
         }
     }
 
+    /**
+     * Turns [feature] on or off. Turn it on only when the user accepted its current disclosure, which is
+     * recorded with it: a later version of that disclosure has to be accepted again, for this feature alone.
+     */
     suspend fun setFeatureEnabled(feature: OnlineFeature, enabled: Boolean): OnlineConsentUpdateResult {
         if (!enabled) {
             synchronized(lock) { revokeFeatureLocked(feature) }
@@ -181,7 +185,12 @@ class OnlineAccessPolicy internal constructor(
                     marksLoaded.await()
                     journal { recordFeatures(setOf(feature)) }
                     val result = commit {
-                        persistence.update { record -> record.copy(enabledFeatures = record.enabledFeatures - feature) }
+                        persistence.update { record ->
+                            record.copy(
+                                enabledFeatures = record.enabledFeatures - feature,
+                                acknowledgedFeatureDisclosures = record.acknowledgedFeatureDisclosures - feature
+                            )
+                        }
                     }
                     if (result is OnlineConsentUpdateResult.Applied) journal { clearFeature(feature) }
                     result
@@ -192,7 +201,13 @@ class OnlineAccessPolicy internal constructor(
         return writeMutex.withLock {
             marksLoaded.await()
             val result = commit {
-                persistence.update { record -> record.copy(enabledFeatures = record.enabledFeatures + feature) }
+                persistence.update { record ->
+                    record.copy(
+                        enabledFeatures = record.enabledFeatures + feature,
+                        acknowledgedFeatureDisclosures =
+                            record.acknowledgedFeatureDisclosures + (feature to feature.disclosureVersion)
+                    )
+                }
             }
             if (result !is OnlineConsentUpdateResult.Applied ||
                 synchronized(lock) { featureRevocationSequences[feature.ordinal] != sequence }

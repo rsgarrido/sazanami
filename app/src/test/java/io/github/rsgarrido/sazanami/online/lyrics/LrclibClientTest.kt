@@ -22,6 +22,7 @@ import io.github.rsgarrido.sazanami.online.OnlineOperationResult
 import io.github.rsgarrido.sazanami.online.OnlineProviderThrottle
 import io.github.rsgarrido.sazanami.online.OnlineSearchCache
 import io.github.rsgarrido.sazanami.online.OnlineUserAgent
+import io.github.rsgarrido.sazanami.online.currentDisclosuresOf
 import io.github.rsgarrido.sazanami.online.lyrics.LrclibFixtures.array
 import io.github.rsgarrido.sazanami.online.lyrics.LrclibFixtures.record
 import io.github.rsgarrido.sazanami.ui.settings.SettingsLinks
@@ -70,7 +71,8 @@ class LrclibClientTest {
         enabledFeatures = features,
         acknowledgedDisclosureVersion = OnlineDisclosure.CURRENT_VERSION,
         unmeteredOnly = unmeteredOnly,
-        revision = 1L
+        revision = 1L,
+        acknowledgedFeatureDisclosures = currentDisclosuresOf(features)
     )
 
     private class Env(

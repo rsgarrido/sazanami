@@ -493,6 +493,30 @@ class OnlineMetadataSearchControllerTest {
         assertNull("Not revived", controller.authorizationOf(changed))
     }
 
+    @Test fun whatWasFoundCanBeTakenOverOnlyOnceItWasComparedAndWhileItIsAuthorized() = sessionTest {
+        open()
+        search()
+        chooseRecording()
+        chooseRelease()
+        assertNull("No track is chosen", controller.finding())
+        chooseTrack()
+        assertTrue(controller.setSelected(comparison.fields.first().proposals.single(), true))
+        val finding = controller.finding()!!
+        assertEquals("The file that was read", comparison.target, finding.target)
+        assertEquals(releaseId(1) to trackId(1), finding.release.release.id to finding.track)
+        assertEquals(releaseId(1), finding.tracks.release.id)
+        assertSame(controller.authorizationOf(comparison), finding.ticket)
+
+        assertTrue(controller.selectRelease(releaseId(2)))
+        assertNull("Another release is being looked at", controller.finding())
+        env.eventually { state.tracks != OnlineMetadataStep.Running }
+        chooseTrack(1)
+        assertEquals(releaseId(2), controller.finding()!!.release.release.id)
+        env.policy.setFeatureEnabled(metadata, false)
+        env.policy.setFeatureEnabled(metadata, true)
+        assertNull("Not revived", controller.finding())
+    }
+
     @Test fun revocationDuringARequestLeavesNoResult() = sessionTest {
         open()
         search()

@@ -71,7 +71,9 @@ import io.github.rsgarrido.sazanami.ui.library.LocalOnlineAlbumArtworkSearch
 import io.github.rsgarrido.sazanami.ui.library.LocalOnlineArtistPictureSearch
 import io.github.rsgarrido.sazanami.ui.library.OnlineArtistPictureSearchDialogHost
 import io.github.rsgarrido.sazanami.ui.tageditor.ClosedOnlineMetadataWriteHost
+import io.github.rsgarrido.sazanami.ui.tageditor.LocalOnlineMetadataBatch
 import io.github.rsgarrido.sazanami.ui.tageditor.LocalOnlineMetadataSearch
+import io.github.rsgarrido.sazanami.ui.tageditor.OnlineMetadataBatchDialogHost
 import io.github.rsgarrido.sazanami.ui.library.OnboardingFolderSelectionScreen
 import io.github.rsgarrido.sazanami.ui.library.AddToAnotherQueueDialog
 import io.github.rsgarrido.sazanami.ui.library.LibraryQueueUiEnvironment
@@ -350,6 +352,7 @@ internal fun MusicRoute(
         LocalOnlineArtistPictureSearch provides musicViewModel.onlineArtistPictureSearch,
         LocalOnlineAlbumArtworkSearch provides musicViewModel.onlineAlbumArtworkSearch,
         LocalOnlineMetadataSearch provides musicViewModel.onlineMetadataSearch,
+        LocalOnlineMetadataBatch provides musicViewModel.onlineMetadataBatch,
         LocalDefaultPlayerPresetSettings provides DefaultPlayerPresetSettings(
             storage = defaultPlayerPresetStorage,
             onOperation = musicViewModel::changeDefaultPlayerPreset,
@@ -1000,6 +1003,8 @@ internal fun MusicRoute(
         ClosedAlbumArtworkEmbeddingHost()
         // Likewise for a song's metadata, also when it was written from an interface that is gone.
         ClosedOnlineMetadataWriteHost()
+        // Shown only while the user has explicitly opened it for an album or selected songs.
+        OnlineMetadataBatchDialogHost()
         // An embedding from the device whose screen is gone; nothing while that screen shows it.
         RemainingLocalAlbumArtworkEmbeddingHost()
     }

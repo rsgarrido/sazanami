@@ -100,7 +100,12 @@ internal fun moreMessage(more: OnlineMetadataStep<Nothing>): ArtistPictureMessag
 }
 
 /** Why a step brought nothing; null while it is not over, or when it did. */
-private fun stepProblem(step: OnlineMetadataStep<*>, @StringRes notFound: Int): ArtistPictureMessage? = when (step) {
+internal fun stepProblem(
+    step: OnlineMetadataStep<*>,
+    @StringRes notFound: Int,
+    /** What to enter before anything can be searched. */
+    @StringRes textMissing: Int = R.string.online_metadata_query_missing
+): ArtistPictureMessage? = when (step) {
     OnlineMetadataStep.Idle, OnlineMetadataStep.Running, is OnlineMetadataStep.Done -> null
     OnlineMetadataStep.NotFound -> text(notFound, error = true)
     is OnlineMetadataStep.Rejected -> text(
@@ -111,14 +116,14 @@ private fun stepProblem(step: OnlineMetadataStep<*>, @StringRes notFound: Int): 
         error = true
     )
     OnlineMetadataStep.Cancelled -> text(R.string.online_metadata_lookup_cancelled)
-    is OnlineMetadataStep.InvalidQuery -> text(queryProblemRes(step.problem), error = true)
+    is OnlineMetadataStep.InvalidQuery -> text(queryProblemRes(step.problem, textMissing), error = true)
     OnlineMetadataStep.NotAuthorized -> text(R.string.online_metadata_not_authorized, error = true)
     is OnlineMetadataStep.Failed -> metadataFailureMessage(step.failure)
 }
 
 @StringRes
-private fun queryProblemRes(problem: OnlineCatalogQueryProblem): Int = when (problem) {
-    OnlineCatalogQueryProblem.MISSING_SEARCH_TEXT, OnlineCatalogQueryProblem.NO_ITEMS -> R.string.online_metadata_query_missing
+private fun queryProblemRes(problem: OnlineCatalogQueryProblem, @StringRes textMissing: Int): Int = when (problem) {
+    OnlineCatalogQueryProblem.MISSING_SEARCH_TEXT, OnlineCatalogQueryProblem.NO_ITEMS -> textMissing
     OnlineCatalogQueryProblem.TEXT_TOO_LONG -> R.string.online_metadata_query_too_long
     OnlineCatalogQueryProblem.INVALID_CHARACTERS -> R.string.online_metadata_query_characters
     OnlineCatalogQueryProblem.INVALID_LIMIT, OnlineCatalogQueryProblem.TOO_MANY_ITEMS -> R.string.online_metadata_provider_rejected

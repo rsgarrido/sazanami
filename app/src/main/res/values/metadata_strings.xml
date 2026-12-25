@@ -219,6 +219,7 @@
     <string name="metadata_artwork_choice_lost">The image you chose is no longer available. Choose it again if you still want to use it.</string>
     <string name="metadata_reading">Reading metadata</string>
     <string name="metadata_batch_preparation_failed">Could not prepare the selected metadata.</string>
+    <string name="metadata_batch_not_started">Nothing was started, because another batch of changes to music files is still under way. Try again when it has finished.</string>
     <string name="metadata_batch_changed_detail">Some files changed after you reviewed them, so they were left as they are. Review their current metadata before applying the changes again.</string>
     <string name="metadata_review_changed">Review changed files</string>
 </resources>

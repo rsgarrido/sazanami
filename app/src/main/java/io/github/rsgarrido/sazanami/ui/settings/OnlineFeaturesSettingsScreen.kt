@@ -248,6 +248,7 @@ internal fun OnlineFeaturesSettingsContent(
                         }
                     )
                     item.setting.developmentNoticeRes?.let { notice -> OnlineStatusText(notice) }
+                    if (item.renewalRequired) OnlineStatusText(R.string.online_settings_feature_disclosure_changed)
                     if (item.setting.disclosure != null) {
                         TextButton(
                             onClick = { requestedFeatureDisclosure = item.setting.feature.storageId },

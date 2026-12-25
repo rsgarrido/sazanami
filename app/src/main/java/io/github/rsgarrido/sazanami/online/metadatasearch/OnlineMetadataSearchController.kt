@@ -398,6 +398,20 @@ internal class OnlineMetadataSearchController(
         search.ticket.takeIf { shown === comparison && owner?.isActive != false }
     }
 
+    /**
+     * The chosen track for a plan of several songs to take over, once it was compared with the file;
+     * null while there is none, or once its authorization ended. What is selected here is not part of it.
+     */
+    fun finding(): OnlineMetadataFinding? = synchronized(lock) {
+        val search = authorizedSearchLocked() ?: return null
+        if (owner?.isActive == false) return null
+        val shown = _state.value
+        val compared = (shown.comparison as? OnlineMetadataComparisonStatus.Ready)?.comparison ?: return null
+        val release = shown.selectedRelease ?: return null
+        val tracks = releaseTracks?.takeIf { it.release.id == compared.release } ?: return null
+        OnlineMetadataFinding(compared.target, release, compared.occurrence.track.id, tracks, search.ticket)
+    }
+
     private fun compareLocked(
         current: Session,
         reviewed: ReviewedEmbeddedMetadata?,

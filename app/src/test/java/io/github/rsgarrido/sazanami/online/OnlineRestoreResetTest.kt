@@ -24,7 +24,8 @@ class OnlineRestoreResetTest {
         enabledFeatures = OnlineFeature.entries.toSet(),
         acknowledgedDisclosureVersion = current,
         unmeteredOnly = true,
-        revision = 3L
+        revision = 3L,
+        acknowledgedFeatureDisclosures = currentDisclosuresOf(OnlineFeature.entries)
     )
 
     private class FakeTemporaryData(@Volatile var held: Boolean = true) : OnlineTemporaryData {

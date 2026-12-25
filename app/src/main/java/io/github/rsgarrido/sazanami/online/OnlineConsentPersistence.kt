@@ -81,6 +81,9 @@ internal object OnlineConsentCodec {
     val unmeteredOnly = booleanPreferencesKey("online_unmetered_only")
     val revision = longPreferencesKey("online_consent_revision")
 
+    /** One entry for each category: its storage id and the version of its disclosure. */
+    val acknowledgedFeatureDisclosures = stringSetPreferencesKey("online_acknowledged_feature_disclosures")
+
     /** Throws if a stored value has an unexpected type. Callers must treat that as denied. */
     fun decode(preferences: Preferences): OnlineConsentRecord {
         val values = preferences.asMap()
@@ -91,7 +94,8 @@ internal object OnlineConsentCodec {
             acknowledgedDisclosureVersion =
                 (values.typed<Int>(acknowledgedDisclosureVersion) ?: 0).coerceAtLeast(0),
             unmeteredOnly = values.typed<Boolean>(unmeteredOnly) ?: false,
-            revision = (values.typed<Long>(revision) ?: 0L).coerceAtLeast(0L)
+            revision = (values.typed<Long>(revision) ?: 0L).coerceAtLeast(0L),
+            acknowledgedFeatureDisclosures = decodeFeatureDisclosures(values.stringSet(acknowledgedFeatureDisclosures))
         )
     }
 
@@ -101,7 +105,20 @@ internal object OnlineConsentCodec {
         preferences[acknowledgedDisclosureVersion] = record.acknowledgedDisclosureVersion.coerceAtLeast(0)
         preferences[unmeteredOnly] = record.unmeteredOnly
         preferences[revision] = record.revision.coerceAtLeast(0L)
+        preferences[acknowledgedFeatureDisclosures] = record.acknowledgedFeatureDisclosures
+            .mapTo(linkedSetOf()) { (feature, version) -> "${feature.storageId}$VERSION_SEPARATOR${version.coerceAtLeast(0)}" }
     }
+
+    /** What cannot be read counts as nothing accepted, and of several entries for a category the earliest counts. */
+    private fun decodeFeatureDisclosures(entries: Set<String>): Map<OnlineFeature, Int> = buildMap {
+        entries.forEach { entry ->
+            val feature = OnlineFeature.fromStorageId(entry.substringBefore(VERSION_SEPARATOR)) ?: return@forEach
+            val version = entry.substringAfter(VERSION_SEPARATOR, "").toIntOrNull()?.coerceAtLeast(0) ?: 0
+            put(feature, minOf(version, get(feature) ?: version))
+        }
+    }
+
+    private const val VERSION_SEPARATOR = ':'
 
     fun readRevisionOrZero(preferences: Preferences): Long =
         (preferences.asMap()[revision] as? Long)?.coerceAtLeast(0L) ?: 0L

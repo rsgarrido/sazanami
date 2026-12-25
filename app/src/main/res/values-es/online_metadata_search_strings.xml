@@ -2,16 +2,17 @@
 <resources>
     <!-- Online features settings: song metadata category and its provider disclosure. -->
     <string name="online_settings_metadata">Metadatos de canciones</string>
-    <string name="online_settings_metadata_summary">Busca el título, el artista, el álbum y otros datos de una canción en MusicBrainz desde su editor de etiquetas. Las búsquedas solo se hacen cuando las inicias.</string>
+    <string name="online_settings_metadata_summary">Busca en MusicBrainz el título, el artista, el álbum y otros datos de una canción, de un álbum entero o de varias canciones seleccionadas. Las búsquedas solo se hacen cuando las inicias.</string>
     <string name="online_metadata_disclosure_title">¿Activar la búsqueda de metadatos de canciones?</string>
     <string name="online_metadata_disclosure_provider">Las grabaciones y ediciones se buscan en MusicBrainz (musicbrainz.org), un servicio en línea de terceros.</string>
-    <string name="online_metadata_disclosure_user_initiated">Solo se busca cuando inicias una búsqueda desde el editor de etiquetas de una canción. Activar esta opción no busca nada, y tu biblioteca nunca se consulta en segundo plano.</string>
-    <string name="online_metadata_disclosure_sent">Cada búsqueda envía a MusicBrainz el título de la canción, el artista y, si no lo dejas vacío, el álbum que aparecen en los campos de búsqueda, que puedes editar antes. Cuando eliges una grabación o una edición, se envía su identificador para consultar sus ediciones o canciones. La duración de la canción se compara en tu dispositivo y no se envía.</string>
+    <string name="online_metadata_disclosure_user_initiated">Solo se busca cuando inicias una búsqueda: desde el editor de etiquetas de una canción, para un álbum o para las canciones que seleccionaste. Activar esta opción o abrir una búsqueda no busca nada, y tu biblioteca nunca se consulta en segundo plano.</string>
+    <string name="online_metadata_disclosure_sent">Cada búsqueda envía a MusicBrainz el texto de los campos de búsqueda, que puedes editar antes. Para una canción, es su título, su artista y, si no lo dejas vacío, su álbum. Para un álbum o varias canciones, es solo el título del álbum y, si no lo dejas vacío, el artista. Cuando eliges una grabación o una edición, se envía su identificador para consultar sus ediciones o canciones. Tus canciones se comparan con los resultados en tu dispositivo: su duración y sus números de pista no se envían.</string>
+    <string name="online_metadata_disclosure_albums">Una edición que elijas puede aportar valores para todas las canciones de un álbum o para varias de las que seleccionaste. Las canciones de álbumes distintos se buscan por separado, y cada búsqueda la inicias tú.</string>
     <string name="online_metadata_disclosure_connection">Como cualquier sitio web, MusicBrainz también recibe información normal de la conexión, como tu dirección IP y que la solicitud procede de Sazanami.</string>
     <string name="online_metadata_disclosure_not_uploaded">No se suben tus archivos de música, nombres ni rutas de archivos, historial de reproducción ni identificadores del dispositivo.</string>
     <string name="online_metadata_disclosure_provider_policies">Lo que MusicBrainz registre o conserve de las solicitudes que recibe depende de MusicBrainz, no de Sazanami.</string>
-    <string name="online_metadata_disclosure_files">Encontrar algo nunca cambia un archivo de música por sí solo. En el archivo de la canción solo se escriben los valores que seleccionas, revisas y confirmas.</string>
-    <string name="online_metadata_disclosure_offline">Lo que escribas permanece en el archivo de música, también sin conexión, aunque desactives esta opción más adelante.</string>
+    <string name="online_metadata_disclosure_files">Encontrar algo nunca cambia un archivo de música por sí solo. En tus archivos de música solo se escriben los valores que seleccionas, revisas y confirmas.</string>
+    <string name="online_metadata_disclosure_offline">Lo que escribas permanece en los archivos de música, también sin conexión, aunque desactives esta opción más adelante.</string>
 
     <!-- Entry point in the single-song tag editor. -->
     <string name="online_metadata_find">Buscar metadatos en línea</string>

@@ -60,7 +60,9 @@ data class LibrarySelectionUiEnvironment(
     val onAddToQueue: (List<Song>) -> Unit = {},
     val onAddToAnotherQueue: (List<Song>) -> Unit = {},
     val onPlayInNewQueue: (String, List<Song>) -> Unit = { _, _ -> },
-    val onApplyFavoriteBatch: (List<Song>) -> Unit = {}
+    val onApplyFavoriteBatch: (List<Song>) -> Unit = {},
+    /** Null where online metadata is not offered. The songs stay selected unless the search opens. */
+    val onFindMetadata: ((List<Song>) -> Unit)? = null
 )
 
 val LocalLibrarySelectionUi = staticCompositionLocalOf { LibrarySelectionUiEnvironment() }
@@ -145,7 +147,8 @@ internal fun songSelectionActionSheetTarget(
     onApplyFavoriteBatch: (List<Song>) -> Unit,
     onClearSelection: () -> Unit,
     resolveString: (Int) -> String,
-    resolvePlural: (Int, Int) -> String
+    resolvePlural: (Int, Int) -> String,
+    onFindMetadata: ((List<Song>) -> Unit)? = null
 ): LibraryItemActionSheetTarget? {
     val songs = selectedSongs.distinctBy(Song::membershipKey)
     if (songs.isEmpty()) return null
@@ -189,6 +192,7 @@ internal fun songSelectionActionSheetTarget(
                 }
             )
         )
+        onFindMetadata?.let { find -> add(findMetadataAction(resolveString) { find(songs) }) }
         if (songs.size == 1) {
             addExactSelectionAction(exactActions, onClearSelection) { it.id == LibraryActionId.HOME_PIN }
             addExactSelectionAction(exactActions, onClearSelection) {

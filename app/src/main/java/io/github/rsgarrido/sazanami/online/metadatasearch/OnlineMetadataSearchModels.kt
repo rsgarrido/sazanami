@@ -2,6 +2,8 @@ package io.github.rsgarrido.sazanami.online.metadatasearch
 
 import io.github.rsgarrido.sazanami.data.BatchMetadataTargetId
 import io.github.rsgarrido.sazanami.data.ReviewedEmbeddedMetadata
+import io.github.rsgarrido.sazanami.online.OnlineAuthorizationTicket
+import io.github.rsgarrido.sazanami.online.catalog.MusicBrainzId
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogFailure
 import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogQueryProblem
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataComparison
@@ -10,6 +12,7 @@ import io.github.rsgarrido.sazanami.online.metadata.OnlineRecordingMatch
 import io.github.rsgarrido.sazanami.online.metadata.OnlineReleaseMatch
 import io.github.rsgarrido.sazanami.online.metadata.OnlineTrackMatch
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingSearchQuery
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseTracks
 
 /** The local track one session is about, as it was when the session was opened. */
 class OnlineMetadataSearchTarget internal constructor(
@@ -110,6 +113,22 @@ sealed class OnlineMetadataComparisonStatus {
 
     /** The file is not the one the session was opened with; the session has to be opened again. */
     data object FileChanged : OnlineMetadataComparisonStatus()
+}
+
+/**
+ * The place on a release the user found for one song by itself, to be taken over by a plan for
+ * several. It proposes and selects no value, and is worth nothing once its authorization has ended or
+ * the file is no longer the one that was read.
+ */
+class OnlineMetadataFinding internal constructor(
+    /** The exact file the place was chosen for, with its baseline. */
+    val target: BatchMetadataTargetId,
+    val release: OnlineReleaseMatch,
+    val track: MusicBrainzId,
+    internal val tracks: MusicBrainzReleaseTracks,
+    internal val ticket: OnlineAuthorizationTicket
+) {
+    override fun toString(): String = "OnlineMetadataFinding($track)"
 }
 
 /** Each step belongs to the selections above it, and is discarded together with them. */

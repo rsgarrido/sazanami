@@ -30,7 +30,8 @@ class OnlineOperationManagerTest {
         enabledFeatures = features.toSet(),
         acknowledgedDisclosureVersion = current,
         unmeteredOnly = false,
-        revision = 1L
+        revision = 1L,
+        acknowledgedFeatureDisclosures = currentDisclosuresOf(features.asIterable())
     )
 
     private class Env(

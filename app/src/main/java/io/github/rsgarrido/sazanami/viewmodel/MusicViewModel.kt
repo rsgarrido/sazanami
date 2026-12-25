@@ -81,6 +81,7 @@ import io.github.rsgarrido.sazanami.data.backup.BackupRestoreCompletion
 import io.github.rsgarrido.sazanami.data.backup.BackupRestoreSummary
 import io.github.rsgarrido.sazanami.data.backup.BACKUP_RESTORE_LOG_TAG
 import io.github.rsgarrido.sazanami.online.OnlineAlbumArtworkSearchHost
+import io.github.rsgarrido.sazanami.online.OnlineMetadataBatchHost
 import io.github.rsgarrido.sazanami.online.OnlineMetadataSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineArtistPictureSearchHost
 import io.github.rsgarrido.sazanami.online.OnlineLyricsSearchHost
@@ -847,6 +848,18 @@ class MusicViewModel(
                 ReviewedTextWriteResult.RESTORED -> songTagEditor.follow(current)
                 else -> songTagEditor.forgetApplied(current)
             }
+        }
+    )
+
+    /** The same for all songs of an album, or for several selected ones; see [OnlineMetadataBatchHost]. */
+    internal val onlineMetadataBatch = OnlineMetadataBatchHost.forApplication(
+        context = appContext,
+        scope = viewModelScope,
+        edits = metadataEdits,
+        library = { libraryController.uiState.value.songs },
+        libraryChanges = libraryController.uiState.map { it.songs }.distinctUntilChanged { old, new -> old === new },
+        hasUnsavedEdits = {
+            songTagEditor.state?.let { it.isSaving || it.hasUnsavedChanges } == true || batchMetadataEditor.editor != null
         }
     )
 
@@ -1634,6 +1647,7 @@ class MusicViewModel(
             if (databaseCommitted) onlineAlbumArtworkSearch.close()
             // A restore withdraws the consent an open metadata search was made under.
             if (databaseCommitted) onlineMetadataSearch.leave()
+            if (databaseCommitted) onlineMetadataBatch.leave()
             val onlineReset = if (databaseCommitted) onlineRestoreReset.reset() else null
             if (onlineReset == OnlineRestoreResetOutcome.NOT_SAVED) {
                 Log.w(BACKUP_RESTORE_LOG_TAG, "Online features were turned off, but that could not be saved")

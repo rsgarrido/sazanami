@@ -28,6 +28,7 @@ import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataComparison
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataSource
 import io.github.rsgarrido.sazanami.online.metadata.OnlineReleaseMatch
 import io.github.rsgarrido.sazanami.online.metadata.origin
+import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataFinding
 import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataMismatch
 import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataResults
 import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataStep
@@ -62,6 +63,7 @@ import kotlinx.coroutines.withContext
  * 3. [selectRelease] looks up all tracks of the chosen release in one request, whatever the number
  *    of files, and suggests where on it each file clearly is.
  * 4. [assign] and [unassign] are the user's own decisions on that. No place is ever given to two files.
+ *    A song that is on another release can be looked up by itself elsewhere, and [adopt] takes that over.
  * 5. [preparePlan] reads the mapped files again and compares each with its place.
  *
  * No release is ever selected for the user, however few there are, no group is searched for because
@@ -113,7 +115,11 @@ internal class OnlineMetadataPlanController(
     private class Songs(val libraryTitle: String, val songs: List<Song>, val coversAlbum: Boolean)
 
     /** What the releases were found for, valid only while the authorization they came under is, like all that follows them. */
-    private class HeldSearch(val ticket: OnlineAuthorizationTicket, val query: MusicBrainzReleaseSearchQuery)
+    private class HeldSearch(
+        val ticket: OnlineAuthorizationTicket,
+        /** Null for a release that was not found by searching for the group. */
+        val query: MusicBrainzReleaseSearchQuery?
+    )
 
     /** The tracks of the chosen release, prepared for comparing. */
     private class Matched(val tracks: MusicBrainzReleaseTracks, val matcher: OnlineTrackMatcher)
@@ -132,7 +138,15 @@ internal class OnlineMetadataPlanController(
     }
 
     /** Guarded by [lock], but for what never changes. */
-    private class Group(val id: Long, val sessionId: Long, val libraryTitle: String, val files: List<PlannedFile>, val coversAlbum: Boolean) {
+    private class Group(
+        val id: Long,
+        val sessionId: Long,
+        val libraryTitle: String,
+        /** All it was opened with, but for those [adopt] took out of it. */
+        var files: List<PlannedFile>,
+        var coversAlbum: Boolean,
+        val isLookedUpAlone: Boolean = false
+    ) {
         var suggested: MusicBrainzReleaseSearchQuery? = null
         val active = mutableMapOf<Step, ActiveStep<*>>()
         var held: HeldSearch? = null
@@ -148,7 +162,7 @@ internal class OnlineMetadataPlanController(
         var working: Any? = null
     }
 
-    private class Session(val id: Long, val groups: List<Group>) {
+    private class Session(val id: Long, var groups: List<Group>) {
         /** The library as it last changed since the session was opened. */
         var library: List<Song>? = null
     }
@@ -449,8 +463,8 @@ internal class OnlineMetadataPlanController(
                 group.lookup = OnlineMetadataStep.Idle
                 group.matched = Matched(tracks, matcher)
                 files.zip(assessments).forEach { (file, assessment) ->
-                    // One that changed in the meantime is not mapped any more.
-                    if (file.current == null) return@forEach
+                    // One that changed in the meantime, or was looked up by itself, is not mapped here any more.
+                    if (file.current == null || file !in group.files) return@forEach
                     file.assessment = assessment
                     file.mapping = assessment.suggestion?.let { OnlineTrackMapping(it, isChosen = false) }
                 }
@@ -488,6 +502,81 @@ internal class OnlineMetadataPlanController(
         discardPlanLocked(searched)
         publishLocked(searched)
         true
+    }
+
+    /**
+     * Confirms every place that is only suggested in the group, as [assign] does for one. A file without
+     * a suggestion stays as it is, whatever resembles it. Returns how many were confirmed.
+     */
+    fun confirmSuggestions(group: Long): Int = synchronized(lock) {
+        val searched = authorizedGroupLocked(group) ?: return 0
+        val suggested = searched.files.mapNotNull { file -> file.mapping?.takeIf { !it.isChosen }?.let { file to it } }
+        if (suggested.isEmpty()) return 0
+        suggested.forEach { (file, mapping) -> file.mapping = OnlineTrackMapping(mapping.evidence, isChosen = true) }
+        discardPlanLocked(searched)
+        publishLocked(searched)
+        suggested.size
+    }
+
+    /**
+     * Takes over what the user [found] for one file of the session in a search for that song alone, as
+     * their own choice of its place. On the release chosen for its group this is [assign], by the same
+     * rules. On another one the file leaves its group for one of its own, as every plan is of a single
+     * release; what is planned for the others stays, as for part of an album. Sends nothing.
+     */
+    suspend fun adopt(found: OnlineMetadataFinding): OnlineTrackAssignment {
+        val contents = synchronized(lock) { adoptableLocked(found)?.second?.current } ?: return OnlineTrackAssignment.NOT_AVAILABLE
+        // Like any other release's tracks, not compared under the lock.
+        val (matcher, assessment) = withContext(ioDispatcher) {
+            val matcher = OnlineTrackMatcher(found.tracks)
+            matcher to matcher.match(listOf(contents.clues)).single()
+        }
+        return synchronized(lock) {
+            val opened = session
+            val (group, file) = adoptableLocked(found) ?: return OnlineTrackAssignment.NOT_AVAILABLE
+            if (opened == null || file.current !== contents) return OnlineTrackAssignment.NOT_AVAILABLE
+            if (group.matched?.tracks?.release?.id == found.release.release.id) return assign(group.id, file.key, found.track)
+            val evidence = matcher.evidence(contents.clues, found.track) ?: return OnlineTrackAssignment.NOT_AVAILABLE
+            val alone = Group(
+                ++lastId, opened.id, group.libraryTitle, listOf(file),
+                coversAlbum = group.coversAlbum && group.files.size == 1,
+                isLookedUpAlone = true
+            )
+            alone.suggested = OnlineMetadataPlanner.suggestedQuery(listOf(contents.metadata), searchLimit)
+            alone.held = HeldSearch(found.ticket, query = null)
+            alone.releases = OnlineMetadataStep.Done(OnlineMetadataResults(listOf(found.release), totalCount = null, nextOffset = null, skippedRecords = 0))
+            alone.selectedRelease = found.release
+            alone.matched = Matched(found.tracks, matcher)
+            leaveLocked(group, file)
+            file.assessment = assessment
+            file.mapping = OnlineTrackMapping(evidence, isChosen = true)
+            opened.groups = opened.groups.flatMap { if (it !== group) listOf(it) else listOf(it, alone).filter { left -> left.files.isNotEmpty() } }
+            _state.value = _state.value.copy(groups = opened.groups.map(::viewOf))
+            OnlineTrackAssignment.ASSIGNED
+        }
+    }
+
+    /** The file [found] is about, with its group, while it is still exactly the one that was looked up. */
+    private fun adoptableLocked(found: OnlineMetadataFinding): Pair<Group, PlannedFile>? {
+        if (owner?.isActive == false || !manager.ticketIsValid(found.ticket)) return null
+        val group = groupsLocked().firstOrNull { group -> group.files.any { it.key == found.target.referenceKey } } ?: return null
+        val file = group.files.first { it.key == found.target.referenceKey }
+        val lookedUp = found.target.baseline ?: return null
+        val held = file.current?.metadata?.baseline ?: return null
+        return (group to file).takeIf { held.agreesWith(lookedUp) }
+    }
+
+    /** Takes [file] out of [group], whose other files keep their places and what is planned for them. */
+    private fun leaveLocked(group: Group, file: PlannedFile) {
+        val plan = (group.plan as? OnlineMetadataPlanStatus.Ready)?.plan
+        val matched = group.matched
+        group.files = group.files - file
+        group.coversAlbum = false
+        if (group.files.isEmpty()) {
+            discardSearchLocked(group)
+        } else if (plan != null && matched != null) {
+            group.plan = OnlineMetadataPlanStatus.Ready(planLocked(group, matched, plan.comparisons.associateBy { it.target.referenceKey }))
+        }
     }
 
     // --- Plan ------------------------------------------------------------------------------------------
@@ -682,7 +771,8 @@ internal class OnlineMetadataPlanController(
         releases = group.releases,
         selectedRelease = group.selectedRelease,
         matching = group.matched?.let { OnlineMetadataStep.Done(matchingOf(group, it)) } ?: group.lookup,
-        plan = group.plan
+        plan = group.plan,
+        isLookedUpAlone = group.isLookedUpAlone
     )
 
     private fun matchingOf(group: Group, matched: Matched) = OnlineAlbumMatching(

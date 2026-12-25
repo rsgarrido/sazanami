@@ -277,6 +277,24 @@ class OnlineFeaturesSettingsTest {
         compose.runOnIdle { assertEquals(listOf("feature:${OnlineFeature.LYRICS.storageId}:true"), actions) }
     }
 
+    @Test fun aCategoryThatHasToBeAcceptedAnewSaysSoAndShowsItsDisclosureFirst() {
+        val metadata = OnlineFeatureSetting(
+            OnlineFeature.METADATA, R.string.online_settings_metadata, R.string.online_settings_metadata_summary,
+            OnlineMetadataDisclosure.content
+        )
+        val item = OnlineFeatureSettingState(metadata, enabled = false, saving = false)
+        state.value = loadedOff.copy(onlineEnabled = true, features = listOf(item))
+        show()
+        compose.onNodeWithText(text(R.string.online_settings_feature_disclosure_changed)).assertDoesNotExist()
+
+        state.value = loadedOff.copy(onlineEnabled = true, features = listOf(item.copy(renewalRequired = true)))
+        compose.onNodeWithText(text(R.string.online_settings_feature_disclosure_changed)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription(text(R.string.online_settings_metadata)).performScrollTo().assertIsOff().performClick()
+        OnlineMetadataDisclosure.content.points.forEach {
+            compose.onNode(hasText(text(it)) and hasAnyAncestor(isDialog())).assertExists()
+        }
+    }
+
     @Test fun lyricsTurnOffImmediatelyAndTheirDisclosureCanBeReread() {
         state.value = loadedOff.copy(onlineEnabled = true, features = listOf(OnlineFeatureSettingState(lyricsSetting, enabled = true, saving = false)))
         show()

@@ -17,6 +17,7 @@
     <string name="online_settings_turning_off">Turning off…</string>
     <string name="online_settings_load_failed">Couldn\'t load your online settings. Online features stay off.</string>
     <string name="online_settings_disclosure_changed">The privacy information has changed. Review it to turn online features back on.</string>
+    <string name="online_settings_feature_disclosure_changed">This feature does more than when you turned it on, and its privacy information has changed. Turn it on again to review it.</string>
     <string name="online_settings_enable_failed">Couldn\'t turn on online features. Try again.</string>
     <string name="online_settings_disable_not_saved">Online features are off for now, but this change couldn\'t be saved. They may turn back on the next time Sazanami starts.</string>
     <string name="online_settings_retry_save">Try saving again</string>

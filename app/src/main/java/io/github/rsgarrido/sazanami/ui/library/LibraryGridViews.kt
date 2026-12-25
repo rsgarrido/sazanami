@@ -135,7 +135,8 @@ fun SongGrid(
                         onApplyFavoriteBatch = selectionUi.onApplyFavoriteBatch,
                         onClearSelection = selectionUi.onClear,
                         resolveString = resources::getString,
-                        resolvePlural = { id, count -> resources.getQuantityString(id, count, count) }
+                        resolvePlural = { id, count -> resources.getQuantityString(id, count, count) },
+                        onFindMetadata = selectionUi.onFindMetadata
                     )
                 }
             )

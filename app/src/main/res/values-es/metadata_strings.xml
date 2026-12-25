@@ -230,6 +230,7 @@
     <string name="metadata_artwork_choice_lost">La imagen que elegiste ya no está disponible. Elígela de nuevo si todavía quieres usarla.</string>
     <string name="metadata_reading">Leyendo metadatos</string>
     <string name="metadata_batch_preparation_failed">No se pudieron preparar los metadatos seleccionados.</string>
+    <string name="metadata_batch_not_started">No se inició nada porque todavía hay otro lote de cambios en archivos de música en curso. Inténtalo de nuevo cuando termine.</string>
     <string name="metadata_batch_changed_detail">Algunos archivos cambiaron después de que los revisaste, así que se dejaron como están. Revisa sus metadatos actuales antes de volver a aplicar los cambios.</string>
     <string name="metadata_review_changed">Revisar archivos modificados</string>
 </resources>

@@ -28,7 +28,8 @@ class OnlineAccessPolicyTest {
         masterEnabled = true,
         enabledFeatures = features.toSet(),
         acknowledgedDisclosureVersion = current,
-        revision = 1L
+        revision = 1L,
+        acknowledgedFeatureDisclosures = currentDisclosuresOf(features.asIterable())
     )
 
     private fun policyTest(
@@ -132,6 +133,71 @@ class OnlineAccessPolicyTest {
             assertApplied(policy.enableOnlineFeatures(current + 1))
             assertEquals(current + 1, persistence.stored.acknowledgedDisclosureVersion)
             assertNotNull(policy.authorize(OnlineFeature.METADATA))
+        }
+    }
+
+    @Test
+    fun metadataTurnedOnForSingleSongsHasToBeTurnedOnAnewAndNothingElseHasTo() {
+        // As an earlier version stored it: nothing is said of any category's own disclosure.
+        val before = consented(*OnlineFeature.entries.toTypedArray()).copy(acknowledgedFeatureDisclosures = emptyMap())
+        val persistence = FakeOnlineConsentPersistence(before)
+        policyTest(persistence) { policy ->
+            val state = policy.loaded()
+            assertEquals(OnlineFeature.entries.toSet() - OnlineFeature.METADATA, state.authorizedFeatures)
+            assertTrue(state.needsRenewedConsent(OnlineFeature.METADATA))
+            assertNull(policy.authorize(OnlineFeature.METADATA))
+            (OnlineFeature.entries - OnlineFeature.METADATA).forEach { feature ->
+                assertFalse("$feature does nothing more than before", state.needsRenewedConsent(feature))
+            }
+            assertEquals("Nothing is renewed by being read", 0, persistence.writeCount)
+            val lyrics = policy.authorize(OnlineFeature.LYRICS)!!
+
+            // Accepting the general disclosure again says nothing of what this category does now.
+            assertApplied(policy.enableOnlineFeatures(current))
+            assertNull(policy.authorize(OnlineFeature.METADATA))
+
+            assertApplied(policy.setFeatureEnabled(OnlineFeature.METADATA, true))
+            assertNotNull(policy.authorize(OnlineFeature.METADATA))
+            assertFalse(policy.access.value.needsRenewedConsent(OnlineFeature.METADATA))
+            assertEquals(OnlineFeature.METADATA.disclosureVersion, persistence.stored.acknowledgedDisclosureOf(OnlineFeature.METADATA))
+            assertTrue("The other categories go on as they were", policy.isValid(lyrics))
+        }
+    }
+
+    @Test
+    fun onlyExactlyTheCurrentDisclosureOfACategoryAuthorizesIt() {
+        val version = OnlineFeature.METADATA.disclosureVersion
+        for (accepted in listOf(0, version - 1, version, version + 1)) {
+            val record = consented(OnlineFeature.METADATA)
+                .copy(acknowledgedFeatureDisclosures = mapOf(OnlineFeature.METADATA to accepted))
+            val state = OnlineAccessState(OnlineConsentState(record, OnlineConsentLoadStatus.LOADED))
+            assertEquals("Accepted $accepted", accepted == version, state.isAuthorized(OnlineFeature.METADATA))
+            assertEquals("Accepted $accepted", accepted != version, state.needsRenewedConsent(OnlineFeature.METADATA))
+        }
+    }
+
+    @Test
+    fun renewalIsNotAskedForWhileSomethingElseKeepsACategoryOff() {
+        val outdated = consented(OnlineFeature.METADATA).copy(acknowledgedFeatureDisclosures = emptyMap())
+        fun state(record: OnlineConsentRecord, status: OnlineConsentLoadStatus = OnlineConsentLoadStatus.LOADED) =
+            OnlineAccessState(OnlineConsentState(record, status))
+        assertTrue(state(outdated).needsRenewedConsent(OnlineFeature.METADATA))
+        listOf(
+            state(outdated, OnlineConsentLoadStatus.LOADING),
+            state(outdated.copy(masterEnabled = false)),
+            state(outdated.copy(enabledFeatures = emptySet())),
+            state(outdated).copy(masterRevocationPending = true),
+            state(outdated).copy(featureRevocationsPending = setOf(OnlineFeature.METADATA))
+        ).forEach { assertFalse(it.needsRenewedConsent(OnlineFeature.METADATA)) }
+    }
+
+    @Test
+    fun turningACategoryOffForgetsWhatWasAcceptedForIt() {
+        val persistence = FakeOnlineConsentPersistence(consented(OnlineFeature.LYRICS, OnlineFeature.METADATA))
+        policyTest(persistence) { policy ->
+            policy.loaded()
+            assertApplied(policy.setFeatureEnabled(OnlineFeature.METADATA, false))
+            assertEquals(currentDisclosuresOf(setOf(OnlineFeature.LYRICS)), persistence.stored.acknowledgedFeatureDisclosures)
         }
     }
 

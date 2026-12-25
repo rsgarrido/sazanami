@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Opening the search for an album or for selected songs. -->
+    <string name="online_metadata_batch_unsaved">Primeiro salve ou descarte suas alterações no editor de metadados. Nada foi aberto.</string>
+    <string name="online_metadata_batch_too_many">São músicas demais de uma vez. Selecione até 500 músicas.</string>
+    <string name="online_metadata_batch_open_failed">Não é possível buscar estas músicas agora. Elas podem ter mudado na sua biblioteca ou os metadados on-line podem ter sido desativados.</string>
+
+    <!-- The dialog itself, and leaving it. -->
+    <string name="online_metadata_batch_synthetic">Dados de teste sintéticos</string>
+    <string name="online_metadata_batch_hide">Fechar e continuar em segundo plano</string>
+    <string name="online_metadata_batch_discard_title">Descartar suas escolhas?</string>
+    <string name="online_metadata_batch_discard_body">As faixas que você escolheu e os valores que selecionou aqui são descartados. Nenhum arquivo de música é alterado.</string>
+    <string name="online_metadata_batch_discard">Descartar</string>
+    <string name="online_metadata_batch_keep">Manter</string>
+
+    <!-- Albums. -->
+    <string name="online_metadata_batch_choose_album">Escolha um álbum para buscar a edição dele.</string>
+    <string name="online_metadata_batch_groups_hint">Suas músicas são de vários álbuns. Cada álbum tem a própria busca e a própria edição, e nada é buscado até você iniciar a busca nele.</string>
+    <string name="online_metadata_batch_back_to_albums">Voltar aos álbuns</string>
+    <string name="online_metadata_batch_group_reading">Lendo arquivos…</string>
+    <string name="online_metadata_batch_group_unresolved">Nenhuma edição escolhida</string>
+    <string name="online_metadata_batch_group_incomplete">Incompleto</string>
+    <string name="online_metadata_batch_group_ready">Pronto para selecionar</string>
+    <string name="online_metadata_batch_group_written">Gravado</string>
+    <string name="online_metadata_batch_group_release">Edição: %1$s</string>
+    <string name="online_metadata_batch_looked_up">Buscada separadamente</string>
+
+    <!-- Finding the release of one album. -->
+    <string name="online_metadata_batch_query_album">Título do álbum</string>
+    <string name="online_metadata_batch_query_artist">Artista (opcional)</string>
+    <string name="online_metadata_batch_query_missing">Digite o título do álbum para buscar.</string>
+    <string name="online_metadata_batch_reading">Lendo os arquivos de música…</string>
+    <string name="online_metadata_batch_none_readable">Nenhum destes arquivos de música pode ser lido, então não há com o que comparar.</string>
+    <string name="online_metadata_batch_nothing_left">Não há mais nada a fazer neste álbum.</string>
+    <string name="online_metadata_batch_idle">Confira o título do álbum e o artista e depois busque. Nada é enviado até você fazer isso.</string>
+    <string name="online_metadata_batch_searching">Buscando edições…</string>
+    <string name="online_metadata_batch_no_releases">Nenhuma edição encontrada. Tente outra grafia ou busque sem o artista.</string>
+    <string name="online_metadata_batch_choose_release_hint">Cada edição de um álbum aparece separadamente, e nenhuma é escolhida por você. Escolha aquela de onde vêm seus arquivos.</string>
+
+    <!-- Matching songs with the tracks of the release. -->
+    <string name="online_metadata_batch_all_matched">Todas as músicas têm uma faixa. Confira-as e depois compare.</string>
+    <string name="online_metadata_batch_match_hint">As correspondências fortes são só sugestões. As músicas sem faixa ficam de fora.</string>
+    <string name="online_metadata_batch_tracks_incomplete">Nem todas as faixas desta edição estão na lista, então algumas das suas músicas podem estar nela mesmo sem uma faixa exibida.</string>
+    <string name="online_metadata_batch_accept_strong_note">As músicas ambíguas ou com conflito ficam como estão.</string>
+    <string name="online_metadata_batch_track_suggested">Correspondência forte, sugerida</string>
+    <string name="online_metadata_batch_track_confirmed">Faixa escolhida por você</string>
+    <string name="online_metadata_batch_track_confirmed_conflict">Escolhida por você apesar de um conflito</string>
+    <string name="online_metadata_batch_track_ambiguous">Ambígua, precisa da sua escolha</string>
+    <string name="online_metadata_batch_track_conflict">Dados em conflito</string>
+    <string name="online_metadata_batch_track_unmatched">Nenhuma faixa correspondente</string>
+    <string name="online_metadata_batch_track_cleared">Sugestão removida, fica de fora</string>
+    <string name="online_metadata_batch_several_places">Várias faixas combinam igualmente bem.</string>
+    <string name="online_metadata_batch_several_files">Outra das suas músicas combina igualmente bem com a mesma faixa.</string>
+    <string name="online_metadata_batch_little_evidence">Há poucos dados em comum para sugerir uma faixa.</string>
+    <string name="online_metadata_batch_closest">Faixa mais parecida, não atribuída:</string>
+    <string name="online_metadata_batch_agrees">Coincide: %1$s</string>
+    <string name="online_metadata_batch_unclear">Incerto: %1$s</string>
+    <string name="online_metadata_batch_differs">Não coincide: %1$s</string>
+    <string name="online_metadata_batch_signal_title">título</string>
+    <string name="online_metadata_batch_signal_artist">artista</string>
+    <string name="online_metadata_batch_signal_place">número da faixa e do disco</string>
+    <string name="online_metadata_batch_signal_length">duração</string>
+    <string name="online_metadata_batch_track_number">Faixa %1$d</string>
+    <string name="online_metadata_batch_accept">Aceitar</string>
+    <string name="online_metadata_batch_choose_track">Escolher faixa</string>
+    <string name="online_metadata_batch_change_track">Trocar faixa</string>
+    <string name="online_metadata_batch_clear_track">Remover</string>
+    <string name="online_metadata_batch_look_up">Buscar esta música</string>
+    <string name="online_metadata_batch_action_for">%1$s: %2$s</string>
+    <string name="online_metadata_batch_back_to_matches">Voltar às correspondências</string>
+    <string name="online_metadata_batch_choose_track_for">Escolha a faixa para</string>
+    <string name="online_metadata_batch_closest_tracks">Faixas mais parecidas</string>
+    <string name="online_metadata_batch_other_tracks">Outras faixas</string>
+    <string name="online_metadata_batch_taken_by">Atribuída a: %1$s</string>
+    <string name="online_metadata_batch_taken_title">Esta faixa já está atribuída</string>
+    <string name="online_metadata_batch_taken_body">Ela está atribuída a “%1$s”, que fica sem faixa se você atribuí-la a esta música.</string>
+    <string name="online_metadata_batch_take">Atribuir a esta música</string>
+    <string name="online_metadata_batch_left_out">Ficam de fora</string>
+    <string name="online_metadata_batch_file_without_track">Nenhuma faixa está atribuída, então nada é comparado nem gravado.</string>
+    <string name="online_metadata_batch_file_missing">O arquivo de música não foi encontrado.</string>
+    <string name="online_metadata_batch_file_unreadable">Não é possível ler os metadados do arquivo.</string>
+    <string name="online_metadata_batch_file_changed">O arquivo mudou desde que esta busca foi aberta. Feche a busca e abra-a novamente para incluí-lo.</string>
+    <string name="online_metadata_batch_file_written">Já foi gravado a partir desta busca.</string>
+
+    <!-- One song looked up on its own. -->
+    <string name="online_metadata_batch_back_to_songs">Voltar às músicas</string>
+    <string name="online_metadata_batch_lookup_hint">Estes são os valores da faixa escolhida. Use-a para selecioná-los junto com suas outras músicas. Nada é gravado daqui.</string>
+    <string name="online_metadata_batch_use_track">Usar esta faixa</string>
+    <string name="online_metadata_batch_handover_running">Adicionando a faixa às suas músicas…</string>
+    <string name="online_metadata_batch_handover_taken">Outra das suas músicas já tem esta faixa. Volte às músicas e altere essa primeiro.</string>
+    <string name="online_metadata_batch_handover_gone">Esta faixa não pode mais ser usada porque o arquivo ou a busca mudou.</string>
+
+    <!-- Selecting values. -->
+    <string name="online_metadata_batch_comparing">Comparando com seus arquivos…</string>
+    <string name="online_metadata_batch_compare_hint">Inclua as músicas que quer alterar e selecione os valores delas. Nada é incluído nem selecionado por você.</string>
+    <string name="online_metadata_batch_both_needed">Só as músicas incluídas são alteradas, e só nos valores selecionados.</string>
+    <string name="online_metadata_batch_include_all">Incluir todas as músicas</string>
+    <string name="online_metadata_batch_include_none">Não incluir nenhuma</string>
+    <string name="online_metadata_batch_scope_song">Só para %1$s</string>
+    <string name="online_metadata_batch_may_divide">Algumas músicas deste álbum não têm propostas. Alterar só as outras pode dividir o álbum na sua biblioteca.</string>
+    <string name="online_metadata_batch_song_nothing">Nada pode ser alterado aqui.</string>
+    <string name="online_metadata_batch_song_only_included">Incluída, mas nenhum valor foi selecionado ainda.</string>
+    <string name="online_metadata_batch_song_only_selected">Não está incluída, então nada é gravado. Selecionado: %1$s</string>
+    <string name="online_metadata_batch_song_written">Será gravado: %1$s</string>
+    <string name="online_metadata_batch_warn_suggested">A faixa é só uma sugestão. Você não a confirmou.</string>
+    <string name="online_metadata_batch_warn_doubtful">Alguns dados do arquivo e da faixa são incertos.</string>
+    <string name="online_metadata_batch_warn_contradicted">Alguns dados indicam que é outra faixa.</string>
+    <string name="online_metadata_batch_warn_not_audio">Esta faixa pode ser um vídeo ou uma faixa de dados.</string>
+    <string name="online_metadata_batch_warn_album">A biblioteca pode listar esta música em outro álbum.</string>
+    <string name="online_metadata_batch_warn_artist">A biblioteca pode listar esta música com outro artista.</string>
+    <string name="online_metadata_batch_nothing_selected">Nada para gravar ainda</string>
+    <string name="online_metadata_batch_affected">Músicas: %1$s</string>
+
+    <!-- Final review. -->
+    <string name="online_metadata_batch_reviewing">Verificando as músicas…</string>
+    <string name="online_metadata_batch_review_body">Isto altera os próprios arquivos de música, não só o que o Sazanami mostra. Só os valores listados aqui são gravados.</string>
+    <string name="online_metadata_batch_review_no_undo">Os arquivos são gravados um após o outro, e não dá para desfazer todos juntos. Se você parar ou um deles falhar, os que já foram gravados continuam alterados.</string>
+    <string name="online_metadata_batch_review_access">Depois que você confirmar, o Android pede sua permissão para alterar estes arquivos.</string>
+    <string name="online_metadata_batch_review_track">Faixa atribuída</string>
+    <string name="online_metadata_batch_review_divided">Só uma parte deste álbum recebe estes dados de álbum, então sua biblioteca pode dividi-lo.</string>
+    <string name="online_metadata_batch_review_part">Você não abriu a busca para o álbum inteiro.</string>
+    <string name="online_metadata_batch_review_retained">Fica como está: %1$s</string>
+    <string name="online_metadata_batch_accept_contradicted">Conferi as músicas cujos dados não coincidem com os da faixa e quero gravá-las mesmo assim.</string>
+    <string name="online_metadata_batch_accept_divides">Um álbum pode ser dividido na minha biblioteca, porque só algumas músicas dele são alteradas.</string>
+    <string name="online_metadata_batch_accept_regroups">Minha biblioteca pode listar músicas em outro álbum ou com outro artista.</string>
+    <string name="online_metadata_batch_accept_several">Quando um arquivo tem vários valores em um campo, o novo substitui todos eles.</string>
+    <string name="online_metadata_batch_accept_synthetic">Estes valores são dados de teste fictícios. Eles são gravados nos meus arquivos de música reais, e o Sazanami não consegue encontrá-los nem removê-los de forma confiável depois.</string>
+    <string name="online_metadata_batch_confirm_missing">Confirme cada ponto acima para continuar.</string>
+    <string name="online_metadata_batch_back_to_selection">Voltar à seleção</string>
+    <string name="online_metadata_batch_problem_not_authorized">Os metadados on-line foram desativados, então nada foi gravado e os resultados foram descartados.</string>
+    <string name="online_metadata_batch_problem_source">Esta versão do Sazanami não pode gravar estes resultados em arquivos de música.</string>
+    <string name="online_metadata_batch_problem_stale">Algo mudou desde a revisão, então nada foi gravado. Confira sua seleção e revise-a novamente.</string>
+    <string name="online_metadata_batch_problem_nothing_selected">Nenhuma música incluída tem um valor selecionado.</string>
+    <string name="online_metadata_batch_problem_changed">Algumas músicas mudaram na sua biblioteca ou os arquivos delas mudaram. Nada foi gravado. Deixe-as de fora ou abra a busca novamente.</string>
+    <string name="online_metadata_batch_problem_busy">Ainda há outro lote de alterações em arquivos de música em andamento. Nada foi iniciado. Tente de novo quando ele terminar.</string>
+
+    <!-- Permission, progress and results. -->
+    <string name="online_metadata_batch_awaiting">Aguardando sua permissão para alterar os arquivos. Nada foi gravado.</string>
+    <string name="online_metadata_batch_awaiting_group">Pedido de permissão %1$d de %2$d</string>
+    <string name="online_metadata_batch_preparing">Lendo e preparando o arquivo…</string>
+    <string name="online_metadata_batch_committing">Gravando e verificando o arquivo…</string>
+    <string name="online_metadata_batch_publishing">Atualizando a biblioteca. Os arquivos em si já estão concluídos.</string>
+    <string name="online_metadata_batch_stopping">Parando. Se um arquivo já estiver sendo substituído, isso é concluído primeiro…</string>
+    <string name="online_metadata_batch_goes_on">Isto continua se você fechar a tela. Uma barra no topo do app mostra o progresso e permite parar.</string>
+    <string name="online_metadata_batch_banner_running">Gravando metadados on-line: %1$d de %2$d arquivos</string>
+    <string name="online_metadata_batch_banner_show">Mostrar</string>
+    <string name="online_metadata_batch_result_done">Todos os arquivos estão concluídos</string>
+    <string name="online_metadata_batch_result_partly">Alguns arquivos não foram gravados</string>
+    <string name="online_metadata_batch_result_nothing">Nenhum arquivo foi gravado</string>
+    <string name="online_metadata_batch_outcome_count">%1$s: %2$d</string>
+    <string name="online_metadata_batch_outcome_written">Gravado e verificado</string>
+    <string name="online_metadata_batch_outcome_unchanged">Já tinha estes valores, não foi tocado</string>
+    <string name="online_metadata_batch_outcome_in_use">Em uso pela reprodução, sem alteração</string>
+    <string name="online_metadata_batch_outcome_denied">Permissão não concedida, sem alteração</string>
+    <string name="online_metadata_batch_outcome_stale">Diferente do que foi revisado, sem alteração</string>
+    <string name="online_metadata_batch_outcome_missing">Não encontrado</string>
+    <string name="online_metadata_batch_outcome_unsupported">Não pode ser gravado com segurança, sem alteração</string>
+    <string name="online_metadata_batch_outcome_restored">A gravação falhou, original restaurado</string>
+    <string name="online_metadata_batch_outcome_failed">Não foi possível preparar, sem alteração</string>
+    <string name="online_metadata_batch_outcome_recovery">Precisa de recuperação</string>
+    <string name="online_metadata_batch_outcome_not_processed">Não processado, sem alteração</string>
+    <string name="online_metadata_batch_recovery_note">Uma gravação neste arquivo foi interrompida ou não pôde ser desfeita, e o arquivo pode estar danificado. O Sazanami manteve uma cópia do original. Resolva pelo aviso de recuperação antes de editar o arquivo novamente.</string>
+    <string name="online_metadata_batch_stop_cancelled">Você parou. Os arquivos seguintes não foram processados.</string>
+    <string name="online_metadata_batch_stop_not_authorized">Os metadados on-line foram desativados, então os arquivos restantes não foram processados.</string>
+    <string name="online_metadata_batch_stop_stale">Algo que você confirmou mudou antes de a gravação começar, então nada foi processado.</string>
+    <string name="online_metadata_batch_stop_recovery">Um arquivo precisa de recuperação, então os restantes não foram processados.</string>
+    <string name="online_metadata_batch_stop_failed">Algo deu errado, então os arquivos restantes não foram processados.</string>
+    <string name="online_metadata_batch_library">Biblioteca</string>
+    <string name="online_metadata_batch_library_done">Sua biblioteca está em dia com os arquivos.</string>
+    <string name="online_metadata_batch_library_pending">Os arquivos estão concluídos, mas a biblioteca ainda não pôde ser totalmente atualizada. Tentar novamente só atualiza a biblioteca e não grava os arquivos de novo.</string>
+    <string name="online_metadata_batch_every_file">Cada arquivo</string>
+
+    <!-- Counts. -->
+    <plurals name="online_metadata_batch_albums">
+        <item quantity="one">%1$d álbum</item>
+        <item quantity="many">%1$d álbuns</item>
+        <item quantity="other">%1$d álbuns</item>
+    </plurals>
+    <plurals name="online_metadata_batch_changes">
+        <item quantity="one">%1$d alteração</item>
+        <item quantity="many">%1$d alterações</item>
+        <item quantity="other">%1$d alterações</item>
+    </plurals>
+    <plurals name="online_metadata_batch_groups_open">
+        <item quantity="one">%1$d álbum ainda não está pronto. As músicas dele que não foram comparadas ficam de fora.</item>
+        <item quantity="many">%1$d álbuns ainda não estão prontos. As músicas deles que não foram comparadas ficam de fora.</item>
+        <item quantity="other">%1$d álbuns ainda não estão prontos. As músicas deles que não foram comparadas ficam de fora.</item>
+    </plurals>
+    <plurals name="online_metadata_batch_without_track">
+        <item quantity="one">%1$d música ainda está sem faixa.</item>
+        <item quantity="many">%1$d músicas ainda estão sem faixa.</item>
+        <item quantity="other">%1$d músicas ainda estão sem faixa.</item>
+    </plurals>
+    <plurals name="online_metadata_batch_free_places">
+        <item quantity="one">%1$d faixa da edição não tem nenhuma das suas músicas.</item>
+        <item quantity="many">%1$d faixas da edição não têm nenhuma das suas músicas.</item>
+        <item quantity="other">%1$d faixas da edição não têm nenhuma das suas músicas.</item>
+    </plurals>
+    <plurals name="online_metadata_batch_accept_strong">
+        <item quantity="one">Aceitar %1$d correspondência forte</item>
+        <item quantity="many">Aceitar %1$d correspondências fortes</item>
+        <item quantity="other">Aceitar %1$d correspondências fortes</item>
+    </plurals>
+    <plurals name="online_metadata_batch_compare">
+        <item quantity="one">Comparar %1$d música</item>
+        <item quantity="many">Comparar %1$d músicas</item>
+        <item quantity="other">Comparar %1$d músicas</item>
+    </plurals>
+    <plurals name="online_metadata_batch_scope_album">
+        <item quantity="one">Para a %1$d música comparada deste álbum</item>
+        <item quantity="many">Para as %1$d músicas comparadas deste álbum</item>
+        <item quantity="other">Para as %1$d músicas comparadas deste álbum</item>
+    </plurals>
+    <plurals name="online_metadata_batch_scope_all">
+        <item quantity="one">Para a %1$d música comparada de todos os álbuns</item>
+        <item quantity="many">Para as %1$d músicas comparadas de todos os álbuns</item>
+        <item quantity="other">Para as %1$d músicas comparadas de todos os álbuns</item>
+    </plurals>
+    <plurals name="online_metadata_batch_included">
+        <item quantity="one">%1$d de %2$d música incluída</item>
+        <item quantity="many">%1$d de %2$d músicas incluídas</item>
+        <item quantity="other">%1$d de %2$d músicas incluídas</item>
+    </plurals>
+    <plurals name="online_metadata_batch_song_available">
+        <item quantity="one">%1$d campo pode ser alterado. Nada está selecionado.</item>
+        <item quantity="many">%1$d campos podem ser alterados. Nada está selecionado.</item>
+        <item quantity="other">%1$d campos podem ser alterados. Nada está selecionado.</item>
+    </plurals>
+    <plurals name="online_metadata_batch_review_title">
+        <item quantity="one">Gravar em %1$d arquivo de música?</item>
+        <item quantity="many">Gravar em %1$d arquivos de música?</item>
+        <item quantity="other">Gravar em %1$d arquivos de música?</item>
+    </plurals>
+    <plurals name="online_metadata_batch_review_left_out">
+        <item quantity="one">%1$d música deste álbum fica como está.</item>
+        <item quantity="many">%1$d músicas deste álbum ficam como estão.</item>
+        <item quantity="other">%1$d músicas deste álbum ficam como estão.</item>
+    </plurals>
+    <plurals name="online_metadata_batch_confirm">
+        <item quantity="one">Gravar em %1$d arquivo</item>
+        <item quantity="many">Gravar em %1$d arquivos</item>
+        <item quantity="other">Gravar em %1$d arquivos</item>
+    </plurals>
+    <plurals name="online_metadata_batch_progress">
+        <item quantity="one">%1$d de %2$d arquivo concluído</item>
+        <item quantity="many">%1$d de %2$d arquivos concluídos</item>
+        <item quantity="other">%1$d de %2$d arquivos concluídos</item>
+    </plurals>
+</resources>

@@ -130,7 +130,9 @@ class OnlinePlanGroup internal constructor(
     val releases: OnlineMetadataStep<OnlineMetadataResults<OnlineReleaseMatch>>,
     val selectedRelease: OnlineReleaseMatch?,
     val matching: OnlineMetadataStep<OnlineAlbumMatching>,
-    val plan: OnlineMetadataPlanStatus
+    val plan: OnlineMetadataPlanStatus,
+    /** One song the user looked up by itself, on another release than the rest of its album. */
+    val isLookedUpAlone: Boolean = false
 ) {
     /**
      * The readable files no release is found for here: all of them until one was chosen and matched.

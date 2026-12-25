@@ -116,15 +116,7 @@ internal class OnlineMetadataWorkflow(
 
     fun cancelSearch() = whileBrowsing(session::cancelSearch)
 
-    /** Choosing the recording that is already chosen returns to its releases instead of asking again. */
-    fun selectRecording(recording: MusicBrainzId) = whileBrowsing {
-        val current = session.state.value
-        if (current.selectedRecording?.candidate?.recording?.id == recording && current.releases.isAnswered) {
-            session.clearRelease()
-        } else {
-            session.selectRecording(recording)
-        }
-    }
+    fun selectRecording(recording: MusicBrainzId) = whileBrowsing { session.chooseRecording(recording) }
 
     fun loadMoreReleases() = whileBrowsing { session.loadMoreReleases() }
 
@@ -132,15 +124,7 @@ internal class OnlineMetadataWorkflow(
 
     fun clearRecording() = whileBrowsing(session::clearRecording)
 
-    /** Likewise for its tracks. */
-    fun selectRelease(release: MusicBrainzId) = whileBrowsing {
-        val current = session.state.value
-        if (current.selectedRelease?.release?.id == release && current.tracks.isAnswered) {
-            session.clearTrack()
-        } else {
-            session.selectRelease(release)
-        }
-    }
+    fun selectRelease(release: MusicBrainzId) = whileBrowsing { session.chooseRelease(release) }
 
     fun cancelTracks() = whileBrowsing(session::cancelTracks)
 
@@ -153,10 +137,6 @@ internal class OnlineMetadataWorkflow(
     fun setSelected(proposal: OnlineMetadataProposal, selected: Boolean) = whileBrowsing { session.setSelected(proposal, selected) }
 
     fun selectFields(shortcut: OnlineMetadataSelectionShortcut) = whileBrowsing { session.selectFields(shortcut) }
-
-    /** On its way, or here. */
-    private val OnlineMetadataStep<*>.isAnswered: Boolean
-        get() = this is OnlineMetadataStep.Running || this is OnlineMetadataStep.Done
 
     private inline fun whileBrowsing(action: () -> Unit) {
         synchronized(lock) {

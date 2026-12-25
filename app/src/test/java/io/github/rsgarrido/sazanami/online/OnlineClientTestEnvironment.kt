@@ -48,7 +48,8 @@ internal class OnlineClientTestEnvironment(
             enabledFeatures = features,
             acknowledgedDisclosureVersion = OnlineDisclosure.CURRENT_VERSION,
             unmeteredOnly = false,
-            revision = 1L
+            revision = 1L,
+            acknowledgedFeatureDisclosures = currentDisclosuresOf(features)
         )
 
         fun json(body: String, status: Int = 200, headers: Map<String, String> = emptyMap()): () -> FakeOnlineHttpExchange = {

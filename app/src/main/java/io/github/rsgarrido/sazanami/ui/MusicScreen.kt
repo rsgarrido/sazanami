@@ -146,12 +146,15 @@ import io.github.rsgarrido.sazanami.ui.equalizer.EqualizerUiActions
 import io.github.rsgarrido.sazanami.ui.queue.rememberQueueSnackbarActions
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorContext
 import io.github.rsgarrido.sazanami.ui.tageditor.BatchMetadataEditorController
+import io.github.rsgarrido.sazanami.ui.tageditor.OnlineMetadataBatchBanner
 import io.github.rsgarrido.sazanami.ui.tageditor.OnlineMetadataSearchDialogHost
 import io.github.rsgarrido.sazanami.ui.tageditor.RetainEditorDrafts
 import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorController
 import io.github.rsgarrido.sazanami.ui.tageditor.SongTagEditorEffects
+import io.github.rsgarrido.sazanami.ui.tageditor.isOnlineMetadataBatchInBackground
 import io.github.rsgarrido.sazanami.ui.tageditor.rememberEditorArtworkPicker
 import io.github.rsgarrido.sazanami.ui.tageditor.rememberBatchMetadataActions
+import io.github.rsgarrido.sazanami.ui.tageditor.rememberFindSongsMetadataAction
 import io.github.rsgarrido.sazanami.controller.SpotifyImportUiState
 import io.github.rsgarrido.sazanami.ui.settings.SpotifyImportUiActions
 import io.github.rsgarrido.sazanami.ui.settings.ListeningHistoryReconciliationUiActions
@@ -280,13 +283,13 @@ internal fun MusicScreen(
     songTagEditor: SongTagEditorController,
     batchMetadataEditor: BatchMetadataEditorController,
     batchMetadataOperationState: BatchMetadataOperationState?,
-    onBeginBatchMetadata: (BatchMetadataPlan, List<Song>, Uri?, Boolean) -> Unit,
+    onBeginBatchMetadata: (BatchMetadataPlan, List<Song>, Uri?, Boolean) -> Boolean,
     onConsumeBatchPermissionRequest: (String, Int) -> List<Uri>?,
     onBatchPermissionResult: (String, Int, Boolean, String?) -> Unit,
     onCancelBatchMetadata: () -> Unit,
-    onRetryFailedBatchMetadata: (List<Song>) -> Unit,
-    onContinueUnprocessedBatchMetadata: (List<Song>) -> Unit,
-    onRetryBatchMetadataRefresh: () -> Unit,
+    onRetryFailedBatchMetadata: (List<Song>) -> Boolean,
+    onContinueUnprocessedBatchMetadata: (List<Song>) -> Boolean,
+    onRetryBatchMetadataRefresh: () -> Boolean,
     onDismissBatchMetadata: () -> Unit,
     isSleepTimerActive: Boolean,
     sleepTimerDisplayText: String,
@@ -367,6 +370,9 @@ internal fun MusicScreen(
         val direct by io.github.rsgarrido.sazanami.player.IntegratedDirectPlaybackBridge.state.collectAsState()
         direct.enabled
     } else false
+    // Changes to music files that go on, or ended, while their own screen is closed.
+    val metadataBatchVisible = isOnlineMetadataBatchInBackground()
+    val topBannerVisible = directStatusVisible || metadataBatchVisible
     val diagnosticTopInsets = WindowInsets.statusBarsIgnoringVisibility
         .union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
     // Resolve against the very same viewport that hosts both endpoints, including the USB banner.
@@ -376,14 +382,15 @@ internal fun MusicScreen(
         io.github.rsgarrido.sazanami.ui.player.pockethorizon.LocalPocketHorizonStyle provides horizonStyle
     ) {
     Column(modifier = modifier.fillMaxSize().appShellBackground()) {
+        if (metadataBatchVisible) OnlineMetadataBatchBanner(Modifier.windowInsetsPadding(diagnosticTopInsets))
         if (directStatusVisible) {
             io.github.rsgarrido.sazanami.ui.settings.IntegratedDirectPlaybackBanner(
-                modifier = Modifier.windowInsetsPadding(diagnosticTopInsets)
+                modifier = if (metadataBatchVisible) Modifier else Modifier.windowInsetsPadding(diagnosticTopInsets)
             )
         }
         BoxWithConstraints(
             modifier = Modifier.weight(1f).fillMaxWidth().then(
-                if (directStatusVisible) Modifier.consumeWindowInsets(diagnosticTopInsets)
+                if (topBannerVisible) Modifier.consumeWindowInsets(diagnosticTopInsets)
                 else Modifier
             )
         ) {
@@ -490,7 +497,7 @@ internal fun MusicScreen(
     val playerDensity = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val persistentInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).let {
-        if (directStatusVisible) it.exclude(diagnosticTopInsets) else it
+        if (topBannerVisible) it.exclude(diagnosticTopInsets) else it
     }
     val insetLeft = persistentInsets.getLeft(playerDensity, layoutDirection)
     val insetRight = persistentInsets.getRight(playerDensity, layoutDirection)
@@ -583,6 +590,7 @@ internal fun MusicScreen(
         }
     }
 
+    val batchMetadataBusyText = stringResource(R.string.metadata_batch_not_started)
     val batchMetadataActions = rememberBatchMetadataActions(
         state = batchMetadataOperationState,
         songs = songs,
@@ -593,7 +601,8 @@ internal fun MusicScreen(
         onRetryFailed = onRetryFailedBatchMetadata,
         onContinueUnprocessed = onContinueUnprocessedBatchMetadata,
         onRetryRefresh = onRetryBatchMetadataRefresh,
-        onDismiss = onDismissBatchMetadata
+        onDismiss = onDismissBatchMetadata,
+        onNotStarted = { coroutineScope.launch { snackbarHostState.showSnackbar(batchMetadataBusyText) } }
     )
 
     val queueSnackbarActions = rememberQueueSnackbarActions(
@@ -1220,6 +1229,7 @@ internal fun MusicScreen(
         mainDestination = destination
     }
 
+    val findSongsMetadata = rememberFindSongsMetadataAction(onOpened = librarySelectionUi.onClear)
     CompositionLocalProvider(
         LocalAppShellAccent provides appShellAccent,
         LocalAppShellChartAccent provides appShellChartAccent,
@@ -1230,13 +1240,14 @@ internal fun MusicScreen(
             },
             onAddToQueue = { selectedSongs ->
                 queueSnackbarActions.addSongsToQueue(librarySelectionSource, selectedSongs)
-            }
+            },
+            onFindMetadata = findSongsMetadata
         )
     ) {
                 val shellLayout = musicShellLayout(
-                    maxWidth, maxHeight, topInsetAlreadyReserved = directStatusVisible
+                    maxWidth, maxHeight, topInsetAlreadyReserved = topBannerVisible
                 )
-                val playerInsets = defaultPlayerInsets(topInsetAlreadyReserved = directStatusVisible)
+                val playerInsets = defaultPlayerInsets(topInsetAlreadyReserved = topBannerVisible)
                 val liveDefault = rememberLiveDefaultPlayerConfiguration(
                     identity = resolvedPlayerPresentation.identity,
                     committed = committedDefaultPlayerConfiguration,

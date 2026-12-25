@@ -29,7 +29,8 @@ class OnlineDurableRevocationTest {
         masterEnabled = true,
         enabledFeatures = features.toSet(),
         acknowledgedDisclosureVersion = current,
-        revision = 1L
+        revision = 1L,
+        acknowledgedFeatureDisclosures = currentDisclosuresOf(features.asIterable())
     )
 
     private fun <T> process(
