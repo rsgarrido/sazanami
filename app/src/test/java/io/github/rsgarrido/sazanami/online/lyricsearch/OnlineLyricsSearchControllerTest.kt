@@ -41,6 +41,7 @@ import io.github.rsgarrido.sazanami.online.OnlineProviderThrottle
 import io.github.rsgarrido.sazanami.online.OnlineRestoreReset
 import io.github.rsgarrido.sazanami.online.OnlineSearchCache
 import io.github.rsgarrido.sazanami.online.OperationManagerTemporaryData
+import io.github.rsgarrido.sazanami.online.currentDisclosuresOf
 import io.github.rsgarrido.sazanami.online.lyrics.LrclibFixtures
 import io.github.rsgarrido.sazanami.online.lyrics.LrclibFixtures.array
 import io.github.rsgarrido.sazanami.online.lyrics.LrclibFixtures.record
@@ -109,7 +110,8 @@ class OnlineLyricsSearchControllerTest {
         enabledFeatures = features,
         acknowledgedDisclosureVersion = OnlineDisclosure.CURRENT_VERSION,
         unmeteredOnly = unmeteredOnly,
-        revision = 1L
+        revision = 1L,
+        acknowledgedFeatureDisclosures = currentDisclosuresOf(features)
     )
 
     private class Env(

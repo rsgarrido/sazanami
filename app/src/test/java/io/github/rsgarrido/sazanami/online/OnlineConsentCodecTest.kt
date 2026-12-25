@@ -25,7 +25,8 @@ class OnlineConsentCodecTest {
             enabledFeatures = setOf(OnlineFeature.LYRICS, OnlineFeature.ARTIST_PICTURES),
             acknowledgedDisclosureVersion = 3,
             unmeteredOnly = true,
-            revision = 42L
+            revision = 42L,
+            acknowledgedFeatureDisclosures = mapOf(OnlineFeature.LYRICS to 1, OnlineFeature.METADATA to 2)
         )
         val preferences = mutablePreferencesOf()
         OnlineConsentCodec.encode(record, preferences)
@@ -56,13 +57,35 @@ class OnlineConsentCodecTest {
     }
 
     @Test
+    fun acceptedCategoryDisclosuresThatCannotBeReadCountAsNoneAndNeverAsMore() {
+        val key = stringSetPreferencesKey("online_acknowledged_feature_disclosures")
+        fun decoded(vararg entries: String) =
+            OnlineConsentCodec.decode(mutablePreferencesOf(key to entries.toSet())).acknowledgedFeatureDisclosures
+        assertEquals(mapOf(OnlineFeature.METADATA to 2), decoded("metadata:2"))
+        listOf("metadata", "metadata:", "metadata:two", "metadata:-1", "metadata:2:3", "metadata:99999999999").forEach { entry ->
+            assertEquals(entry, mapOf(OnlineFeature.METADATA to 0), decoded(entry))
+        }
+        assertEquals("The earliest of several", mapOf(OnlineFeature.METADATA to 1), decoded("metadata:2", "metadata:1"))
+        assertEquals(emptyMap<OnlineFeature, Int>(), decoded("future_feature:7", "METADATA:2", "", ":2"))
+    }
+
+    @Test
+    fun aCategoryStoredWithoutItsDisclosureWasTurnedOnWithTheFirstOne() {
+        val record = OnlineConsentCodec.decode(
+            mutablePreferencesOf(stringSetPreferencesKey("online_enabled_features") to setOf("lyrics", "metadata"))
+        )
+        OnlineFeature.entries.forEach { assertEquals(OnlineDisclosure.FIRST_FEATURE_VERSION, record.acknowledgedDisclosureOf(it)) }
+    }
+
+    @Test
     fun wronglyTypedValuesAreRejectedRatherThanInterpreted() {
         val invalid = listOf(
             mutablePreferencesOf(stringPreferencesKey("online_master_enabled") to "true"),
             mutablePreferencesOf(stringPreferencesKey("online_enabled_features") to "lyrics"),
             mutablePreferencesOf(longPreferencesKey("online_acknowledged_disclosure_version") to 1L),
             mutablePreferencesOf(intPreferencesKey("online_unmetered_only") to 1),
-            mutablePreferencesOf(booleanPreferencesKey("online_consent_revision") to true)
+            mutablePreferencesOf(booleanPreferencesKey("online_consent_revision") to true),
+            mutablePreferencesOf(stringPreferencesKey("online_acknowledged_feature_disclosures") to "metadata:2")
         )
         invalid.forEach { preferences ->
             try {

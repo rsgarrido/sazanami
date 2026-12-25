@@ -8,4 +8,6 @@
     <exclude domain="file" path="datastore/GlanceAppWidgetManager.preferences_pb" />
     <!-- Online consent applies only to this installation and must be given again after a restore. -->
     <exclude domain="file" path="datastore/online_features.preferences_pb" />
+    <!-- Earlier versions marked a batch of metadata edits under way here. It says nothing of another installation. -->
+    <exclude domain="sharedpref" path="batch_metadata_recovery.xml" />
 </full-backup-content>

@@ -37,14 +37,17 @@ data class BatchMetadataActions(
 fun rememberBatchMetadataActions(
     state: BatchMetadataOperationState?,
     songs: List<Song>,
-    onBegin: (BatchMetadataPlan, List<Song>, Uri?, Boolean) -> Unit,
+    /** Like the other ways to start something, returns whether it was started. */
+    onBegin: (BatchMetadataPlan, List<Song>, Uri?, Boolean) -> Boolean,
     onConsumePermissionRequest: (String, Int) -> List<Uri>?,
     onPermissionResult: (String, Int, Boolean, String?) -> Unit,
     onCancel: () -> Unit,
-    onRetryFailed: (List<Song>) -> Unit,
-    onContinueUnprocessed: (List<Song>) -> Unit,
-    onRetryRefresh: () -> Unit,
-    onDismiss: () -> Unit
+    onRetryFailed: (List<Song>) -> Boolean,
+    onContinueUnprocessed: (List<Song>) -> Boolean,
+    onRetryRefresh: () -> Boolean,
+    onDismiss: () -> Unit,
+    /** Nothing was started, as another batch of changes to music files is under way. */
+    onNotStarted: () -> Unit
 ): BatchMetadataActions {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -103,17 +106,18 @@ fun rememberBatchMetadataActions(
 
     return BatchMetadataActions(
         apply = { plan ->
-            onBegin(
+            val started = onBegin(
                 plan,
                 songs.toList(),
                 plan.replacementArtworkUri(),
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
             )
+            if (!started) onNotStarted()
         },
         cancel = onCancel,
-        retryFailed = { onRetryFailed(songs.toList()) },
-        continueUnprocessed = { onContinueUnprocessed(songs.toList()) },
-        retryRefresh = onRetryRefresh,
+        retryFailed = { if (!onRetryFailed(songs.toList())) onNotStarted() },
+        continueUnprocessed = { if (!onContinueUnprocessed(songs.toList())) onNotStarted() },
+        retryRefresh = { if (!onRetryRefresh()) onNotStarted() },
         closeResults = onDismiss
     )
 }

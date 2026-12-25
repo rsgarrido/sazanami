@@ -71,8 +71,11 @@ internal fun SongTagEditorEffects(
 }
 
 /** Fails where the system has no such request; it is not asked for there. */
-internal fun mediaStoreWriteRequest(context: Context, song: Song): IntentSenderRequest {
+internal fun mediaStoreWriteRequest(context: Context, song: Song): IntentSenderRequest = mediaStoreWriteRequest(context, listOf(song))
+
+/** One request for exactly the files of [songs], which the user allows or declines together. */
+internal fun mediaStoreWriteRequest(context: Context, songs: List<Song>): IntentSenderRequest {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw UnsupportedOperationException("No write requests")
-    val request = MediaStore.createWriteRequest(context.contentResolver, listOf(song.uri))
+    val request = MediaStore.createWriteRequest(context.contentResolver, songs.map { it.uri })
     return IntentSenderRequest.Builder(request.intentSender).build()
 }

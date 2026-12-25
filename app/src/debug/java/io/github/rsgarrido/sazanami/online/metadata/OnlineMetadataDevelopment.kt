@@ -16,8 +16,11 @@ import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingSearc
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingSearchQuery
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRelease
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseBrowsePage
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseCandidate
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseGroup
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseLabel
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseSearchPage
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseSearchQuery
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseTracks
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseTracksLookup
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzTrack
@@ -55,6 +58,15 @@ internal object OnlineMetadataDevelopment {
  * Releases are listed two at a time, however many are asked for. Include one of these tags in the
  * title to choose a search outcome: `#empty`, `#single`, `#many` (five at a time), `#offline`,
  * `#metered`, `#cooldown`, `#unavailable`, `#rejected`, `#malformed`, `#crash`, `#slow`.
+ *
+ * A search for albums has the same tags, and returns whole releases to match files with:
+ * 1. "Synthetic Album" (four tracks: "Synthetic Track 1-1", "… 1-2", "Synthetic Song", "… 1-4"), its
+ *    vinyl edition, its two-disc edition, and one in another order with a bonus track;
+ * 2. a compilation with another artist for each track;
+ * 3. two discs with a repeated title and a repeated recording, and another two-disc release;
+ * 4. one that states little of its tracks, and a length that does not match "Synthetic Song";
+ * 5. one of 495 tracks on five discs;
+ * 6. the unusable ones: answered with another release, deleted, malformed, and very slow.
  */
 internal object SyntheticOnlineMetadataSource : OnlineMetadataSource {
     override val sourceId: String = OnlineMetadataFeatureAvailability.SYNTHETIC_SOURCE_ID
@@ -65,6 +77,10 @@ internal object SyntheticOnlineMetadataSource : OnlineMetadataSource {
     private const val SLOW_LATENCY_MILLIS = 8_000L
     private const val RELEASES_PER_PAGE = 2
     private const val MANY_PER_PAGE = 5
+
+    /** On one disc, so that no two tracks have the same identifier. */
+    private const val MOST_TRACKS = 99
+    private const val REPEATED_RECORDING = 190_001
 
     internal const val TITLE = "Synthetic Song"
     internal const val ARTIST = "Synthetic Artist"
@@ -96,8 +112,24 @@ internal object SyntheticOnlineMetadataSource : OnlineMetadataSource {
         recording(9, TITLE, artist, 213_500L, "synthetic releases that cannot be used")
     )
 
-    /** One disc or side pair; [number] is how it prints a position. */
-    private class Disc(val format: String?, val tracks: Int, val title: String? = null, val number: (Int) -> String = { it.toString() })
+    /** A track of a release that only a search for albums lists. Places of one [recording] share it. */
+    private class Listed(
+        val title: String,
+        val lengthMillis: Long?,
+        val credit: MusicBrainzArtistCredit? = artist,
+        val recording: Int? = null
+    )
+
+    /** One disc or side pair; [number] is how it prints a position. The tracks are made up unless [listed]. */
+    private class Disc(
+        val format: String?,
+        val tracks: Int,
+        val title: String? = null,
+        val number: (Int) -> String = { it.toString() },
+        val listed: List<Listed> = emptyList()
+    ) {
+        constructor(format: String?, vararg listed: Listed) : this(format, listed.size, listed = listed.toList())
+    }
 
     /** Where a recording is on a release, and how the release presents it if not as the recording does. */
     private class Place(
@@ -168,8 +200,67 @@ internal object SyntheticOnlineMetadataSource : OnlineMetadataSource {
         unusable(13, "synthetic release without the recording"),
         unusable(14, "synthetic release that was deleted"),
         unusable(15, "synthetic malformed release"),
-        unusable(16, "synthetic very slow release")
+        unusable(16, "synthetic very slow release"),
+        Edition(
+            17, "Synthetic Strangers", various, "2012", 17, type("Album", "Compilation", first = "2012"),
+            listOf(
+                Disc(
+                    "CD",
+                    Listed("Synthetic Morning", 201_000L, credit("Synthetic Duo")),
+                    Listed("Synthetic Noon", 187_000L, credit("Synthetic Trio", " feat. ", "Synthetic Guest")),
+                    Listed(TITLE, 199_000L, credit("Synthetic Namesake")),
+                    Listed("Synthetic Evening", 240_000L, credit("Synthetic Choir")),
+                    Listed("Synthetic Night (live)", 305_000L)
+                )
+            ),
+            places = emptyList()
+        ),
+        Edition(
+            18, "$ALBUM (Synthetic Tour Edition)", artist, "1999-06", 1, studioAlbum,
+            listOf(
+                Disc(
+                    "CD",
+                    Listed("Synthetic Track 1-2", 180_000L),
+                    Listed("Synthetic Track 1-1", 180_000L),
+                    Listed(TITLE, 213_000L),
+                    Listed("Synthetic Track 1-4", 180_000L),
+                    Listed("Synthetic Encore", 150_000L)
+                )
+            ),
+            places = emptyList(), disambiguation = "synthetic edition in another order, with a bonus track"
+        ),
+        Edition(
+            19, "Synthetic Variations", artist, "2009-02-01", 19, type("Album", first = "2009-02-01"),
+            listOf(
+                Disc(
+                    "CD",
+                    Listed("Synthetic Theme", 120_000L, recording = REPEATED_RECORDING),
+                    Listed("Synthetic Interlude", 61_000L),
+                    Listed("Synthetic Variation", 240_000L),
+                    Listed("Synthetic Interlude", 61_500L)
+                ),
+                Disc(
+                    "CD",
+                    Listed("Synthetic Theme", 120_000L, recording = REPEATED_RECORDING),
+                    Listed("Synthetic Interlude", 62_000L),
+                    Listed("Synthetic Theme (reprise)", 75_000L)
+                )
+            ),
+            places = emptyList()
+        ),
+        Edition(
+            20, "Synthetic Outline", null, null, 20, null,
+            listOf(Disc(null, Listed(TITLE, 480_000L), Listed("Synthetic Refrain", null, credit = null), Listed("[unknown]", null, credit = null))),
+            places = emptyList(), country = null, status = null, labels = emptyList()
+        ),
+        Edition(
+            21, "Synthetic Complete Works", artist, "2020-12", 21, type("Album", "Compilation", first = "2020-12"),
+            List(5) { Disc("CD", MOST_TRACKS) }, places = emptyList(), disambiguation = "synthetic large box"
+        )
     )
+
+    /** What a search for albums lists, the best match first. */
+    private val albums: List<Edition> = listOf(1, 2, 3, 18, 17, 19, 7, 20, 21, 12, 14, 15, 16).map { index -> editions.single { it.index == index } }
 
     private fun unusable(index: Int, description: String) = Edition(
         index, "Synthetic Trouble", artist, "2020", 12, type("Album", first = "2020"), listOf(Disc("CD", 2)),
@@ -202,6 +293,27 @@ internal object SyntheticOnlineMetadataSource : OnlineMetadataSource {
         }
         return OnlineCatalogResult.Found(
             MusicBrainzRecordingSearchPage(candidates, matching.size, nextOffset(offset, page.size, matching.size), skippedRecords = 0)
+        )
+    }
+
+    override suspend fun findReleases(
+        operation: OnlineOperationScope,
+        query: MusicBrainzReleaseSearchQuery,
+        offset: Int
+    ): OnlineCatalogResult<MusicBrainzReleaseSearchPage> {
+        val text = query.title
+        request(operation, text)?.let { return OnlineCatalogResult.Failed(it) }
+        val matching = when {
+            tag(text, "empty") -> emptyList()
+            tag(text, "single") -> albums.take(1)
+            else -> albums
+        }
+        val page = matching.drop(offset).take(if (tag(text, "many")) minOf(MANY_PER_PAGE, query.limit) else query.limit)
+        val candidates = page.map { MusicBrainzReleaseCandidate(release(it), score = 100 - albums.indexOf(it)) }
+        return OnlineCatalogResult.Found(
+            MusicBrainzReleaseSearchPage(
+                candidates, matching.size, skippedRecords = 0, truncated = false, nextOffset = nextOffset(offset, page.size, matching.size)
+            )
         )
     }
 
@@ -278,9 +390,12 @@ internal object SyntheticOnlineMetadataSource : OnlineMetadataSource {
 
     private fun track(edition: Edition, medium: Int, disc: Disc, position: Int): MusicBrainzTrack {
         val place = edition.places.firstOrNull { it.medium == medium && it.position == position }
+        // The rest of the release, which no search for recordings lists.
+        val ownRecording = edition.index * 10_000 + medium * 100 + position
+        val listed = disc.listed.getOrNull(position - 1)
         val played = place?.let { recordings[it.recording - 1] }
-            // The rest of the release, which no search lists.
-            ?: recording(edition.index * 10_000 + medium * 100 + position, "Synthetic Track $medium-$position", edition.credit, 180_000L)
+            ?: listed?.let { recording(it.recording ?: ownRecording, it.title, it.credit, it.lengthMillis) }
+            ?: recording(ownRecording, "Synthetic Track $medium-$position", edition.credit, 180_000L)
         return MusicBrainzTrack(
             id = trackId(edition.index, medium, position),
             kind = MusicBrainzTrackKind.REGULAR,

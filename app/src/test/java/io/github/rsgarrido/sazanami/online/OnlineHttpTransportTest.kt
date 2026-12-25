@@ -40,7 +40,8 @@ class OnlineHttpTransportTest {
         enabledFeatures = features.toSet(),
         acknowledgedDisclosureVersion = current,
         unmeteredOnly = unmeteredOnly,
-        revision = 1L
+        revision = 1L,
+        acknowledgedFeatureDisclosures = currentDisclosuresOf(features.asIterable())
     )
 
     private fun request(

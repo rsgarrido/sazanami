@@ -122,6 +122,20 @@ class OnlineConsentPersistenceTest {
         }
     }
 
+    @Test fun whichDisclosureOfACategoryWasAcceptedPersistsAcrossRestarts() = runBlocking {
+        val fileName = uniqueFile("online_category_disclosure")
+        withPolicy(fileName) { policy ->
+            assertApplied(policy.enableOnlineFeatures(current))
+            assertApplied(policy.setFeatureEnabled(OnlineFeature.METADATA, true))
+        }
+        withPolicy(fileName) { policy ->
+            val state = policy.access.value
+            assertEquals(OnlineFeature.METADATA.disclosureVersion, state.consent.record.acknowledgedDisclosureOf(OnlineFeature.METADATA))
+            assertFalse(state.needsRenewedConsent(OnlineFeature.METADATA))
+            assertNotNull(policy.authorize(OnlineFeature.METADATA))
+        }
+    }
+
     @Test fun resetPersistsDeniedDefaults() = runBlocking {
         val fileName = uniqueFile("online_reset")
         val revisionBeforeReset = withPolicy(fileName) { policy ->

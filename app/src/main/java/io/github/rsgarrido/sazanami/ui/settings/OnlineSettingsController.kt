@@ -115,9 +115,10 @@ internal object OnlineFeatureSettingsCatalog {
 }
 
 /**
- * The MusicBrainz song metadata disclosure. The category has never been grantable before this
- * disclosure existed, so it applies to every grant; the general disclosure version is unaffected
- * because what it describes has not changed.
+ * The MusicBrainz song metadata disclosure, in the version [OnlineFeature.METADATA] names. Its first
+ * version was about the song in the tag editor alone; whoever accepted that one is asked again before
+ * albums and selected songs are looked up. The general disclosure version, and with it every other
+ * category, is unaffected because what it describes has not changed.
  */
 internal object OnlineMetadataDisclosure {
     val content = OnlineFeatureDisclosure(
@@ -126,6 +127,7 @@ internal object OnlineMetadataDisclosure {
             R.string.online_metadata_disclosure_provider,
             R.string.online_metadata_disclosure_user_initiated,
             R.string.online_metadata_disclosure_sent,
+            R.string.online_metadata_disclosure_albums,
             R.string.online_metadata_disclosure_connection,
             R.string.online_metadata_disclosure_not_uploaded,
             R.string.online_metadata_disclosure_provider_policies,
@@ -231,7 +233,9 @@ internal enum class OnlineTemporaryDataResult { CLEARED, FAILED }
 internal data class OnlineFeatureSettingState(
     val setting: OnlineFeatureSetting,
     val enabled: Boolean,
-    val saving: Boolean
+    val saving: Boolean,
+    /** Off because it does more now than was agreed to; its current disclosure has to be accepted. */
+    val renewalRequired: Boolean = false
 )
 
 /**
@@ -495,7 +499,8 @@ internal class OnlineSettingsController(
                 OnlineFeatureSettingState(
                     setting = setting,
                     enabled = access.isAuthorized(setting.feature),
-                    saving = setting.feature in requests.featureRequests
+                    saving = setting.feature in requests.featureRequests,
+                    renewalRequired = access.needsRenewedConsent(setting.feature)
                 )
             },
             failure = requests.failure,

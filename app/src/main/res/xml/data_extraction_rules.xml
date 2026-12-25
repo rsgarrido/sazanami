@@ -2,12 +2,14 @@
 <data-extraction-rules>
     <!-- Permission outcomes apply only to the installation where Android reported them. -->
     <!-- Online consent applies only to this installation and must be given again after a restore. -->
+    <!-- Earlier versions marked a batch of metadata edits under way. It says nothing of another installation. -->
     <cloud-backup>
         <exclude domain="sharedpref" path="installation_media_access_permissions.xml" />
         <exclude domain="sharedpref" path="media_access_permissions.xml" />
         <exclude domain="sharedpref" path="now_playing_widget_snapshot.xml" />
         <exclude domain="file" path="datastore/GlanceAppWidgetManager.preferences_pb" />
         <exclude domain="file" path="datastore/online_features.preferences_pb" />
+        <exclude domain="sharedpref" path="batch_metadata_recovery.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="installation_media_access_permissions.xml" />
@@ -15,5 +17,6 @@
         <exclude domain="sharedpref" path="now_playing_widget_snapshot.xml" />
         <exclude domain="file" path="datastore/GlanceAppWidgetManager.preferences_pb" />
         <exclude domain="file" path="datastore/online_features.preferences_pb" />
+        <exclude domain="sharedpref" path="batch_metadata_recovery.xml" />
     </device-transfer>
 </data-extraction-rules>

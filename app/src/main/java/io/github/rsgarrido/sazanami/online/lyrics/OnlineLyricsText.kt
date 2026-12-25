@@ -148,8 +148,8 @@ internal object OnlineLyricsText {
     sealed class Descriptor {
         class Featuring(val names: List<String>) : Descriptor()
 
-        /** An empty set is a neutral descriptor such as "Album Version". */
-        class Version(val versions: Set<OnlineLyricsRecordingVersion>) : Descriptor()
+        /** An empty set is a neutral descriptor such as "Album Version". [text] is the whole descriptor. */
+        class Version(val versions: Set<OnlineLyricsRecordingVersion>, val text: String) : Descriptor()
 
         /** Ordinary title text, such as "(Part 1)" or "(I Can't Get No)". */
         data object Other : Descriptor()
@@ -186,7 +186,7 @@ internal object OnlineLyricsText {
         featuring.matchEntire(inner)?.let { match ->
             return Descriptor.Featuring(splitCredits(match.groupValues[1]))
         }
-        if (neutral.matches(inner)) return Descriptor.Version(emptySet())
+        if (neutral.matches(inner)) return Descriptor.Version(emptySet(), inner)
         val versions = buildSet {
             if (live.containsMatchIn(inner)) add(OnlineLyricsRecordingVersion.LIVE)
             if (acoustic.containsMatchIn(inner)) add(OnlineLyricsRecordingVersion.ACOUSTIC)
@@ -202,7 +202,7 @@ internal object OnlineLyricsText {
             }
             if (isEmpty() && alternate.containsMatchIn(inner)) add(OnlineLyricsRecordingVersion.ALTERNATE)
         }
-        return if (versions.isEmpty()) Descriptor.Other else Descriptor.Version(versions)
+        return if (versions.isEmpty()) Descriptor.Other else Descriptor.Version(versions, inner)
     }
 
     // --- Titles ---
@@ -214,7 +214,12 @@ internal object OnlineLyricsText {
         val core: String,
         val versions: Set<OnlineLyricsRecordingVersion>,
         /** Canonical names credited as featured in the title. */
-        val featured: List<String>
+        val featured: List<String>,
+        /**
+         * The descriptors [versions] were read from, neutral ones included. They say more than that:
+         * whose remix it is, or where it was played.
+         */
+        val descriptors: List<Descriptor.Version> = emptyList()
     )
 
     private val inlineFeaturing = Regex("\\s(?:feat\\.?|ft\\.?|featuring)\\s+(.+)$")
@@ -223,10 +228,14 @@ internal object OnlineLyricsText {
         val text = canonical(raw)
         val versions = mutableSetOf<OnlineLyricsRecordingVersion>()
         val featured = mutableListOf<String>()
+        val descriptors = mutableListOf<Descriptor.Version>()
         fun record(descriptor: Descriptor) {
             when (descriptor) {
                 is Descriptor.Featuring -> featured += descriptor.names
-                is Descriptor.Version -> versions += descriptor.versions
+                is Descriptor.Version -> {
+                    versions += descriptor.versions
+                    descriptors += descriptor
+                }
                 Descriptor.Other -> Unit
             }
         }
@@ -258,7 +267,7 @@ internal object OnlineLyricsText {
         }
         // Descriptors alone do not make a title: "(Live)" as a whole title is the title.
         if (base.isEmpty()) return ParsedTitle(text, text, emptySet(), emptyList())
-        return ParsedTitle(base, withoutSegments(base).ifEmpty { base }, versions, featured)
+        return ParsedTitle(base, withoutSegments(base).ifEmpty { base }, versions, featured, descriptors)
     }
 
     // --- Artists ---

@@ -17,6 +17,7 @@
     <string name="online_settings_turning_off">Desactivando…</string>
     <string name="online_settings_load_failed">No se pudieron cargar tus ajustes en línea. Las funciones en línea siguen desactivadas.</string>
     <string name="online_settings_disclosure_changed">La información de privacidad cambió. Revísala para volver a activar las funciones en línea.</string>
+    <string name="online_settings_feature_disclosure_changed">Esta función hace más que cuando la activaste, y su información de privacidad cambió. Vuelve a activarla para revisarla.</string>
     <string name="online_settings_enable_failed">No se pudieron activar las funciones en línea. Inténtalo de nuevo.</string>
     <string name="online_settings_disable_not_saved">Las funciones en línea están desactivadas por ahora, pero no se pudo guardar el cambio. Podrían volver a activarse la próxima vez que se inicie Sazanami.</string>
     <string name="online_settings_retry_save">Intentar guardar de nuevo</string>

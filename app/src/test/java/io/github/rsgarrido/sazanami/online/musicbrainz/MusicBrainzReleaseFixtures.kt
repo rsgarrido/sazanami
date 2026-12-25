@@ -50,6 +50,6 @@ internal object MusicBrainzReleaseFixtures {
     fun medium(position: Int = 1, format: String? = "CD", tracks: Int? = 12): String =
         "{\"position\":$position,\"format\":${quoted(format)},\"disc-count\":7,\"track-count\":$tracks}"
 
-    fun search(vararg releases: String, count: Int = releases.size): String =
-        "{\"created\":\"2026-12-20T00:00:00.000Z\",\"count\":$count,\"offset\":0,\"releases\":[${releases.joinToString(",")}]}"
+    fun search(vararg releases: String, count: Int = releases.size, offset: Int = 0): String =
+        "{\"created\":\"2026-12-20T00:00:00.000Z\",\"count\":$count,\"offset\":$offset,\"releases\":[${releases.joinToString(",")}]}"
 }

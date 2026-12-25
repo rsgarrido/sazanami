@@ -577,7 +577,8 @@ class OnlineMetadataSearchScreenTest {
     private fun policy(metadata: Boolean): OnlineAccessPolicy {
         val record = OnlineConsentRecord(
             masterEnabled = true, enabledFeatures = if (metadata) setOf(OnlineFeature.METADATA) else emptySet(),
-            acknowledgedDisclosureVersion = OnlineDisclosure.CURRENT_VERSION, revision = 1L
+            acknowledgedDisclosureVersion = OnlineDisclosure.CURRENT_VERSION, revision = 1L,
+            acknowledgedFeatureDisclosures = mapOf(OnlineFeature.METADATA to OnlineFeature.METADATA.disclosureVersion)
         )
         return OnlineAccessPolicy(MemoryConsent(record), scope).also { runBlocking { withTimeout(5_000) { it.awaitLoadAttempt() } } }
     }

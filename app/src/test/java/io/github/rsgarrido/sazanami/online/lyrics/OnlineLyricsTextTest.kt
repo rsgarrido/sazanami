@@ -120,6 +120,17 @@ class OnlineLyricsTextTest {
         }
     }
 
+    @Test fun recognizedDescriptorsAreKeptAsTheyAreWritten() {
+        fun descriptors(title: String) = OnlineLyricsText.parseTitle(title).descriptors.map { it.text to it.versions }
+        assertEquals(
+            listOf("live at the harbor" to setOf(LIVE), "2011 remaster" to setOf(REMASTER)),
+            descriptors("Song (Part 1) (Live at the Harbor) [feat. Guest] - 2011 Remaster")
+        )
+        val neutral = listOf("clean version" to emptySet<OnlineLyricsRecordingVersion>())
+        assertEquals("Neutral ones as well", neutral, descriptors("Song (Clean Version)"))
+        assertEquals("The title itself", emptyList<Pair<String, Set<OnlineLyricsRecordingVersion>>>(), descriptors("(Live)"))
+    }
+
     @Test fun featuringCreditsLeaveTheTitle() {
         listOf("Song (feat. Guest)", "Song [ft. Guest]", "Song (Featuring Guest)", "Song feat. Guest").forEach {
             val parsed = OnlineLyricsText.parseTitle(it)

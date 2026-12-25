@@ -1,12 +1,18 @@
 package io.github.rsgarrido.sazanami.controller
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.Process
 import io.github.rsgarrido.sazanami.data.ArtworkMetadataFileWriter
 import io.github.rsgarrido.sazanami.data.BatchArtworkPreparer
 import io.github.rsgarrido.sazanami.data.BatchCapabilityReader
+import io.github.rsgarrido.sazanami.data.BatchInterruptionStore
 import io.github.rsgarrido.sazanami.data.BatchMetadataExecutor
 import io.github.rsgarrido.sazanami.data.BatchMetadataOperationController
+import io.github.rsgarrido.sazanami.data.BatchMetadataSlot
 import io.github.rsgarrido.sazanami.data.BatchPlanExecutor
 import io.github.rsgarrido.sazanami.data.BatchSuccessfulTargetRefresher
 import io.github.rsgarrido.sazanami.data.BatchSuccessfulTargetScanner
@@ -15,10 +21,10 @@ import io.github.rsgarrido.sazanami.data.EditableSongTags
 import io.github.rsgarrido.sazanami.data.EmbeddedLyricsRecovery
 import io.github.rsgarrido.sazanami.data.ExplicitPatchFailureKind
 import io.github.rsgarrido.sazanami.data.FavoritesRepository
+import io.github.rsgarrido.sazanami.data.FileBatchInterruptionStore
 import io.github.rsgarrido.sazanami.data.LibraryBatchTargetResolver
 import io.github.rsgarrido.sazanami.data.ListeningHistoryRepository
 import io.github.rsgarrido.sazanami.data.PlaylistsRepository
-import io.github.rsgarrido.sazanami.data.PreferencesBatchInterruptionStore
 import io.github.rsgarrido.sazanami.data.ReviewedSongTags
 import io.github.rsgarrido.sazanami.data.SettledWritePublisher
 import io.github.rsgarrido.sazanami.data.ShownLibrary
@@ -89,6 +95,12 @@ internal class MetadataEdits private constructor(private val context: Context) {
 
     val songSaves = SongTagSaves(scope)
 
+    /** Held by the one batch under way in this process, be it of the batch editor or of metadata found online. */
+    val batchSlot = BatchMetadataSlot()
+
+    /** Marks that batch, for the batch editor to tell of when the process ends before it does. */
+    val batchInterruptions: BatchInterruptionStore = FileBatchInterruptionStore(context)
+
     private val batchExecutor = BatchMetadataExecutor(
         resolver = LibraryBatchTargetResolver(),
         capabilityReader = BatchCapabilityReader { song -> repository.readTags(song).capabilities },
@@ -116,7 +128,8 @@ internal class MetadataEdits private constructor(private val context: Context) {
         },
         scanner = BatchSuccessfulTargetScanner { songs -> publisher.scan(songs) },
         refresher = BatchSuccessfulTargetRefresher { songs -> publisher.refresh(songs) },
-        interruptionStore = PreferencesBatchInterruptionStore(context)
+        interruptionStore = batchInterruptions,
+        slot = batchSlot
     )
 
     /** What the single-track editor shows of [song], and why it cannot be edited, if so. Blocking. */
@@ -126,6 +139,14 @@ internal class MetadataEdits private constructor(private val context: Context) {
     /** Blocking. */
     fun writeSong(song: Song, editedTags: EditableSongTags, artworkUri: Uri?, reviewed: ReviewedSongTags): TagEditorResult =
         repository.writeTagsAndArtwork(context, song, editedTags, artworkUri, reviewed)
+
+    /**
+     * Whether the system has to be asked before the app may change [song]'s file. It is not where it
+     * granted that to this app already. That says nothing of the write itself, which can still be refused.
+     */
+    fun needsWriteAccess(song: Song): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        context.checkUriPermission(song.uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION) !=
+        PackageManager.PERMISSION_GRANTED
 
     fun attach(library: ShownLibrary) = publisher.attach(library)
 

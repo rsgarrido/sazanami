@@ -21,8 +21,11 @@ import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingSearc
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingSearchQuery
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRelease
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseBrowsePage
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseCandidate
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseGroup
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseLabel
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseSearchPage
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseSearchQuery
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseTracks
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseTracksLookup
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzTrack
@@ -64,6 +67,13 @@ internal object OnlineMetadataFixtures {
 
     fun releases(vararg numbers: Int, total: Int = numbers.size, next: Int? = null) =
         OnlineCatalogResult.Found(MusicBrainzReleaseBrowsePage(numbers.map { release(it) }, total, next, skippedRecords = 0))
+
+    /** Releases found by a search for an album. */
+    fun albums(vararg numbers: Int, total: Int = numbers.size, next: Int? = null) = OnlineCatalogResult.Found(
+        MusicBrainzReleaseSearchPage(
+            numbers.map { MusicBrainzReleaseCandidate(release(it), score = 100) }, total, skippedRecords = 0, truncated = false, nextOffset = next
+        )
+    )
 
     fun track(
         number: Int = 1,
@@ -115,6 +125,10 @@ internal class FakeOnlineMetadataSource(
 ) : OnlineMetadataSource {
     val calls = CopyOnWriteArrayList<String>()
     val queries = CopyOnWriteArrayList<MusicBrainzRecordingSearchQuery>()
+    val albumQueries = CopyOnWriteArrayList<MusicBrainzReleaseSearchQuery>()
+
+    @Volatile var searchAlbums: suspend (MusicBrainzReleaseSearchQuery, Int) -> OnlineCatalogResult<MusicBrainzReleaseSearchPage> =
+        { _, _ -> OnlineMetadataFixtures.albums(1, 2) }
 
     @Volatile var search: suspend (MusicBrainzRecordingSearchQuery, Int) -> OnlineCatalogResult<MusicBrainzRecordingSearchPage> =
         { _, _ -> OnlineMetadataFixtures.recordings(1, 2) }
@@ -134,6 +148,13 @@ internal class FakeOnlineMetadataSource(
         calls += "search $offset"
         queries += query
         return search(query, offset)
+    }
+
+    override suspend fun findReleases(operation: OnlineOperationScope, query: MusicBrainzReleaseSearchQuery, offset: Int):
+        OnlineCatalogResult<MusicBrainzReleaseSearchPage> {
+        calls += "albums $offset"
+        albumQueries += query
+        return searchAlbums(query, offset)
     }
 
     override suspend fun releasesOf(operation: OnlineOperationScope, recording: MusicBrainzId, offset: Int):

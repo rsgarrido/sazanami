@@ -412,6 +412,38 @@ class LibraryActionSheetTargetTest {
         assertEquals(1, opened)
     }
 
+    @Test
+    fun findingMetadataOnlineIsOfferedForAnAlbumOnlyWhereAvailableAndStartsNothingByItself() {
+        val noOp: (String, List<Song>) -> Unit = { _, _ -> }
+        fun target(onFind: (() -> Unit)?) = albumActionSheetTarget(
+            albumTitle = "Album",
+            subtitle = "Artist",
+            artworkUri = null,
+            albumSongs = listOf(testSong()),
+            onPlayClick = noOp,
+            onShuffleClick = noOp,
+            onPlayNextClick = noOp,
+            onAddToQueueClick = noOp,
+            onAddToPlaylistClick = noOp,
+            onEditMetadataClick = {},
+            resolveString = ::testActionString,
+            resolveArtworkDescription = { "Album art for $it" },
+            onManageArtworkClick = {},
+            onFindMetadataClick = onFind
+        )
+
+        assertTrue(target(null).actions.none { it.id == LibraryActionId.FIND_METADATA_ONLINE })
+
+        var opened = 0
+        val actions = target { opened++ }.actions
+        val find = actions.single { it.id == LibraryActionId.FIND_METADATA_ONLINE }
+        assertEquals("Find metadata online", find.label)
+        assertFalse(find.isDestructive)
+        assertEquals("Opening the menu opens no search", 0, opened)
+        find.onClick()
+        assertEquals(1, opened)
+    }
+
     private fun testActionString(id: Int): String = when (id) {
         R.string.playlist_play -> "Play"
         R.string.playlist_shuffle -> "Shuffle"
@@ -427,6 +459,7 @@ class LibraryActionSheetTargetTest {
         R.string.artist_picture_info -> "Picture info"
         R.string.library_album_edit_metadata -> "Edit album metadata"
         R.string.album_artwork_manage -> "Manage artwork"
+        R.string.online_metadata_find -> "Find metadata online"
         else -> error("Unexpected resource: $id")
     }
 

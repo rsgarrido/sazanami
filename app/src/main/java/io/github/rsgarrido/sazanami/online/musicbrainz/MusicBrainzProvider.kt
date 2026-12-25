@@ -61,10 +61,16 @@ object MusicBrainzProvider {
     /** One release with every track, each with its recording and credits. A larger one is refused. */
     const val MAX_TRACKS_RESPONSE_BYTES = 3L * 1024L * 1024L
 
-    /** Consent to one of these features covers only its own kind of request, never the others'. */
+    /** Consent to one of these features covers only its own kinds of request, never the others'. */
     internal val ARTIST_FEATURES: Set<OnlineFeature> = setOf(OnlineFeature.ARTIST_PICTURES)
     internal val RELEASE_FEATURES: Set<OnlineFeature> = setOf(OnlineFeature.ALBUM_ARTWORK)
     internal val METADATA_FEATURES: Set<OnlineFeature> = setOf(OnlineFeature.METADATA)
+
+    /**
+     * Finding an album is part of both, and a request of its own for each: it is made for, and
+     * authorized by, the one feature the user started it from.
+     */
+    internal val RELEASE_SEARCH_FEATURES: Set<OnlineFeature> = RELEASE_FEATURES + METADATA_FEATURES
 
     /** Every feature using MusicBrainz; they all share this descriptor's rate limit. */
     internal val FEATURES: Set<OnlineFeature> = ARTIST_FEATURES + RELEASE_FEATURES + METADATA_FEATURES
@@ -131,6 +137,7 @@ object MusicBrainzProvider {
     internal val artistEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to ARTIST_PATHS))
     internal val releaseEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to RELEASE_PATHS))
     internal val recordingSearchEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to RECORDING_PATHS))
-    internal val releaseBrowseEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to setOf(RELEASE_PATH)))
+    /** Lists of releases for metadata, whether searched for or those of a recording; no lookup. */
+    internal val releaseListEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to setOf(RELEASE_PATH)))
     internal val releaseTracksEndpoints = descriptor.endpointPolicy.narrowedTo(mapOf(HOST to setOf("$RELEASE_PATH/")))
 }

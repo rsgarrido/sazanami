@@ -65,3 +65,7 @@ internal class FakeOnlineConsentPersistence(
     @Synchronized
     private fun takeFailure(): Exception? = nextWriteFailure.also { nextWriteFailure = null }
 }
+
+/** What is stored for [features] that were turned on with the disclosures this version of the app shows. */
+internal fun currentDisclosuresOf(features: Iterable<OnlineFeature>): Map<OnlineFeature, Int> =
+    features.associateWith { it.disclosureVersion }

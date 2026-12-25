@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Opening the search for an album or for selected songs. -->
+    <string name="online_metadata_batch_unsaved">Save or discard your changes in the metadata editor first. Nothing was opened.</string>
+    <string name="online_metadata_batch_too_many">Too many songs at once. Select up to 500 songs.</string>
+    <string name="online_metadata_batch_open_failed">These songs can\'t be looked up right now. They may have changed in your library, or online metadata may have been turned off.</string>
+
+    <!-- The dialog itself, and leaving it. -->
+    <string name="online_metadata_batch_synthetic">Synthetic test data</string>
+    <string name="online_metadata_batch_hide">Close and continue in the background</string>
+    <string name="online_metadata_batch_discard_title">Discard your choices?</string>
+    <string name="online_metadata_batch_discard_body">The tracks you chose and the values you selected here are discarded. No music file is changed.</string>
+    <string name="online_metadata_batch_discard_others_body">What you chose for your other albums is discarded. The files of this batch aren\'t affected.</string>
+    <string name="online_metadata_batch_discard">Discard</string>
+    <string name="online_metadata_batch_keep">Keep them</string>
+
+    <!-- Albums. -->
+    <string name="online_metadata_batch_choose_album">Choose an album to find its release.</string>
+    <string name="online_metadata_batch_groups_hint">Your songs are from several albums. Each album has its own search and its own release, and nothing is searched until you start it there.</string>
+    <string name="online_metadata_batch_back_to_albums">Back to albums</string>
+    <string name="online_metadata_batch_group_reading">Reading files…</string>
+    <string name="online_metadata_batch_group_unresolved">No release chosen</string>
+    <string name="online_metadata_batch_group_incomplete">Incomplete</string>
+    <string name="online_metadata_batch_group_ready">Ready to select</string>
+    <string name="online_metadata_batch_group_written">Written</string>
+    <string name="online_metadata_batch_group_release">Release: %1$s</string>
+    <string name="online_metadata_batch_looked_up">Looked up on its own</string>
+
+    <!-- Finding the release of one album. -->
+    <string name="online_metadata_batch_query_album">Album title</string>
+    <string name="online_metadata_batch_query_artist">Artist (optional)</string>
+    <string name="online_metadata_batch_query_missing">Enter the album title to search.</string>
+    <string name="online_metadata_batch_reading">Reading the music files…</string>
+    <string name="online_metadata_batch_none_readable">None of these music files can be read, so there is nothing to compare with.</string>
+    <string name="online_metadata_batch_nothing_left">Nothing is left to do for this album.</string>
+    <string name="online_metadata_batch_idle">Check the album title and the artist, then search. Nothing is sent until you do.</string>
+    <string name="online_metadata_batch_searching">Searching releases…</string>
+    <string name="online_metadata_batch_no_releases">No releases found. Try another spelling, or search without the artist.</string>
+    <string name="online_metadata_batch_choose_release_hint">Each edition of an album is listed on its own, and none is chosen for you. Choose the one your files come from.</string>
+
+    <!-- Matching songs with the tracks of the release. -->
+    <string name="online_metadata_batch_all_matched">Every song has a track. Check them, then compare.</string>
+    <string name="online_metadata_batch_match_hint">Strong matches are only suggested. Songs without a track are left out.</string>
+    <string name="online_metadata_batch_tracks_incomplete">Not every track of this release is listed, so some of your songs may be on it even if no track is shown for them.</string>
+    <string name="online_metadata_batch_accept_strong_note">Ambiguous and conflicting songs stay as they are.</string>
+    <string name="online_metadata_batch_track_suggested">Strong match, suggested</string>
+    <string name="online_metadata_batch_track_confirmed">Track chosen by you</string>
+    <string name="online_metadata_batch_track_confirmed_conflict">Chosen by you despite a conflict</string>
+    <string name="online_metadata_batch_track_ambiguous">Ambiguous, needs your choice</string>
+    <string name="online_metadata_batch_track_conflict">Conflicting evidence</string>
+    <string name="online_metadata_batch_track_unmatched">No matching track</string>
+    <string name="online_metadata_batch_track_cleared">Suggestion cleared, left out</string>
+    <string name="online_metadata_batch_several_places">Several tracks fit equally well.</string>
+    <string name="online_metadata_batch_several_files">Another of your songs fits the same track equally well.</string>
+    <string name="online_metadata_batch_little_evidence">Too little agrees to suggest a track.</string>
+    <string name="online_metadata_batch_closest">Closest track, not assigned:</string>
+    <string name="online_metadata_batch_agrees">Matches: %1$s</string>
+    <string name="online_metadata_batch_unclear">Unclear: %1$s</string>
+    <string name="online_metadata_batch_differs">Conflicts: %1$s</string>
+    <string name="online_metadata_batch_signal_title">title</string>
+    <string name="online_metadata_batch_signal_artist">artist</string>
+    <string name="online_metadata_batch_signal_place">track and disc number</string>
+    <string name="online_metadata_batch_signal_length">length</string>
+    <string name="online_metadata_batch_track_number">Track %1$d</string>
+    <string name="online_metadata_batch_accept">Accept</string>
+    <string name="online_metadata_batch_choose_track">Choose track</string>
+    <string name="online_metadata_batch_change_track">Change track</string>
+    <string name="online_metadata_batch_clear_track">Clear</string>
+    <string name="online_metadata_batch_look_up">Look up this song</string>
+    <string name="online_metadata_batch_action_for">%1$s: %2$s</string>
+    <string name="online_metadata_batch_back_to_matches">Back to matches</string>
+    <string name="online_metadata_batch_choose_track_for">Choose the track for</string>
+    <string name="online_metadata_batch_closest_tracks">Closest tracks</string>
+    <string name="online_metadata_batch_other_tracks">Other tracks</string>
+    <string name="online_metadata_batch_taken_by">Assigned to: %1$s</string>
+    <string name="online_metadata_batch_taken_title">This track is already assigned</string>
+    <string name="online_metadata_batch_taken_body">It is assigned to “%1$s”, which is left without a track if you assign it to this song.</string>
+    <string name="online_metadata_batch_take">Assign to this song</string>
+    <string name="online_metadata_batch_left_out">Left out</string>
+    <string name="online_metadata_batch_file_without_track">No track is assigned, so nothing is compared or written.</string>
+    <string name="online_metadata_batch_file_missing">The music file couldn\'t be found.</string>
+    <string name="online_metadata_batch_file_unreadable">The file\'s metadata can\'t be read.</string>
+    <string name="online_metadata_batch_file_changed">The file changed since this search was opened. Close the search and open it again to include it.</string>
+    <string name="online_metadata_batch_file_written">Already written from this search.</string>
+
+    <!-- One song looked up on its own. -->
+    <string name="online_metadata_batch_back_to_songs">Back to songs</string>
+    <string name="online_metadata_batch_lookup_hint">These are the values of the chosen track. Use it to select them together with your other songs. Nothing is written from here.</string>
+    <string name="online_metadata_batch_use_track">Use this track</string>
+    <string name="online_metadata_batch_handover_running">Adding the track to your songs…</string>
+    <string name="online_metadata_batch_handover_taken">Another of your songs already has this track. Go back to the songs and change that one first.</string>
+    <string name="online_metadata_batch_handover_gone">The track can\'t be used any more, because the file or the search changed.</string>
+
+    <!-- Selecting values. -->
+    <string name="online_metadata_batch_comparing">Comparing with your files…</string>
+    <string name="online_metadata_batch_compare_hint">Include the songs to change and select their values. Nothing is included or selected for you.</string>
+    <string name="online_metadata_batch_both_needed">Only included songs are changed, and only their selected values.</string>
+    <string name="online_metadata_batch_include_all">Include all songs</string>
+    <string name="online_metadata_batch_include_none">Include no songs</string>
+    <string name="online_metadata_batch_scope_song">Only for %1$s</string>
+    <string name="online_metadata_batch_may_divide">Some songs of this album have no proposal. Changing only the others may split the album in your library.</string>
+    <string name="online_metadata_batch_song_nothing">Nothing can be changed here.</string>
+    <string name="online_metadata_batch_song_only_included">Included, but no value is selected yet.</string>
+    <string name="online_metadata_batch_song_only_selected">Not included, so nothing is written. Selected: %1$s</string>
+    <string name="online_metadata_batch_song_written">To be written: %1$s</string>
+    <string name="online_metadata_batch_warn_suggested">The track is only suggested. You haven\'t confirmed it.</string>
+    <string name="online_metadata_batch_warn_doubtful">Some details of the file and the track are unclear.</string>
+    <string name="online_metadata_batch_warn_contradicted">Some details suggest that this is another track.</string>
+    <string name="online_metadata_batch_warn_not_audio">This track may be a video or data track.</string>
+    <string name="online_metadata_batch_warn_album">The library may list this song in another album.</string>
+    <string name="online_metadata_batch_warn_artist">The library may list this song under another artist.</string>
+    <string name="online_metadata_batch_nothing_selected">Nothing to write yet</string>
+    <string name="online_metadata_batch_affected">Songs: %1$s</string>
+
+    <!-- Final review. -->
+    <string name="online_metadata_batch_reviewing">Checking the songs…</string>
+    <string name="online_metadata_batch_review_body">This changes the music files themselves, not only what Sazanami shows. Only the values listed here are written.</string>
+    <string name="online_metadata_batch_review_no_undo">The files are written one after another, and there is no undo for all of them together. If you stop, or one fails, those already written stay changed.</string>
+    <string name="online_metadata_batch_review_access">After you confirm, Android asks for your permission to change these files.</string>
+    <string name="online_metadata_batch_review_track">Assigned track</string>
+    <string name="online_metadata_batch_review_repeated">Another song in this review is assigned to the same track.</string>
+    <string name="online_metadata_batch_review_divided">Only part of this album gets these album details, so your library may split it.</string>
+    <string name="online_metadata_batch_review_part">You didn\'t open the search for the whole album.</string>
+    <string name="online_metadata_batch_review_retained">Stays as it is: %1$s</string>
+    <string name="online_metadata_batch_accept_contradicted">I checked the songs whose details conflict with their track, and want to write them anyway.</string>
+    <string name="online_metadata_batch_accept_repeats">Several songs are assigned to the same track of the same release, so each of them gets that track\'s values.</string>
+    <string name="online_metadata_batch_accept_divides">An album may be split in my library, because only some of its songs are changed.</string>
+    <string name="online_metadata_batch_accept_regroups">My library may list songs in another album or under another artist.</string>
+    <string name="online_metadata_batch_accept_several">Where a file has several values for a field, all of them are replaced by the new one.</string>
+    <string name="online_metadata_batch_accept_synthetic">These values are fictional test data. They are written into my actual music files, and Sazanami can\'t reliably find or remove them there later.</string>
+    <string name="online_metadata_batch_confirm_missing">Confirm each point above to continue.</string>
+    <string name="online_metadata_batch_back_to_selection">Back to selection</string>
+    <string name="online_metadata_batch_problem_not_authorized">Online metadata was turned off, so nothing was written and the results were discarded.</string>
+    <string name="online_metadata_batch_problem_source">This version of Sazanami can\'t write these results into music files.</string>
+    <string name="online_metadata_batch_problem_stale">Something changed since the review, so nothing was written. Check your selection and review it again.</string>
+    <string name="online_metadata_batch_problem_nothing_selected">No included song has a value selected.</string>
+    <string name="online_metadata_batch_problem_changed">Some songs changed in your library or their files did. Nothing was written. Leave them out, or open the search again.</string>
+    <string name="online_metadata_batch_problem_busy">Another batch of changes to music files is still under way. Nothing was started. Try again when it has finished.</string>
+
+    <!-- Permission, progress and results. -->
+    <string name="online_metadata_batch_awaiting">Waiting for your permission to change the files. Nothing has been written.</string>
+    <string name="online_metadata_batch_awaiting_group">Permission request %1$d of %2$d</string>
+    <string name="online_metadata_batch_preparing">Reading and preparing the file…</string>
+    <string name="online_metadata_batch_committing">Writing and checking the file…</string>
+    <string name="online_metadata_batch_publishing">Updating the library. The files themselves are finished.</string>
+    <string name="online_metadata_batch_stopping">Stopping. If a file is already being replaced, that is finished first…</string>
+    <string name="online_metadata_batch_goes_on">This continues if you close the screen. A bar at the top of the app shows the progress and lets you stop it.</string>
+    <string name="online_metadata_batch_banner_running">Writing online metadata: %1$d of %2$d files</string>
+    <string name="online_metadata_batch_banner_show">Show</string>
+    <string name="online_metadata_batch_result_done">All files are finished</string>
+    <string name="online_metadata_batch_result_partly">Some files weren\'t written</string>
+    <string name="online_metadata_batch_result_nothing">No file was written</string>
+    <string name="online_metadata_batch_outcome_count">%1$s: %2$d</string>
+    <string name="online_metadata_batch_outcome_written">Written and verified</string>
+    <string name="online_metadata_batch_outcome_unchanged">Already had these values, not touched</string>
+    <string name="online_metadata_batch_outcome_in_use">In use by playback, not changed</string>
+    <string name="online_metadata_batch_outcome_denied">Permission not given, not changed</string>
+    <string name="online_metadata_batch_outcome_stale">Different from what was reviewed, not changed</string>
+    <string name="online_metadata_batch_outcome_missing">Not found</string>
+    <string name="online_metadata_batch_outcome_unsupported">Can\'t be written safely, not changed</string>
+    <string name="online_metadata_batch_outcome_restored">Writing failed, original restored</string>
+    <string name="online_metadata_batch_outcome_failed">Couldn\'t be prepared, not changed</string>
+    <string name="online_metadata_batch_outcome_recovery">Needs recovery</string>
+    <string name="online_metadata_batch_outcome_not_processed">Not processed, not changed</string>
+    <string name="online_metadata_batch_recovery_note">A write to this file was interrupted or couldn\'t be undone, and the file may be damaged. Sazanami kept a copy of the original. Resolve it from the recovery prompt before editing the file again.</string>
+    <string name="online_metadata_batch_stop_cancelled">You stopped it. The files after that weren\'t processed.</string>
+    <string name="online_metadata_batch_stop_not_authorized">Online metadata was turned off, so the remaining files weren\'t processed.</string>
+    <string name="online_metadata_batch_stop_stale">Something that was confirmed changed before writing began, so nothing was processed.</string>
+    <string name="online_metadata_batch_stop_recovery">One file needs recovery, so the remaining files weren\'t processed.</string>
+    <string name="online_metadata_batch_stop_failed">Something went wrong, so the remaining files weren\'t processed.</string>
+    <string name="online_metadata_batch_library">Library</string>
+    <string name="online_metadata_batch_library_done">Your library is up to date with the files.</string>
+    <string name="online_metadata_batch_library_pending">The files are finished, but the library couldn\'t be fully updated yet. Retrying only updates the library and doesn\'t write the files again.</string>
+    <string name="online_metadata_batch_every_file">Each file</string>
+
+    <!-- Counts. -->
+    <plurals name="online_metadata_batch_albums">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
+    <plurals name="online_metadata_batch_changes">
+        <item quantity="one">%1$d change</item>
+        <item quantity="other">%1$d changes</item>
+    </plurals>
+    <plurals name="online_metadata_batch_groups_open">
+        <item quantity="one">%1$d album isn\'t ready yet. Its songs without a compared track are left out.</item>
+        <item quantity="other">%1$d albums aren\'t ready yet. Their songs without a compared track are left out.</item>
+    </plurals>
+    <plurals name="online_metadata_batch_without_track">
+        <item quantity="one">%1$d song has no track yet.</item>
+        <item quantity="other">%1$d songs have no track yet.</item>
+    </plurals>
+    <plurals name="online_metadata_batch_free_places">
+        <item quantity="one">%1$d track of the release has none of your songs.</item>
+        <item quantity="other">%1$d tracks of the release have none of your songs.</item>
+    </plurals>
+    <plurals name="online_metadata_batch_accept_strong">
+        <item quantity="one">Accept %1$d strong match</item>
+        <item quantity="other">Accept %1$d strong matches</item>
+    </plurals>
+    <plurals name="online_metadata_batch_compare">
+        <item quantity="one">Compare %1$d song</item>
+        <item quantity="other">Compare %1$d songs</item>
+    </plurals>
+    <plurals name="online_metadata_batch_scope_album">
+        <item quantity="one">For the %1$d compared song of this album</item>
+        <item quantity="other">For all %1$d compared songs of this album</item>
+    </plurals>
+    <plurals name="online_metadata_batch_scope_all">
+        <item quantity="one">For the %1$d compared song of all albums</item>
+        <item quantity="other">For all %1$d compared songs of all albums</item>
+    </plurals>
+    <plurals name="online_metadata_batch_included">
+        <item quantity="one">%1$d of %2$d song included</item>
+        <item quantity="other">%1$d of %2$d songs included</item>
+    </plurals>
+    <plurals name="online_metadata_batch_song_available">
+        <item quantity="one">%1$d field can be changed. Nothing is selected.</item>
+        <item quantity="other">%1$d fields can be changed. Nothing is selected.</item>
+    </plurals>
+    <plurals name="online_metadata_batch_review_title">
+        <item quantity="one">Write to %1$d music file?</item>
+        <item quantity="other">Write to %1$d music files?</item>
+    </plurals>
+    <plurals name="online_metadata_batch_review_left_out">
+        <item quantity="one">%1$d song of this album stays as it is.</item>
+        <item quantity="other">%1$d songs of this album stay as they are.</item>
+    </plurals>
+    <plurals name="online_metadata_batch_confirm">
+        <item quantity="one">Write to %1$d file</item>
+        <item quantity="other">Write to %1$d files</item>
+    </plurals>
+    <plurals name="online_metadata_batch_progress">
+        <item quantity="one">%1$d of %2$d file finished</item>
+        <item quantity="other">%1$d of %2$d files finished</item>
+    </plurals>
+</resources>

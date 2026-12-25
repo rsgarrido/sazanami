@@ -2,16 +2,17 @@
 <resources>
     <!-- Online features settings: song metadata category and its provider disclosure. -->
     <string name="online_settings_metadata">Song metadata</string>
-    <string name="online_settings_metadata_summary">Find a song\'s title, artist, album and other details on MusicBrainz from its tag editor. Searches happen only when you start them.</string>
+    <string name="online_settings_metadata_summary">Find the title, artist, album and other details of a song, a whole album or several selected songs on MusicBrainz. Searches happen only when you start them.</string>
     <string name="online_metadata_disclosure_title">Turn on song metadata search?</string>
     <string name="online_metadata_disclosure_provider">Recordings and releases are searched on MusicBrainz (musicbrainz.org), a third-party online service.</string>
-    <string name="online_metadata_disclosure_user_initiated">A search happens only when you start one from a song\'s tag editor. Turning this on doesn\'t search anything, and your library is never looked up in the background.</string>
-    <string name="online_metadata_disclosure_sent">Each search sends MusicBrainz the song title, the artist and, unless you leave it empty, the album in the search fields, which you can edit first. When you choose a recording or a release, its identifier is sent to look up its releases or tracks. The song\'s length is compared on your device and isn\'t sent.</string>
+    <string name="online_metadata_disclosure_user_initiated">A search happens only when you start one: from a song\'s tag editor, for an album, or for songs you selected. Turning this on or opening a search doesn\'t search anything, and your library is never looked up in the background.</string>
+    <string name="online_metadata_disclosure_sent">Each search sends MusicBrainz the text in the search fields, which you can edit first. For one song, that is its title, its artist and, unless you leave it empty, its album. For an album or several songs, it is only the album title and, unless you leave it empty, the artist. When you choose a recording or a release, its identifier is sent to look up its releases or tracks. Your songs are compared with the results on your device: their lengths and track numbers aren\'t sent.</string>
+    <string name="online_metadata_disclosure_albums">One release you choose can supply values for all the songs of an album, or for several of the songs you selected. Songs of different albums are searched separately, and each search is started by you.</string>
     <string name="online_metadata_disclosure_connection">Like any website, MusicBrainz also receives ordinary connection information, such as your IP address and that the request comes from Sazanami.</string>
     <string name="online_metadata_disclosure_not_uploaded">Your music files, file names and paths, listening history and device identifiers are not uploaded.</string>
     <string name="online_metadata_disclosure_provider_policies">What MusicBrainz records or keeps about the requests it receives is up to it, not Sazanami.</string>
-    <string name="online_metadata_disclosure_files">Finding something never changes a music file by itself. Only the values you select, review and confirm are written into the song\'s file.</string>
-    <string name="online_metadata_disclosure_offline">What you write stays in the music file, offline too, even if you turn this off later.</string>
+    <string name="online_metadata_disclosure_files">Finding something never changes a music file by itself. Only the values you select, review and confirm are written into your music files.</string>
+    <string name="online_metadata_disclosure_offline">What you write stays in the music files, offline too, even if you turn this off later.</string>
 
     <!-- Entry point in the single-song tag editor. -->
     <string name="online_metadata_find">Find metadata online</string>

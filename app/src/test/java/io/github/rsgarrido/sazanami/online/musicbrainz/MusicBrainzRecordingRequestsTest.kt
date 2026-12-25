@@ -132,8 +132,27 @@ class MusicBrainzRecordingRequestsTest {
         }
         assertThrows(IllegalArgumentException::class.java) { MusicBrainzRequests.searchArtists(metadata, MusicBrainzArtistSearchQuery("a")) }
         assertThrows(IllegalArgumentException::class.java) { MusicBrainzRequests.lookupArtist(metadata, recording) }
-        assertThrows(IllegalArgumentException::class.java) { MusicBrainzRequests.searchReleases(metadata, MusicBrainzReleaseSearchQuery("a")) }
         assertThrows(IllegalArgumentException::class.java) { MusicBrainzRequests.lookupRelease(metadata, release) }
+    }
+
+    @Test fun aSearchForAlbumsIsAMetadataRequestOfItsOwn() {
+        fun albums(offset: Int?, title: String = "Synthetic Tides") =
+            MusicBrainzRequests.searchReleases(metadata, MusicBrainzReleaseSearchQuery(title, "Test Ensemble"), offset)
+        val request = valid(albums(offset = 20))
+        assertEquals(
+            "https://musicbrainz.org/ws/2/release?query=release%3A%22Synthetic%20Tides%22%20AND%20" +
+                "artist%3A%22Test%20Ensemble%22&limit=10&offset=20&fmt=json",
+            request.url
+        )
+        assertEquals("Made for, and authorized by, metadata alone", metadata, request.feature)
+        request.endpointPolicy.validate(request.url)
+        listOf("https://musicbrainz.org/ws/2/release/${release.value}", "https://musicbrainz.org/ws/2/recording").forEach { other ->
+            assertThrows(OnlineEndpointRejectedException::class.java) { request.endpointPolicy.validate(other) }
+        }
+        listOf(-1, MusicBrainzRequests.MAX_PAGE_OFFSET + 1).forEach { offset ->
+            assertTrue("$offset", albums(offset) is OnlineCatalogRequest.Invalid)
+        }
+        assertTrue("A placeholder is not sent", albums(offset = 0, title = "Unknown Album") is OnlineCatalogRequest.Invalid)
     }
 
     @Test fun theProviderDeclaresTitlesButNoDuration() {

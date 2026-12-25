@@ -12,6 +12,7 @@ import io.github.rsgarrido.sazanami.online.OnlineRevocationJournal
 import io.github.rsgarrido.sazanami.online.OnlineTemporaryData
 import io.github.rsgarrido.sazanami.online.albumartwork.OnlineAlbumArtworkFeatureAvailability
 import io.github.rsgarrido.sazanami.online.artistpictures.OnlineArtistPicturesFeatureAvailability
+import io.github.rsgarrido.sazanami.online.currentDisclosuresOf
 import io.github.rsgarrido.sazanami.online.lyricsearch.FakeOnlineLyricsSource
 import io.github.rsgarrido.sazanami.online.lyricsearch.LrclibLyricsSource
 import io.github.rsgarrido.sazanami.online.lyricsearch.OnlineLyricsFeatureAvailability
@@ -189,7 +190,10 @@ class OnlineSettingsControllerTest {
     private fun OnlineSettingsUiState.feature(feature: OnlineFeature) =
         features.single { it.setting.feature == feature }
 
-    private fun consentedWith(vararg features: OnlineFeature) = consented().copy(enabledFeatures = features.toSet())
+    private fun consentedWith(vararg features: OnlineFeature) = consented().copy(
+        enabledFeatures = features.toSet(),
+        acknowledgedFeatureDisclosures = currentDisclosuresOf(features.asIterable())
+    )
 
     @Test fun onlineFeaturesAreOffByDefault() = controllerTest { env ->
         val state = env.state
@@ -340,7 +344,7 @@ class OnlineSettingsControllerTest {
         listOf(
             R.string.online_metadata_disclosure_provider, R.string.online_metadata_disclosure_user_initiated,
             R.string.online_metadata_disclosure_sent, R.string.online_metadata_disclosure_not_uploaded,
-            R.string.online_metadata_disclosure_files
+            R.string.online_metadata_disclosure_albums, R.string.online_metadata_disclosure_files
         ).forEach { assertTrue(it in disclosure.points) }
         assertEquals(listOf(SettingsLinks.METABRAINZ_PRIVACY), disclosure.privacyPolicies.map { it.url })
     }
@@ -601,6 +605,29 @@ class OnlineSettingsControllerTest {
         assertFalse(revoked.features.single().enabled)
         assertFalse(OnlineFeature.LYRICS in env.persistence.stored.enabledFeatures)
         assertFalse(env.policy.isAuthorized(OnlineFeature.LYRICS))
+    }
+
+    @Test fun aCategoryThatDoesMoreThanWasAgreedToIsOffAndSaysSoUntilItIsTurnedOnAgain() {
+        val metadata = OnlineFeatureSetting(
+            OnlineFeature.METADATA, R.string.online_settings_metadata, R.string.online_settings_metadata_summary,
+            OnlineMetadataDisclosure.content
+        )
+        // Turned on before albums and selected songs were part of it.
+        val before = consentedWith(OnlineFeature.LYRICS, OnlineFeature.METADATA).copy(acknowledgedFeatureDisclosures = emptyMap())
+        controllerTest(FakeOnlineConsentPersistence(before), features = listOf(lyrics, metadata)) { env ->
+            assertTrue("The other categories are left alone", env.state.feature(OnlineFeature.LYRICS).enabled)
+            assertFalse(env.state.feature(OnlineFeature.LYRICS).renewalRequired)
+            assertFalse(env.state.feature(OnlineFeature.METADATA).enabled)
+            assertTrue(env.state.feature(OnlineFeature.METADATA).renewalRequired)
+            assertFalse("The general disclosure is not affected", env.state.disclosureRenewalRequired)
+            assertFalse(env.policy.isAuthorized(OnlineFeature.METADATA))
+            assertEquals(0, env.persistence.writeCount)
+
+            env.controller.setFeatureEnabled(OnlineFeature.METADATA, true)
+            val renewed = env.awaitState("the renewed category") { it.feature(OnlineFeature.METADATA).enabled }
+            assertFalse(renewed.feature(OnlineFeature.METADATA).renewalRequired)
+            assertTrue(env.policy.isAuthorized(OnlineFeature.METADATA))
+        }
     }
 
     // --- Overlapping per-feature requests -----------------------------------------------------

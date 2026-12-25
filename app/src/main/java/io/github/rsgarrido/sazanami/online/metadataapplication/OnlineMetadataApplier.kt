@@ -4,11 +4,13 @@ import android.os.Build
 import io.github.rsgarrido.sazanami.BuildConfig
 import io.github.rsgarrido.sazanami.controller.MetadataEdits
 import io.github.rsgarrido.sazanami.data.BatchTargetResolution
-import io.github.rsgarrido.sazanami.data.EmbeddedLyricsWriteGuard
-import io.github.rsgarrido.sazanami.data.LibraryBatchTargetResolver
+import io.github.rsgarrido.sazanami.data.MetadataWriteClock
+import io.github.rsgarrido.sazanami.data.MetadataWritePhase
+import io.github.rsgarrido.sazanami.data.MetadataWriteTimings
 import io.github.rsgarrido.sazanami.data.ReviewedTextFiles
 import io.github.rsgarrido.sazanami.data.ReviewedTextWriteResult
 import io.github.rsgarrido.sazanami.data.Song
+import io.github.rsgarrido.sazanami.data.logMetadataWriteTimings
 import io.github.rsgarrido.sazanami.online.OnlineFeature
 import io.github.rsgarrido.sazanami.online.OnlineOperation
 import io.github.rsgarrido.sazanami.online.OnlineOperationManager
@@ -16,8 +18,6 @@ import io.github.rsgarrido.sazanami.online.OnlineOperationResult
 import io.github.rsgarrido.sazanami.online.OnlineTemporaryDataHolder
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataComparison
 import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataFeatureAvailability
-import io.github.rsgarrido.sazanami.online.metadata.OnlineMetadataOrigin
-import io.github.rsgarrido.sazanami.online.metadata.origin
 import io.github.rsgarrido.sazanami.online.metadatasearch.OnlineMetadataSearchController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -41,8 +41,8 @@ import kotlinx.coroutines.withContext
  * 2. [confirm] takes that review, once, with everything it requires accepted. Where the system has to
  *    be asked for access to the file, the change waits for the answer to its own request; an answer
  *    on its own starts nothing, and a review that is outdated by then is refused.
- * 3. The values are written through [ReviewedTextFiles], the metadata editors' journaled commit,
- *    inside a metadata operation, so that a revocation ends it.
+ * 3. The values are written by [OnlineMetadataFileWrites], through the metadata editors' journaled
+ *    commit, inside a metadata operation, so that a revocation ends it.
  *
  * Before the write, while it is prepared and once more at its commit boundary, these must hold: this
  * build may write values of that source, the authorization the results came under, the comparison
@@ -54,7 +54,7 @@ internal class OnlineMetadataApplier(
     private val manager: OnlineOperationManager,
     private val discovery: OnlineMetadataSearchController,
     availability: OnlineMetadataFeatureAvailability,
-    private val files: ReviewedTextFiles,
+    files: ReviewedTextFiles,
     /** The current library; called off the main thread. */
     private val library: () -> List<Song>,
     /**
@@ -67,12 +67,11 @@ internal class OnlineMetadataApplier(
     private val asksForAccess: Boolean,
     /** Made-up values may become part of music files in debug builds only. */
     allowsSynthetic: Boolean = BuildConfig.DEBUG,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Receives how long a write took, once it was published. */
+    private val onTimed: (MetadataWriteTimings) -> Unit = {}
 ) {
-    /** The only source whose values may be written in this build; null when there is none. */
-    private val origin: OnlineMetadataOrigin? =
-        availability.sourceOrNull?.origin?.takeIf { allowsSynthetic || !it.isSynthetic }
-    private val tracks = LibraryBatchTargetResolver()
+    private val writes = OnlineMetadataFileWrites(availability, files, allowsSynthetic)
     private val lock = Any()
     private val owner: Job? = scope.coroutineContext[Job]
     private val _state = MutableStateFlow<OnlineMetadataApplicationState>(OnlineMetadataApplicationState.Idle)
@@ -87,6 +86,7 @@ internal class OnlineMetadataApplier(
     /** One confirmed review, until its outcome is known. */
     private class Attempt(val id: Long, val review: OnlineMetadataApplicationReview) {
         val outcome = CompletableDeferred<OnlineMetadataApplicationOutcome>()
+        val clock = MetadataWriteClock()
 
         /** Guarded by [lock]: the request for access was handed out, and the write was started. */
         var wasRequested = false
@@ -145,7 +145,7 @@ internal class OnlineMetadataApplier(
             pending = null
             ++requests
         }
-        if (!isAllowed(comparison.origin)) return notReviewed(OnlineMetadataApplicationProblem.SOURCE_NOT_AVAILABLE)
+        if (!writes.isAllowed(comparison.origin)) return notReviewed(OnlineMetadataApplicationProblem.SOURCE_NOT_AVAILABLE)
         val ticket = discovery.authorizationOf(comparison) ?: return notReviewed(
             if (manager.authorize(OnlineFeature.METADATA) == null) OnlineMetadataApplicationProblem.NOT_AUTHORIZED
             else OnlineMetadataApplicationProblem.STALE_REVIEW
@@ -281,6 +281,7 @@ internal class OnlineMetadataApplier(
         val result = attempt.result
         val isSettled = result == ReviewedTextWriteResult.WRITTEN || result == ReviewedTextWriteResult.RESTORED
         val needsRecovery = result == ReviewedTextWriteResult.RECOVERY_REQUIRED || result == ReviewedTextWriteResult.RECOVERY_PENDING
+        attempt.clock.enter(MetadataWritePhase.PUBLISHING)
         attempt.libraryRefreshed = if (song == null || !(isSettled || needsRecovery)) true else try {
             // Waited for also without the owner, so that what is reported is what really became of it.
             withContext(NonCancellable) { afterWrite(if (isSettled) listOf(song) else emptyList(), needsRecovery) }
@@ -289,6 +290,8 @@ internal class OnlineMetadataApplier(
         } catch (_: Exception) {
             false
         }
+        attempt.clock.enter(null)
+        if (result != null) onTimed(attempt.clock.timings(files = 1, settled = if (isSettled) 1 else 0))
         return outcomeOf(
             attempt,
             when (ended) {
@@ -311,28 +314,24 @@ internal class OnlineMetadataApplier(
             }
             return attempt.problem == null
         }
-        fun track(): Song? = currentTrack(review.comparison).also { current ->
-            if (current == null) attempt.problem = OnlineMetadataApplicationProblem.TRACK_CHANGED
+        attempt.clock.enter(MetadataWritePhase.PREPARING)
+        val ended = writes.write(review.comparison, library, ::mayGoOn) { attempt.clock.enter(MetadataWritePhase.COMMITTING) }
+        attempt.clock.enter(null)
+        when (ended) {
+            OnlineMetadataFileWrite.Ended -> Unit
+            is OnlineMetadataFileWrite.TrackChanged -> attempt.problem = OnlineMetadataApplicationProblem.TRACK_CHANGED
+            is OnlineMetadataFileWrite.Finished -> {
+                attempt.song = ended.song
+                attempt.result = ended.result
+            }
         }
-        if (!mayGoOn()) return
-        val song = track() ?: return
-        attempt.song = song
-        val guard = object : EmbeddedLyricsWriteGuard {
-            override fun isCurrent(): Boolean = mayGoOn()
-
-            // The authorization last: nothing is asked between it and the write.
-            override fun beginCommit(): Boolean = track() != null && mayGoOn()
-        }
-        attempt.result = files.write(song, review.changes.associate { it.field to it.value }, review.baseline, guard)
     }
 
     // --- What has to hold ---------------------------------------------------------------------------
 
-    private fun isAllowed(origin: OnlineMetadataOrigin): Boolean = this.origin != null && origin == this.origin
-
     /** Why [review] may not be applied, or not any more; its file and its track are asked about separately. */
     private fun problemOf(review: OnlineMetadataApplicationReview): OnlineMetadataApplicationProblem? = when {
-        !isAllowed(review.origin) -> OnlineMetadataApplicationProblem.SOURCE_NOT_AVAILABLE
+        !writes.isAllowed(review.origin) -> OnlineMetadataApplicationProblem.SOURCE_NOT_AVAILABLE
         !manager.ticketIsValid(review.ticket) -> OnlineMetadataApplicationProblem.NOT_AUTHORIZED
         discovery.authorizationOf(review.comparison) !== review.ticket -> OnlineMetadataApplicationProblem.STALE_REVIEW
         else -> null
@@ -340,7 +339,7 @@ internal class OnlineMetadataApplier(
 
     /** The library's track that [comparison] was made of, if both it and its file are still as they were then. */
     private fun currentTrack(comparison: OnlineMetadataComparison): Song? =
-        (tracks.resolve(comparison.target, library()) as? BatchTargetResolution.Resolved)?.song
+        (writes.currentTrack(comparison.target, library()) as? BatchTargetResolution.Resolved)?.song
 
     // --- Outcome ------------------------------------------------------------------------------------
 
@@ -388,7 +387,8 @@ internal class OnlineMetadataApplier(
             library = library,
             afterWrite = { settled, needsRecovery -> edits.publisher.publishWrites(settled, needsRecovery) },
             scope = scope,
-            asksForAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+            asksForAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+            onTimed = ::logMetadataWriteTimings
         )
     }
 }

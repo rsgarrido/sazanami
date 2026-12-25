@@ -17,6 +17,7 @@
     <string name="online_settings_turning_off">Desativando…</string>
     <string name="online_settings_load_failed">Não foi possível carregar suas configurações on-line. Os recursos on-line continuam desativados.</string>
     <string name="online_settings_disclosure_changed">As informações de privacidade mudaram. Revise-as para ativar os recursos on-line de novo.</string>
+    <string name="online_settings_feature_disclosure_changed">Este recurso faz mais do que quando você o ativou, e as informações de privacidade dele mudaram. Ative-o de novo para revisá-las.</string>
     <string name="online_settings_enable_failed">Não foi possível ativar os recursos on-line. Tente de novo.</string>
     <string name="online_settings_disable_not_saved">Os recursos on-line estão desativados por enquanto, mas não foi possível salvar a alteração. Eles podem voltar a ser ativados na próxima vez que o Sazanami for iniciado.</string>
     <string name="online_settings_retry_save">Tentar salvar de novo</string>

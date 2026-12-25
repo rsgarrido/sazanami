@@ -70,7 +70,7 @@ class OnlineAlbumArtworkFeatureAvailabilityTest {
     }
 
     @Test fun theRealSourceServesAlbumArtworkOperationsOnly() {
-        val others = setOf(OnlineFeature.LYRICS, OnlineFeature.ARTIST_PICTURES)
+        val others = setOf(OnlineFeature.LYRICS, OnlineFeature.ARTIST_PICTURES, OnlineFeature.METADATA)
         val image = CoverArtFixtures.listedImage()
         val steps = listOf<suspend OnlineOperationScope.() -> Any>(
             { MusicBrainzCoverArtSource.searchReleases(this, MusicBrainzReleaseSearchQuery("Synthetic Tides")) },

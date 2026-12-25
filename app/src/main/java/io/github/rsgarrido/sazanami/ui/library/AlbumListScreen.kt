@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.ListItem
@@ -330,6 +331,14 @@ private fun LibraryAlbumGroup.sortableTitle(): String = title.takeIf {
     songs.any { song -> song.album.isNotBlank() }
 }.orEmpty()
 
+/** The same wording for an album and for selected songs. */
+internal fun findMetadataAction(resolveString: (Int) -> String, onClick: () -> Unit) = LibraryItemAction(
+    label = resolveString(AppR.string.online_metadata_find),
+    icon = Icons.Filled.Search,
+    id = LibraryActionId.FIND_METADATA_ONLINE,
+    onClick = onClick
+)
+
 internal fun albumActionSheetTarget(
     albumTitle: String,
     subtitle: String,
@@ -346,7 +355,9 @@ internal fun albumActionSheetTarget(
     homePinAction: LibraryItemAction? = null,
     resolveString: (Int) -> String,
     resolveArtworkDescription: (String) -> String,
-    onManageArtworkClick: (() -> Unit)? = null
+    onManageArtworkClick: (() -> Unit)? = null,
+    /** Null where online metadata is not offered. */
+    onFindMetadataClick: (() -> Unit)? = null
 ): LibraryItemActionSheetTarget {
     return LibraryItemActionSheetTarget(
         title = albumTitle,
@@ -407,6 +418,7 @@ internal fun albumActionSheetTarget(
                     onClick = onClick
                 ))
             }
+            onFindMetadataClick?.let { onClick -> add(findMetadataAction(resolveString, onClick)) }
             homePinAction?.let(::add)
         }
     )

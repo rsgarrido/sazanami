@@ -84,9 +84,16 @@ object MusicBrainzRequests {
      * Searches releases by title and, unless [MusicBrainzReleaseSearchQuery.artist] is blank, by
      * credited artist; both must match. Exactly what was asked is sent, once: a query is never
      * relaxed, and one that contains a library placeholder is refused rather than sent without it.
+     *
+     * [offset] asks for one page of a list that can be continued, the first one at 0; without it only
+     * the best matches are asked for.
      */
-    fun searchReleases(feature: OnlineFeature, query: MusicBrainzReleaseSearchQuery): OnlineCatalogRequest {
-        requireReleaseFeature(feature)
+    fun searchReleases(
+        feature: OnlineFeature,
+        query: MusicBrainzReleaseSearchQuery,
+        offset: Int? = null
+    ): OnlineCatalogRequest {
+        requireReleaseSearchFeature(feature)
         val title = query.title.trim()
         val artist = query.artist?.trim()?.takeUnless { it.isEmpty() }
         val problem = textProblem(title)
@@ -96,15 +103,21 @@ object MusicBrainzRequests {
                     (artist != null && MusicBrainzReleaseText.isUnknownArtist(artist))
             }
             ?: limitProblem(query.limit)
+            ?: offset?.let(::offsetProblem)
         if (problem != null) return OnlineCatalogRequest.Invalid(problem)
         return OnlineCatalogRequest.Valid(
             request(
                 feature = feature,
-                endpointPolicy = MusicBrainzProvider.releaseEndpoints,
+                endpointPolicy = if (feature in MusicBrainzProvider.RELEASE_FEATURES) {
+                    MusicBrainzProvider.releaseEndpoints
+                } else {
+                    MusicBrainzProvider.releaseListEndpoints
+                },
                 path = MusicBrainzProvider.RELEASE_PATH,
-                parameters = listOf(
+                parameters = listOfNotNull(
                     QUERY to releaseQuery(title, artist),
                     LIMIT to query.limit.toString(),
+                    offset?.let { OFFSET to it.toString() },
                     FORMAT to FORMAT_JSON
                 ),
                 maxResponseBytes = MusicBrainzProvider.MAX_SEARCH_RESPONSE_BYTES
@@ -178,7 +191,7 @@ object MusicBrainzRequests {
         return OnlineCatalogRequest.Valid(
             request(
                 feature = feature,
-                endpointPolicy = MusicBrainzProvider.releaseBrowseEndpoints,
+                endpointPolicy = MusicBrainzProvider.releaseListEndpoints,
                 path = MusicBrainzProvider.RELEASE_PATH,
                 parameters = listOf(
                     RECORDING to recording.value,
@@ -252,6 +265,9 @@ object MusicBrainzRequests {
 
     private fun requireReleaseFeature(feature: OnlineFeature) =
         require(feature in MusicBrainzProvider.RELEASE_FEATURES) { "Not a feature that looks up releases" }
+
+    private fun requireReleaseSearchFeature(feature: OnlineFeature) =
+        require(feature in MusicBrainzProvider.RELEASE_SEARCH_FEATURES) { "Not a feature that searches releases" }
 
     private fun requireMetadataFeature(feature: OnlineFeature) =
         require(feature in MusicBrainzProvider.METADATA_FEATURES) { "Not a feature that looks up metadata" }

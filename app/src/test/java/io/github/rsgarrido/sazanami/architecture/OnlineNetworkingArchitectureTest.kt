@@ -92,7 +92,7 @@ class OnlineNetworkingArchitectureTest {
             // album artwork or metadata search.
             "Only the explicit search composition points obtain the operation manager",
             Regex("""\bOnlineOperationManager\s*\.\s*getInstance\b"""),
-            only(LYRICS_SEARCH_HOST, ARTIST_PICTURE_SEARCH_HOST, ALBUM_ARTWORK_SEARCH_HOST, METADATA_SEARCH_HOST)
+            only(LYRICS_SEARCH_HOST, ARTIST_PICTURE_SEARCH_HOST, ALBUM_ARTWORK_SEARCH_HOST, METADATA_SEARCH_HOST, METADATA_BATCH_HOST)
         ),
         Rule(
             // Each provider is described once, in a file reviewed against its published terms.
@@ -135,6 +135,12 @@ class OnlineNetworkingArchitectureTest {
         // offers it through a slot, and depends on nothing of it.
         METADATA_SEARCH_SCREEN,
         METADATA_SEARCH_PRESENTATION,
+        // The same for an album or several songs. The library's screens offer it through a callback
+        // or an action of these files, and depend on nothing of it.
+        METADATA_BATCH_SCREEN,
+        METADATA_BATCH_GROUP_PANE,
+        METADATA_BATCH_REVIEW_PANE,
+        METADATA_BATCH_PRESENTATION,
         // Images from the device pass the same byte checks as downloads, and use nothing else of
         // it: no request, authorization or session (asserted below).
         LOCAL_ARTWORK_IMAGES
@@ -224,12 +230,17 @@ class OnlineNetworkingArchitectureTest {
         )
         val releaseCalls = Regex("""\b(searchReleases|lookupRelease)\s*\(""")
         assertEquals(
+            "Metadata finds albums as well, by requests of its own",
             setOf(
                 MUSICBRAINZ_CLIENT, "online/musicbrainz/MusicBrainzRequests.kt",
-                ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_DISCOVERY, ALBUM_ARTWORK_SEARCH_CONTROLLER
+                ALBUM_ARTWORK_SOURCE, ALBUM_ARTWORK_DISCOVERY, ALBUM_ARTWORK_SEARCH_CONTROLLER,
+                METADATA_SOURCE, METADATA_PLAN_CONTROLLER
             ),
             sources.filter { (_, s) -> releaseCalls.containsMatchIn(s.code) }.keys
         )
+        listOf(METADATA_SOURCE, METADATA_PLAN_CONTROLLER).forEach { path ->
+            assertFalse("$path has no use for the other lookup", Regex("""\blookupRelease\s*\(""").containsMatchIn(source(path).code))
+        }
         listOf("debug", "release", "benchmark").forEach { buildType ->
             assertFalse(releaseCalls.containsMatchIn(buildTypeSource(buildType, ARTIST_PICTURES_DEVELOPMENT_HOOK).code))
         }
@@ -341,9 +352,12 @@ class OnlineNetworkingArchitectureTest {
     /** The sources of online metadata discovery, with the local read it compares against. */
     private fun metadataDiscoverySources(): Map<String, KotlinSource> {
         val found = sources.filterKeys { path ->
-            path.startsWith(METADATA_PACKAGE) || path.startsWith(METADATA_SEARCH_PACKAGE) || path == EMBEDDED_METADATA_REVIEW
+            path.startsWith(METADATA_PACKAGE) || path.startsWith(METADATA_SEARCH_PACKAGE) ||
+                path.startsWith(METADATA_PLANNING_PACKAGE) || path == EMBEDDED_METADATA_REVIEW
         }
-        listOf(METADATA_SOURCE, METADATA_COMPARISON, METADATA_SEARCH_CONTROLLER, EMBEDDED_METADATA_REVIEW).forEach { path ->
+        listOf(
+            METADATA_SOURCE, METADATA_COMPARISON, METADATA_SEARCH_CONTROLLER, METADATA_PLAN_CONTROLLER, EMBEDDED_METADATA_REVIEW
+        ).forEach { path ->
             assertTrue("Expected $path to be found", path in found)
         }
         return found
@@ -354,21 +368,23 @@ class OnlineNetworkingArchitectureTest {
         assertEquals(
             "The category is listed by the settings and granted there; its entry point is offered by the host",
             setOf(
-                MUSICBRAINZ_PROVIDER, METADATA_SOURCE, METADATA_SEARCH_CONTROLLER, METADATA_APPLIER, METADATA_SEARCH_HOST,
+                MUSICBRAINZ_PROVIDER, METADATA_SOURCE, METADATA_SEARCH_CONTROLLER, METADATA_PLAN_CONTROLLER, METADATA_APPLIER,
+                METADATA_BATCH_APPLIER, METADATA_SEARCH_HOST, METADATA_BATCH_HOST,
                 "ui/settings/OnlineSettingsController.kt"
             ),
             sources.filter { (_, s) -> Regex("""\bOnlineFeature\s*\.\s*METADATA\b""").containsMatchIn(s.code) }.keys
         )
         val featurePackages = listOf(
-            METADATA_PACKAGE, METADATA_SEARCH_PACKAGE, METADATA_APPLICATION_PACKAGE, METADATA_WORKFLOW_PACKAGE
+            METADATA_PACKAGE, METADATA_SEARCH_PACKAGE, METADATA_PLANNING_PACKAGE, METADATA_APPLICATION_PACKAGE, METADATA_WORKFLOW_PACKAGE,
+            METADATA_BATCH_PACKAGE
         )
-        val feature = Regex("""\bMusicBrainzMetadataSource\b|\bonline\.(OnlineMetadata\w*|metadata(search|application|workflow)?\b)""")
+        val feature = Regex("""\bMusicBrainzMetadataSource\b|\bonline\.(OnlineMetadata\w*|metadata(search|planning|application|workflow|batch)?\b)""")
         assertEquals(
-            "No album, batch or background code uses it",
+            "No library, playback or background code uses it",
             setOf(
-                METADATA_SEARCH_HOST, "viewmodel/MusicViewModel.kt", "ui/settings/OnlineSettingsController.kt",
+                METADATA_SEARCH_HOST, METADATA_BATCH_HOST, "viewmodel/MusicViewModel.kt", "ui/settings/OnlineSettingsController.kt",
                 METADATA_SEARCH_SCREEN, METADATA_SEARCH_PRESENTATION
-            ),
+            ) + METADATA_BATCH_INTERFACE,
             sources.filter { (path, s) -> featurePackages.none(path::startsWith) && feature.containsMatchIn(s.code) }.keys
         )
         // One entry point, in the editor of a single song.
@@ -379,8 +395,51 @@ class OnlineNetworkingArchitectureTest {
         )
         assertEquals(1, entry.findAll(source("ui/MusicMetadataPresentation.kt").code).count())
         val sessions = Regex("""(?<!class )\b(OnlineMetadataSearchController|OnlineMetadataWorkflow)\s*\(|\bOnlineMetadataApplier\s*\.\s*forEdits\s*\(""")
-        assertEquals(setOf(METADATA_SEARCH_HOST), sources.filter { (_, s) -> sessions.containsMatchIn(s.code) }.keys)
+        assertEquals(setOf(METADATA_SEARCH_HOST, METADATA_BATCH_HOST), sources.filter { (_, s) -> sessions.containsMatchIn(s.code) }.keys)
         assertEquals("One of each", 3, sessions.findAll(source(METADATA_SEARCH_HOST).code).count())
+        assertEquals(
+            "Among several songs one is looked up with the same session, which writes nothing there",
+            listOf("OnlineMetadataSearchController("),
+            sessions.findAll(source(METADATA_BATCH_HOST).code).map { it.value }.toList()
+        )
+    }
+
+    @Test
+    fun plansForSeveralSongsAreMadeShownAndAppliedOnlyWhereTheUserOpenedThem() {
+        val planning = Regex("""\bmetadataplanning\b|\bOnlineMetadataPlan\w*|\bOnlineTrackMatch(er|ing)\b""")
+        assertEquals(
+            "Only what the user opened uses a plan",
+            setOf(METADATA_BATCH_HOST, METADATA_BATCH_WORKFLOW, METADATA_BATCH_WORKFLOW_MODELS) +
+                (METADATA_BATCH_INTERFACE - METADATA_BATCH_REVIEW_PANE),
+            sources.filter { (path, s) ->
+                !path.startsWith(METADATA_PLANNING_PACKAGE) && !path.startsWith(METADATA_BATCH_PACKAGE) && planning.containsMatchIn(s.code)
+            }.keys
+        )
+        val batch = Regex("""\bmetadatabatch\b|\bOnlineMetadataBatch\w*""")
+        assertEquals(
+            "No other screen, host or background code creates, shows or starts a batch",
+            setOf(
+                METADATA_BATCH_HOST, METADATA_BATCH_WORKFLOW, METADATA_BATCH_WORKFLOW_MODELS, METADATA_BATCHES, "viewmodel/MusicViewModel.kt",
+                // They place the dialog and the notice of a batch that goes on, and know nothing else of either.
+                "ui/MusicRoute.kt", "ui/MusicScreen.kt"
+            ) + METADATA_BATCH_INTERFACE,
+            sources.filter { (path, s) -> !path.startsWith(METADATA_BATCH_PACKAGE) && batch.containsMatchIn(s.code) }.keys
+        )
+        assertTrue("The rule still recognizes one", batch.containsMatchIn(source(METADATA_BATCH_APPLIER).code))
+        assertTrue("The rule still recognizes one", planning.containsMatchIn(source(METADATA_PLAN_CONTROLLER).code))
+        // A plan is held in memory alone, and the selection in it is left to whoever confirms it later.
+        val outOfScope = Regex(
+            """\b(SharedPreferences|DataStore|SavedStateHandle|Parcelable|Serializable|OnlineMetadataApplier|ReviewedTextFiles|""" +
+                """reviewedTextFiles|Composable|ViewModel|CoverArt\w*|LrclibClient|OnlineLyricsSource)\b|""" +
+                """\.\s*(withSelection|withShortcut|confirm|fetchBytes)\s*\("""
+        )
+        val sessions = sources.filterKeys { it.startsWith(METADATA_PLANNING_PACKAGE) }
+        assertEquals(emptySet<String>(), sessions.filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys)
+        assertEquals(
+            "What compares and plans starts nothing",
+            setOf(METADATA_PLAN_CONTROLLER),
+            sessions.filter { (_, s) -> Regex("""\b(CoroutineScope|OnlineOperationManager|launch|async)\b""").containsMatchIn(s.code) }.keys
+        )
     }
 
     @Test
@@ -397,9 +456,30 @@ class OnlineNetworkingArchitectureTest {
     }
 
     @Test
+    fun theBatchCompositionPointCreatesInfrastructureOnlyOnExplicitOpenAndOneApplierForTheProcess() {
+        val host = source(METADATA_BATCH_HOST).code
+        assertTrue(Regex("""createWorkflow\s*=\s*\{[^}]*OnlineOperationManager\s*\.\s*getInstance""").containsMatchIn(host))
+        assertEquals(1, Regex("""\bOnlineOperationManager\s*\.\s*getInstance\b""").findAll(host).count())
+        assertTrue(Regex("""policy\s*=\s*\{\s*OnlineAccessPolicy\s*\.\s*getInstance""").containsMatchIn(host))
+        assertEquals("Only an explicit open creates it", 1, Regex("""\bcreateWorkflow\s*\(""").findAll(host).count())
+        fun users(pattern: String) = sources.filter { (_, s) -> Regex(pattern).containsMatchIn(s.code) }.keys
+        assertEquals(setOf("viewmodel/MusicViewModel.kt"), users("""\bOnlineMetadataBatchHost\s*\.\s*forApplication\b"""))
+        assertEquals(
+            setOf(METADATA_BATCH_HOST),
+            users("""(?<!class )\b(OnlineMetadataPlanController|OnlineMetadataBatchSelector|OnlineMetadataBatchWorkflow)\s*\(""")
+        )
+        // Writing with the editors' own access to files, and from the one holder of the process, which asks for it once.
+        assertEquals(setOf(METADATA_BATCH_HOST), users("""\bOnlineMetadataBatchApplier\s*\.\s*forEdits\b"""))
+        assertEquals(setOf(METADATA_BATCH_APPLIER), users("""(?<!class )\bOnlineMetadataBatchApplier\s*\("""))
+        assertTrue(Regex("""\bbatches\s*\.\s*obtain\s*\{\s*OnlineMetadataBatchApplier\s*\.\s*forEdits\b""").containsMatchIn(host))
+        assertEquals(setOf(METADATA_BATCHES), users("""(?<!class )\bOnlineMetadataBatches\s*\("""))
+        assertEquals(1, Regex("""(?<!class )\bOnlineMetadataBatches\s*\(""").findAll(source(METADATA_BATCHES).code).count())
+    }
+
+    @Test
     fun theMetadataWorkflowOnlyKeepsTheSessionAndTheApplierInStep() {
         val workflow = sources.filterKeys { it.startsWith(METADATA_WORKFLOW_PACKAGE) }
-        assertTrue("Expected the workflow sources", METADATA_WORKFLOW in workflow)
+        assertTrue("Expected the workflow sources", METADATA_WORKFLOW in workflow && METADATA_BATCH_WORKFLOW in workflow)
         // No request, authorization, file access, library or persistence of its own.
         val bypass = Regex(
             """\b(OnlineHttpTransport|OnlineHttpConnector|OnlineOperationManager|OnlineOperationScope|OnlineAccessPolicy|""" +
@@ -408,10 +488,14 @@ class OnlineNetworkingArchitectureTest {
                 """SharedPreferences|DataStore|GlobalScope|getInstance|contentResolver|MediaStore|Uri|File|Log|println|printStackTrace)\b"""
         )
         assertEquals(emptySet<String>(), workflow.filter { (_, s) -> bypass.containsMatchIn(s.code) }.keys)
-        val code = source(METADATA_WORKFLOW).code
-        assertEquals("One decision, one write", 1, Regex("""\bapplier\s*\.\s*confirm\s*\(""").findAll(code).count())
-        assertEquals(1, Regex("""\bapplier\s*\.\s*review\s*\(""").findAll(code).count())
-        assertEquals(1, Regex("""\bsession\s*\.\s*search\s*\(""").findAll(code).count())
+        mapOf(METADATA_WORKFLOW to listOf("session"), METADATA_BATCH_WORKFLOW to listOf("discovery", "single")).forEach { (path, searches) ->
+            val code = source(path).code
+            assertEquals("$path: one decision, one write", 1, Regex("""\bapplier\s*\.\s*confirm\s*\(""").findAll(code).count())
+            assertEquals(path, 1, Regex("""\bapplier\s*\.\s*review\s*\(""").findAll(code).count())
+            searches.forEach { search ->
+                assertEquals("$path $search", 1, Regex("""\b$search\s*\.\s*search\s*\(""").findAll(code).count())
+            }
+        }
     }
 
     @Test
@@ -450,21 +534,34 @@ class OnlineNetworkingArchitectureTest {
         assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*METADATA\b""").findAll(applier).count())
         // One place writes, with a guard, and the metadata editors' repository is the only implementation.
         val writes = Regex("""\bfiles\s*\.\s*write\s*\(""")
-        assertEquals(setOf(METADATA_APPLIER), application.filter { (_, s) -> writes.containsMatchIn(s.code) }.keys)
-        assertEquals(1, writes.findAll(applier).count())
+        assertEquals(
+            setOf(METADATA_FILE_WRITES),
+            sources.filter { (path, s) ->
+                (path.startsWith(METADATA_APPLICATION_PACKAGE) || path.startsWith(METADATA_BATCH_PACKAGE)) && writes.containsMatchIn(s.code)
+            }.keys
+        )
+        assertEquals(1, writes.findAll(source(METADATA_FILE_WRITES).code).count())
+        assertEquals(
+            "One song and several alike",
+            setOf(METADATA_FILE_WRITES, METADATA_APPLIER, METADATA_BATCH_APPLIER),
+            sources.filter { (_, s) -> Regex("""\bOnlineMetadataFileWrites\b""").containsMatchIn(s.code) }.keys
+        )
         assertEquals(
             setOf("data/TagEditorRepository.kt"),
             sources.filter { (_, s) -> Regex("""\bobject\s*:\s*ReviewedTextFiles\b|\)\s*:\s*ReviewedTextFiles\s*\{""").containsMatchIn(s.code) }.keys
         )
         assertEquals(
             "Nothing else writes reviewed values",
-            setOf("data/TagEditorRepository.kt", METADATA_APPLIER),
+            setOf("data/TagEditorRepository.kt", METADATA_APPLIER, METADATA_BATCH_APPLIER),
             sources.filter { (_, s) -> Regex("""\breviewedTextFiles\s*\(""").containsMatchIn(s.code) }.keys
         )
         // Only the source this build offers, and made-up values in debug builds alone.
-        assertTrue(Regex("""\bavailability\s*\.\s*sourceOrNull\b""").containsMatchIn(applier))
-        assertTrue(Regex("""\ballowsSynthetic\s*:\s*Boolean\s*=\s*BuildConfig\s*\.\s*DEBUG\b""").containsMatchIn(applier))
-        assertFalse("Nobody overrides that default", Regex("""\ballowsSynthetic\s*=""").containsMatchIn(applier))
+        assertTrue(Regex("""\bavailability\s*\.\s*sourceOrNull\b""").containsMatchIn(source(METADATA_FILE_WRITES).code))
+        listOf(METADATA_APPLIER, METADATA_BATCH_APPLIER).forEach { path ->
+            val code = source(path).code
+            assertTrue(path, Regex("""\ballowsSynthetic\s*:\s*Boolean\s*=\s*BuildConfig\s*\.\s*DEBUG\b""").containsMatchIn(code))
+            assertFalse("$path: nobody overrides that default", Regex("""\ballowsSynthetic\s*=""").containsMatchIn(code))
+        }
         // Applied by the workflow alone; the interface only shows reviews and outcomes.
         assertEquals(
             setOf(
@@ -475,6 +572,60 @@ class OnlineNetworkingArchitectureTest {
                 !path.startsWith(METADATA_APPLICATION_PACKAGE) && Regex("""\bOnlineMetadataAppli\w*""").containsMatchIn(s.code)
             }.keys
         )
+    }
+
+    @Test
+    fun severalFilesAreWrittenOnlyFromAConfirmedBatchAndPublishedTogether() {
+        val batch = sources.filterKeys { it.startsWith(METADATA_BATCH_PACKAGE) }
+        assertTrue("Expected the batch sources", METADATA_BATCH_APPLIER in batch && METADATA_BATCH_SELECTOR in batch)
+        // No tag, file, journal, database, stored state or backup of its own, and no provider, request or mapping.
+        val outOfScope = Regex(
+            """\b(TagEditorRepository|JournaledFileCommit|\w*FileWriter|\w*MetadataWriter|IffFileRebuilder|MetadataTagIO|""" +
+                """jaudiotagger|writeExplicitMetadataPatch|BatchMetadataExecutor|BatchPlanExecutor|OnlineMetadataApplier|""" +
+                """LibraryController|StoredLibraryRefresh|AppDatabase|\w+Dao|Backup\w*|SharedPreferences|DataStore|SavedStateHandle|""" +
+                """Parcelable|Serializable|RandomAccessFile|FileOutputStream|contentResolver|ContentResolver|MediaStore|""" +
+                """MediaScannerConnection|File|Uri|URL|getInstance|OnlineHttpTransport|OnlineHttpConnector|OnlineAccessPolicy|""" +
+                """OnlineDownloadStaging|OnlineMetadataSource|MusicBrainzClient|OnlineMetadataDevelopment|GlobalScope|Composable|""" +
+                """ViewModel|Log|println|printStackTrace)\b|""" +
+                """\.\s*(request|stage|fetchBytes|search|selectRelease|assign|unassign|preparePlan|openAlbum|openSongs)\s*\("""
+        )
+        assertEquals(emptySet<String>(), batch.filter { (_, s) -> outOfScope.containsMatchIn(s.code) }.keys)
+        assertEquals(
+            "What is selected and reviewed starts nothing",
+            setOf(METADATA_BATCH_APPLIER),
+            batch.filter { (_, s) -> Regex("""\b(OnlineOperationManager|SettledWritePublisher|ReviewedTextFiles)\b""").containsMatchIn(s.code) }.keys
+        )
+        assertEquals(
+            "Only the selector selects, and only on request",
+            setOf(METADATA_BATCH_SELECTOR),
+            batch.filter { (_, s) -> Regex("""\.\s*(withSelection|withShortcut)\s*\(""").containsMatchIn(s.code) }.keys
+        )
+        // One operation for the whole batch, and one place each that writes a file and has the library follow.
+        val applier = source(METADATA_BATCH_APPLIER).code
+        fun count(pattern: String) = Regex(pattern).findAll(applier).count()
+        assertEquals(1, count("""\bmanager\s*\.\s*start\s*\("""))
+        assertEquals(1, count("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*METADATA\b"""))
+        assertEquals(1, count("""\bwrites\s*\.\s*write\s*\("""))
+        assertEquals(1, count("""\bpublisher\s*\.\s*scan\s*\("""))
+        assertEquals(1, count("""\bpublisher\s*\.\s*refresh\s*\("""))
+        assertEquals("Never one file at a time", 0, count("""\bpublisher\s*\.\s*publish\w*\s*\("""))
+    }
+
+    /** With a slot or marks of its own, a kind of batch would neither keep the others from beginning nor be kept by them. */
+    @Test
+    fun allBatchesOfTheProcessShareOneSlotAndOnePlaceForTheirMarks() {
+        val created = Regex("""(?<!class )\b(BatchMetadataSlot|FileBatchInterruptionStore)\s*\(""")
+        assertEquals(setOf("controller/MetadataEdits.kt"), sources.filter { (_, s) -> created.containsMatchIn(s.code) }.keys)
+        assertEquals("One of each", 2, created.findAll(source("controller/MetadataEdits.kt").code).count())
+        assertEquals(
+            "Writes to a single file are not held up by it",
+            setOf(
+                "data/BatchMetadataSlot.kt", "data/BatchMetadataOperationController.kt", "controller/MetadataEdits.kt", METADATA_BATCH_APPLIER
+            ),
+            sources.filter { (_, s) -> Regex("""\bBatchMetadataSlot\b|\bbatchSlot\b""").containsMatchIn(s.code) }.keys
+        )
+        val wiring = Regex("""\bslot\s*=\s*edits\s*\.\s*batchSlot\b|\binterruptions\s*=\s*edits\s*\.\s*batchInterruptions\b""")
+        assertEquals(2, wiring.findAll(source(METADATA_BATCH_APPLIER).code).count())
     }
 
     @Test
@@ -502,6 +653,14 @@ class OnlineNetworkingArchitectureTest {
         listOf("findRecordings", "releasesOf", "tracksOf").forEach { call ->
             assertEquals(call, 1, Regex("""\bsource\s*\.\s*$call\s*\(\s*this\b""").findAll(controller).count())
         }
+        // Likewise for several files at once, which are never looked up one by one.
+        val planner = source(METADATA_PLAN_CONTROLLER).code
+        assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(""").findAll(planner).count())
+        assertEquals(1, Regex("""\bmanager\s*\.\s*start\s*\(\s*OnlineFeature\s*\.\s*METADATA\b""").findAll(planner).count())
+        listOf("findReleases", "tracksOf").forEach { call ->
+            assertEquals(call, 1, Regex("""\bsource\s*\.\s*$call\s*\(\s*this\b""").findAll(planner).count())
+        }
+        assertFalse(Regex("""\.\s*(findRecordings|releasesOf)\s*\(""").containsMatchIn(planner))
         // The length is compared here and has no place in a request.
         val requests = source("online/musicbrainz/MusicBrainzRequests.kt").code
         assertFalse(Regex("""(?i)\w*(duration|length)Millis\b|\bdur\b""").containsMatchIn(requests))
@@ -1121,6 +1280,10 @@ class OnlineNetworkingArchitectureTest {
             "controller/MetadataEdits.kt",
             "data/SettledWritePublisher.kt",
             "data/StoredLibraryRefresh.kt",
+            "data/MetadataWriteTimings.kt",
+            "data/BatchMetadataOperationController.kt",
+            "data/BatchMetadataPlatformServices.kt",
+            "data/BatchMetadataSlot.kt",
             // The local metadata editors, which outlive a screen, and what they keep of an edit.
             "ui/tageditor/SongTagEditorController.kt",
             "ui/tageditor/BatchMetadataEditorController.kt",
@@ -1180,7 +1343,11 @@ class OnlineNetworkingArchitectureTest {
             ALBUM_ARTWORK_SEARCH_SCREEN,
             ALBUM_ARTWORK_SEARCH_PRESENTATION,
             METADATA_SEARCH_SCREEN,
-            METADATA_SEARCH_PRESENTATION
+            METADATA_SEARCH_PRESENTATION,
+            METADATA_BATCH_SCREEN,
+            METADATA_BATCH_GROUP_PANE,
+            METADATA_BATCH_REVIEW_PANE,
+            METADATA_BATCH_PRESENTATION
         ).forEach { path ->
             assertFalse("$path must stay local", networking.containsMatchIn(source(path).code))
         }
@@ -1367,13 +1534,29 @@ class OnlineNetworkingArchitectureTest {
         const val METADATA_DEVELOPMENT_HOOK = "online/metadata/OnlineMetadataDevelopment.kt"
         const val METADATA_SEARCH_PACKAGE = "online/metadatasearch/"
         const val METADATA_SEARCH_CONTROLLER = "online/metadatasearch/OnlineMetadataSearchController.kt"
+        const val METADATA_PLANNING_PACKAGE = "online/metadataplanning/"
+        const val METADATA_PLAN_CONTROLLER = "online/metadataplanning/OnlineMetadataPlanController.kt"
         const val METADATA_APPLICATION_PACKAGE = "online/metadataapplication/"
         const val METADATA_APPLIER = "online/metadataapplication/OnlineMetadataApplier.kt"
+        const val METADATA_FILE_WRITES = "online/metadataapplication/OnlineMetadataFileWrites.kt"
+        const val METADATA_BATCH_PACKAGE = "online/metadatabatch/"
+        const val METADATA_BATCH_APPLIER = "online/metadatabatch/OnlineMetadataBatchApplier.kt"
+        const val METADATA_BATCH_SELECTOR = "online/metadatabatch/OnlineMetadataBatchSelector.kt"
         const val METADATA_WORKFLOW_PACKAGE = "online/metadataworkflow/"
         const val METADATA_WORKFLOW = "online/metadataworkflow/OnlineMetadataWorkflow.kt"
+        const val METADATA_BATCH_WORKFLOW = "online/metadataworkflow/OnlineMetadataBatchWorkflow.kt"
+        const val METADATA_BATCH_WORKFLOW_MODELS = "online/metadataworkflow/OnlineMetadataBatchWorkflowModels.kt"
+        const val METADATA_BATCHES = "online/metadataworkflow/OnlineMetadataBatches.kt"
         const val METADATA_SEARCH_HOST = "online/OnlineMetadataSearchHost.kt"
+        const val METADATA_BATCH_HOST = "online/OnlineMetadataBatchHost.kt"
         const val METADATA_SEARCH_SCREEN = "ui/tageditor/OnlineMetadataSearchScreen.kt"
         const val METADATA_SEARCH_PRESENTATION = "ui/tageditor/OnlineMetadataSearchPresentation.kt"
+        const val METADATA_BATCH_SCREEN = "ui/tageditor/OnlineMetadataBatchScreen.kt"
+        const val METADATA_BATCH_GROUP_PANE = "ui/tageditor/OnlineMetadataBatchGroupPane.kt"
+        const val METADATA_BATCH_REVIEW_PANE = "ui/tageditor/OnlineMetadataBatchReviewPane.kt"
+        const val METADATA_BATCH_PRESENTATION = "ui/tageditor/OnlineMetadataBatchPresentation.kt"
+        val METADATA_BATCH_INTERFACE =
+            setOf(METADATA_BATCH_SCREEN, METADATA_BATCH_GROUP_PANE, METADATA_BATCH_REVIEW_PANE, METADATA_BATCH_PRESENTATION)
         const val EMBEDDED_METADATA_REVIEW = "data/EmbeddedMetadataReview.kt"
         const val SYNTHETIC_ARTWORK_POLICY = "data/backup/SyntheticArtworkPolicy.kt"
         const val IMAGES_PACKAGE = "online/images/"

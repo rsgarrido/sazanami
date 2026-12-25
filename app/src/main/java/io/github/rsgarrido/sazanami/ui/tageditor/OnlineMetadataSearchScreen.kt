@@ -104,6 +104,7 @@ import io.github.rsgarrido.sazanami.online.metadataworkflow.OnlineMetadataClosed
 import io.github.rsgarrido.sazanami.online.metadataworkflow.OnlineMetadataWorkflowState
 import io.github.rsgarrido.sazanami.online.metadataworkflow.OnlineMetadataWriteStatus
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzTrackOccurrence
+import io.github.rsgarrido.sazanami.ui.library.ArtistPictureMessage
 import io.github.rsgarrido.sazanami.ui.library.ArtworkCheckboxRow
 import io.github.rsgarrido.sazanami.ui.library.ArtworkNote
 import io.github.rsgarrido.sazanami.ui.library.ArtworkStatusMessage
@@ -137,6 +138,7 @@ internal const val OnlineMetadataWriteStatusTag = "online_metadata_write_status"
 internal const val OnlineMetadataReviewTag = "online_metadata_review"
 internal const val OnlineMetadataConfirmTag = "online_metadata_confirm"
 internal const val OnlineMetadataStopTag = "online_metadata_stop"
+internal const val OnlineMetadataUseTrackTag = "online_metadata_use_track"
 internal const val ClosedOnlineMetadataWriteTag = "closed_online_metadata_write"
 internal const val ClosedOnlineMetadataWriteDoneTag = "closed_online_metadata_write_done"
 internal fun onlineMetadataRecordingTag(index: Int) = "online_metadata_recording_$index"
@@ -335,8 +337,9 @@ internal fun OnlineMetadataSearchDialog(state: OnlineMetadataWorkflowState, deve
     (state.write as? OnlineMetadataWriteStatus.Confirming)?.let { OnlineMetadataReviewDialog(state, it, developmentNoticeRes, actions) }
 }
 
+/** The bounds of a metadata search, of one song or of several. */
 @Composable
-private fun SearchSurface(layout: OnlineLyricsSearchLayout, content: @Composable () -> Unit) {
+internal fun SearchSurface(layout: OnlineLyricsSearchLayout, tag: String = OnlineMetadataSearchTag, content: @Composable () -> Unit) {
     val title = stringResource(R.string.online_metadata_find)
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.Center) {
         val surfaceModifier = when (layout) {
@@ -345,7 +348,7 @@ private fun SearchSurface(layout: OnlineLyricsSearchLayout, content: @Composable
             OnlineLyricsSearchLayout.EXPANDED -> Modifier.widthIn(max = 1080.dp).fillMaxWidth(0.94f).fillMaxHeight(0.92f)
         }
         Surface(
-            modifier = surfaceModifier.testTag(OnlineMetadataSearchTag).semantics { paneTitle = title },
+            modifier = surfaceModifier.testTag(tag).semantics { paneTitle = title },
             shape = if (layout == OnlineLyricsSearchLayout.COMPACT) RoundedCornerShape(0.dp) else RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp
@@ -354,7 +357,7 @@ private fun SearchSurface(layout: OnlineLyricsSearchLayout, content: @Composable
 }
 
 /** Tells the texts entered in this process from those a screen of an earlier one saved. */
-private val processName = UUID.randomUUID().toString()
+internal val processName = UUID.randomUUID().toString()
 
 /** The search form as the user left it, for the one session it was entered in. */
 private data class QueryDraft(val session: String = "", val title: String = "", val artist: String = "", val album: String = "") {
@@ -366,13 +369,21 @@ private data class QueryDraft(val session: String = "", val title: String = "", 
     }
 }
 
+/**
+ * Using the found track as one song's place in a plan for several. Its values are selected and written
+ * there, so the search shows them without a selection or a review of its own.
+ */
+internal class OnlineMetadataTrackUse(val message: ArtistPictureMessage?, val isRunning: Boolean, val onUse: () -> Unit)
+
 /** Stateless but for the text in the form: everything shown comes from [state], and every action goes through [actions]. */
 @Composable
 internal fun OnlineMetadataSearchContent(
     state: OnlineMetadataWorkflowState,
     layout: OnlineLyricsSearchLayout,
     developmentNoticeRes: Int?,
-    actions: OnlineMetadataSearchActions
+    actions: OnlineMetadataSearchActions,
+    /** Null where what is found is written from here. */
+    trackUse: OnlineMetadataTrackUse? = null
 ) {
     // Held here so the text survives while the form leaves composition on small layouts.
     val session = "$processName/${state.session.target?.sessionId}"
@@ -381,14 +392,19 @@ internal fun OnlineMetadataSearchContent(
     val query = entered.takeIf { it.session == session }
         ?: QueryDraft(session, suggested?.title.orEmpty(), suggested?.artist.orEmpty(), suggested?.album.orEmpty())
     Column(Modifier.fillMaxSize()) {
-        SearchHeader(state.song, state.canClose, actions.onClose)
+        SearchHeader(
+            state.song,
+            state.canClose,
+            if (trackUse == null) R.string.online_metadata_close else R.string.online_metadata_batch_back_to_songs,
+            actions.onClose
+        )
         HorizontalDivider()
         val recordings: @Composable (Modifier) -> Unit = { modifier ->
             RecordingsPane(state, query, { entered = it }, developmentNoticeRes, actions, modifier)
         }
         // Side by side, the recordings pane already shows the development notice.
         val detail: @Composable (Boolean, Modifier) -> Unit = { showBack, modifier ->
-            DetailPane(state, layout, detailPaneNoticeRes(developmentNoticeRes, layout), showBack, actions, modifier)
+            DetailPane(state, layout, detailPaneNoticeRes(developmentNoticeRes, layout), showBack, actions, trackUse, modifier)
         }
         val hasDetail = state.session.selectedRecording != null || state.write.isUnderWay
         when {
@@ -420,7 +436,7 @@ private val OnlineMetadataWriteStatus.isUnderWay: Boolean
 
 /** Always on screen, so it is clear which song is being changed. */
 @Composable
-private fun SearchHeader(song: Song, canClose: Boolean, onClose: () -> Unit) {
+private fun SearchHeader(song: Song, canClose: Boolean, closeRes: Int, onClose: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -441,14 +457,14 @@ private fun SearchHeader(song: Song, canClose: Boolean, onClose: () -> Unit) {
         }
         // While the file is being written the screen stays, to show what became of it; see Stop.
         IconButton(onClick = onClose, enabled = canClose, modifier = Modifier.testTag(OnlineMetadataCloseTag)) {
-            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.online_metadata_close))
+            Icon(Icons.Filled.Close, contentDescription = stringResource(closeRes))
         }
     }
 }
 
 /** As the library shows it, which is how the user knows it. */
 @Composable
-private fun songName(song: Song): String = stringResource(
+internal fun songName(song: Song): String = stringResource(
     R.string.album_artwork_occupant_album_by,
     song.title.ifBlank { stringResource(R.string.metadata_unknown_title) },
     song.artist.ifBlank { stringResource(R.string.metadata_unknown_artist) }
@@ -535,10 +551,10 @@ private fun RecordingsPane(
     }
 }
 
-private val PanePadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp)
+internal val PanePadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp)
 
 @Composable
-private fun QueryField(label: Int, value: String, enabled: Boolean, tag: String, onSubmit: (() -> Unit)? = null, onChange: (String) -> Unit) {
+internal fun QueryField(label: Int, value: String, enabled: Boolean, tag: String, onSubmit: (() -> Unit)? = null, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -553,7 +569,7 @@ private fun QueryField(label: Int, value: String, enabled: Boolean, tag: String,
 
 /** Something to choose. Being the only one, or the first one, never chooses it. */
 @Composable
-private fun ChoiceCard(selected: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun ChoiceCard(selected: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -585,7 +601,7 @@ private fun RecordingSummary(match: OnlineRecordingMatch) {
 private const val MAX_NAMED_RELEASES = 3
 
 @Composable
-private fun VariantNote(variants: Set<OnlineMetadataVariant>) {
+internal fun VariantNote(variants: Set<OnlineMetadataVariant>) {
     if (variants.isNotEmpty()) ArtworkNote(variants.map { stringResource(variantRes(it)) }.joinToString(" · "))
 }
 
@@ -600,7 +616,7 @@ private fun durationText(duration: OnlineDurationEvidence): String {
 }
 
 @Composable
-private fun ResultNotes(results: OnlineMetadataResults<*>) {
+internal fun ResultNotes(results: OnlineMetadataResults<*>) {
     results.totalCount?.takeIf { it > results.matches.size && results.matches.isNotEmpty() }?.let {
         ArtworkNote(stringResource(R.string.online_metadata_shown_of_total, results.matches.size, it))
     }
@@ -608,7 +624,7 @@ private fun ResultNotes(results: OnlineMetadataResults<*>) {
 }
 
 /** Continues a list, only when the user asks for it. */
-private fun LazyListScope.more(results: OnlineMetadataResults<*>, enabled: Boolean, onMore: () -> Unit, onCancel: () -> Unit) {
+internal fun LazyListScope.more(results: OnlineMetadataResults<*>, enabled: Boolean, onMore: () -> Unit, onCancel: () -> Unit) {
     val loading = results.more is OnlineMetadataStep.Running
     if (!results.hasMore && moreMessage(results.more) == null) return
     item(key = "more") {
@@ -634,6 +650,7 @@ private fun DetailPane(
     developmentNoticeRes: Int?,
     showBack: Boolean,
     actions: OnlineMetadataSearchActions,
+    trackUse: OnlineMetadataTrackUse?,
     modifier: Modifier
 ) {
     val session = state.session
@@ -653,16 +670,16 @@ private fun DetailPane(
             recording == null -> Unit
             release == null -> releases(state, recording, showBack, actions)
             track == null -> tracks(state, release, actions)
-            else -> comparison(state, release, track, layout, actions)
+            else -> comparison(state, release, track, layout, actions, trackUse)
         }
     }
 }
 
-private fun LazyListScope.back(label: Int, enabled: Boolean, onClick: () -> Unit) =
+internal fun LazyListScope.back(label: Int, enabled: Boolean, onClick: () -> Unit) =
     item(key = "back") { BackButton(label, enabled, onClick) }
 
 /** Asking for the same again, or giving up a request that is on its way. */
-private fun LazyListScope.stepButton(step: OnlineMetadataStep<*>, onCancel: () -> Unit, onRetry: () -> Unit) {
+internal fun LazyListScope.stepButton(step: OnlineMetadataStep<*>, onCancel: () -> Unit, onRetry: () -> Unit) {
     when {
         step is OnlineMetadataStep.Running -> item(key = "cancel") {
             OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.album_artwork_cancel)) }
@@ -739,7 +756,7 @@ private fun TrackSummary(match: OnlineTrackMatch) {
 }
 
 @Composable
-private fun trackPlaceText(occurrence: MusicBrainzTrackOccurrence): String {
+internal fun trackPlaceText(occurrence: MusicBrainzTrackOccurrence): String {
     val place = trackPlace(occurrence)
     val medium = occurrence.medium
     return listOfNotNull(
@@ -757,7 +774,8 @@ private fun LazyListScope.comparison(
     release: OnlineReleaseMatch,
     track: OnlineTrackMatch,
     layout: OnlineLyricsSearchLayout,
-    actions: OnlineMetadataSearchActions
+    actions: OnlineMetadataSearchActions,
+    trackUse: OnlineMetadataTrackUse?
 ) {
     val status = state.session.comparison
     val comparison = (status as? OnlineMetadataComparisonStatus.Ready)?.comparison
@@ -769,15 +787,34 @@ private fun LazyListScope.comparison(
         }
     }
     item(key = "status") {
-        ArtworkStatusMessage(comparisonMessage(status), OnlineMetadataStatusTag, busy = status is OnlineMetadataComparisonStatus.Comparing)
+        val message = if (trackUse != null && comparison != null) {
+            ArtistPictureMessage.text(R.string.online_metadata_batch_lookup_hint)
+        } else {
+            comparisonMessage(status)
+        }
+        ArtworkStatusMessage(message, OnlineMetadataStatusTag, busy = status is OnlineMetadataComparisonStatus.Comparing)
     }
     if (comparison == null) return
-    leadingTagRes(comparison.leadingTag)?.let { res -> item(key = "leading_tag") { ArtworkNote(stringResource(res)) } }
-    item(key = "shortcuts") { SelectionShortcuts(comparison, state.canBrowse, actions) }
-    items(comparison.fields, key = { it.field.name }) { field ->
-        FieldCard(field, comparison, state.canBrowse, isWide = layout != OnlineLyricsSearchLayout.COMPACT, actions)
+    if (trackUse != null) {
+        item(key = "use") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ArtworkStatusMessage(trackUse.message, OnlineMetadataWriteStatusTag, busy = trackUse.isRunning)
+                Button(onClick = trackUse.onUse, enabled = !trackUse.isRunning, modifier = Modifier.testTag(OnlineMetadataUseTrackTag)) {
+                    Text(stringResource(R.string.online_metadata_batch_use_track))
+                }
+            }
+        }
     }
-    item(key = "review") { ReviewFooter(state, comparison, actions) }
+    leadingTagRes(comparison.leadingTag)?.let { res -> item(key = "leading_tag") { ArtworkNote(stringResource(res)) } }
+    if (trackUse == null) item(key = "shortcuts") { SelectionShortcuts(comparison, state.canBrowse, actions) }
+    items(comparison.fields, key = { it.field.name }) { field ->
+        FieldCard(
+            field, comparison, state.canBrowse,
+            isWide = layout != OnlineLyricsSearchLayout.COMPACT,
+            onSetSelected = actions.onSetSelected.takeIf { trackUse == null }
+        )
+    }
+    if (trackUse == null) item(key = "review") { ReviewFooter(state, comparison, actions) }
 }
 
 /** Selecting several fields at once. Nothing is selected before one of these is pressed, and each is offered only while it changes something. */
@@ -810,12 +847,13 @@ private fun SelectionShortcuts(comparison: OnlineMetadataComparison, enabled: Bo
 
 /** What the file holds in one field beside what the source states, each value with a choice of its own. */
 @Composable
-private fun FieldCard(
+internal fun FieldCard(
     field: OnlineMetadataFieldComparison,
     comparison: OnlineMetadataComparison,
     enabled: Boolean,
     isWide: Boolean,
-    actions: OnlineMetadataSearchActions
+    /** Null where nothing can be selected. */
+    onSetSelected: ((OnlineMetadataProposal, Boolean) -> Unit)?
 ) {
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -827,11 +865,11 @@ private fun FieldCard(
             if (isWide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     CurrentValues(field, Modifier.weight(1f))
-                    ProposedValues(field, comparison, enabled, actions, Modifier.weight(1f))
+                    ProposedValues(field, comparison, enabled, onSetSelected, Modifier.weight(1f))
                 }
             } else {
                 CurrentValues(field, Modifier.fillMaxWidth())
-                ProposedValues(field, comparison, enabled, actions, Modifier.fillMaxWidth())
+                ProposedValues(field, comparison, enabled, onSetSelected, Modifier.fillMaxWidth())
             }
         }
     }
@@ -867,16 +905,16 @@ private fun ProposedValues(
     field: OnlineMetadataFieldComparison,
     comparison: OnlineMetadataComparison,
     enabled: Boolean,
-    actions: OnlineMetadataSearchActions,
+    onSetSelected: ((OnlineMetadataProposal, Boolean) -> Unit)?,
     modifier: Modifier
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.online_metadata_proposed), style = MaterialTheme.typography.labelLarge)
         if (field.proposals.isEmpty()) ArtworkNote(stringResource(R.string.online_metadata_proposed_none))
-        if (field.proposals.count { it.isSelectable } > 1) ArtworkNote(stringResource(R.string.online_metadata_proposed_one_of))
+        if (onSetSelected != null && field.proposals.count { it.isSelectable } > 1) ArtworkNote(stringResource(R.string.online_metadata_proposed_one_of))
         field.proposals.forEachIndexed { index, proposal ->
             val tag = Modifier.testTag(onlineMetadataProposalTag(proposal, index))
-            if (proposal.isSelectable) {
+            if (proposal.isSelectable && onSetSelected != null) {
                 val description = stringResource(
                     R.string.online_metadata_proposal_description,
                     stringResource(fieldRes(proposal.field)),
@@ -886,7 +924,7 @@ private fun ProposedValues(
                 )
                 ArtworkCheckboxRow(
                     checked = comparison.isSelected(proposal),
-                    onCheckedChange = { actions.onSetSelected(proposal, it) },
+                    onCheckedChange = { onSetSelected(proposal, it) },
                     enabled = enabled,
                     // Heard on its own, a value would not say which field it is for.
                     modifier = tag.semantics { contentDescription = description }
@@ -990,7 +1028,7 @@ internal fun OnlineMetadataReviewDialog(
 }
 
 @Composable
-private fun ReviewedChange(change: OnlineMetadataProposal) {
+internal fun ReviewedChange(change: OnlineMetadataProposal) {
     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(stringResource(fieldRes(change.field)), style = MaterialTheme.typography.titleSmall)
         val current = replacedLines(change.stored)

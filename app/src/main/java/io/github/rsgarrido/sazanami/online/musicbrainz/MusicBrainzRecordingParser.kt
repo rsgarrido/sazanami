@@ -13,7 +13,6 @@ import io.github.rsgarrido.sazanami.online.catalog.optionalObject
 import io.github.rsgarrido.sazanami.online.catalog.optionalPrimitive
 import io.github.rsgarrido.sazanami.online.catalog.optionalText
 import java.io.InputStream
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -34,16 +33,16 @@ object MusicBrainzRecordingParser {
     /** The page of at most [limit] recordings that was asked for from [offset] on. */
     fun parseSearch(body: ByteArray, contentType: OnlineContentType?, offset: Int, limit: Int): MusicBrainzRecordingSearchPage {
         val root = MusicBrainzReleaseParser.root(body, contentType)
-        val records = records(root, "recordings", limit)
-        requireOffset(root["offset"], offset, required = false)
-        val total = count(root["count"])
+        val records = MusicBrainzPages.records(root, "recordings", limit)
+        MusicBrainzPages.requireOffset(root["offset"], offset, required = false)
+        val total = MusicBrainzPages.count(root["count"])
         val candidates = records.mapNotNull { jsonRecordOrNull { candidate(it) } }
         if (records.isNotEmpty() && candidates.isEmpty()) throw OnlineCatalogResponseException("No valid recording record")
         val unique = candidates.distinctBy { it.recording.id }
         return MusicBrainzRecordingSearchPage(
             candidates = unique,
             totalCount = total,
-            nextOffset = total?.let { nextOffset(offset, records.size, it) },
+            nextOffset = total?.let { MusicBrainzPages.nextOffset(offset, records.size, it) },
             skippedRecords = records.size - unique.size
         )
     }
@@ -51,9 +50,9 @@ object MusicBrainzRecordingParser {
     /** The page of at most [limit] releases that was asked for from [offset] on. */
     fun parseReleasePage(body: ByteArray, contentType: OnlineContentType?, offset: Int, limit: Int): MusicBrainzReleaseBrowsePage {
         val root = MusicBrainzReleaseParser.root(body, contentType)
-        val records = records(root, "releases", limit)
-        requireOffset(root["release-offset"], offset, required = true)
-        val total = count(root["release-count"]) ?: throw OnlineCatalogResponseException("Missing release count")
+        val records = MusicBrainzPages.records(root, "releases", limit)
+        MusicBrainzPages.requireOffset(root["release-offset"], offset, required = true)
+        val total = MusicBrainzPages.count(root["release-count"]) ?: throw OnlineCatalogResponseException("Missing release count")
         val releases = records.mapNotNull { element ->
             jsonRecordOrNull { MusicBrainzReleaseParser.release(element as? JsonObject ?: throw InvalidJsonRecord) }
         }
@@ -62,7 +61,7 @@ object MusicBrainzRecordingParser {
         return MusicBrainzReleaseBrowsePage(
             releases = unique,
             totalCount = total,
-            nextOffset = nextOffset(offset, records.size, total),
+            nextOffset = MusicBrainzPages.nextOffset(offset, records.size, total),
             skippedRecords = records.size - unique.size
         )
     }
@@ -79,34 +78,6 @@ object MusicBrainzRecordingParser {
             }
         }
         return lookup ?: throw OnlineCatalogResponseException("Invalid release record")
-    }
-
-    // --- Pages -------------------------------------------------------------------------------------
-
-    private fun records(root: JsonObject, name: String, limit: Int): JsonArray {
-        val records = jsonRecordOrNull { root[name].optionalArray() } ?: throw OnlineCatalogResponseException("Missing $name")
-        if (records.size > limit) throw OnlineCatalogResponseException("More records than requested")
-        return records
-    }
-
-    private fun requireOffset(stated: JsonElement?, requested: Int, required: Boolean) {
-        val offset = count(stated)
-        if (offset == null && !required) return
-        if (offset != requested) throw OnlineCatalogResponseException("Not the requested page")
-    }
-
-    private fun count(element: JsonElement?): Int? = jsonRecordOrNull { MusicBrainzResponseParser.count(element) }
-
-    /**
-     * A page may hold fewer records than were asked for, so the next one starts after those that
-     * arrived, malformed ones included. Null when there is none, or it is beyond what is requested.
-     */
-    private fun nextOffset(offset: Int, received: Int, total: Int): Int? {
-        val next = offset + received
-        if (received > 0 && next > total) throw OnlineCatalogResponseException("More records than counted")
-        if (next >= total) return null
-        if (received == 0) throw OnlineCatalogResponseException("An empty page before the end")
-        return next.takeIf { it <= MusicBrainzRequests.MAX_PAGE_OFFSET }
     }
 
     // --- Recordings ----------------------------------------------------------------------------------

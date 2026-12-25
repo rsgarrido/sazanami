@@ -143,7 +143,10 @@ class MusicBrainzReleaseRequestsTest {
     @Test fun eachFeatureGetsOnlyItsOwnRequestsAndEndpoints() {
         val artist = MusicBrainzId.parse(MusicBrainzFixtures.ARTIST_ID)!!
         OnlineFeature.entries.filter { it != OnlineFeature.ALBUM_ARTWORK }.forEach { other ->
-            assertRefused { MusicBrainzRequests.searchReleases(other, MusicBrainzReleaseSearchQuery("a")) }
+            // Finding an album is part of metadata as well, with requests of its own.
+            if (other != OnlineFeature.METADATA) {
+                assertRefused { MusicBrainzRequests.searchReleases(other, MusicBrainzReleaseSearchQuery("a")) }
+            }
             assertRefused { MusicBrainzRequests.lookupRelease(other, release) }
         }
         assertRefused { MusicBrainzRequests.searchArtists(feature, MusicBrainzArtistSearchQuery("a")) }

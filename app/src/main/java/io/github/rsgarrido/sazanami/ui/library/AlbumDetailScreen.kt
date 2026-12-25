@@ -85,6 +85,7 @@ import io.github.rsgarrido.sazanami.ui.getDisplayTrackNumber
 import io.github.rsgarrido.sazanami.ui.home.LocalHomePinUi
 import io.github.rsgarrido.sazanami.ui.ratings.CompactRatingIndicator
 import io.github.rsgarrido.sazanami.ui.ratings.LocalSongRatingUi
+import io.github.rsgarrido.sazanami.ui.tageditor.rememberFindAlbumMetadataAction
 
 internal const val AlbumDetailArtworkTag = "album_detail_artwork"
 
@@ -150,6 +151,7 @@ fun AlbumDetailScreen(
     }
     val homePinUi = LocalHomePinUi.current
     val libraryLyricsSearch = rememberLibraryLyricsSearchAction()
+    val findAlbumMetadata = rememberFindAlbumMetadataAction()
     val ratingUi = LocalSongRatingUi.current
     val libraryQueueUi = LocalLibraryQueueUi.current
     val ratingValues = ratingUi.state.ratingsByReferenceKey
@@ -270,7 +272,8 @@ fun AlbumDetailScreen(
                             { artworkManagementVisible = true }
                         } else {
                             null
-                        }
+                        },
+                        onFindMetadataClick = findAlbumMetadata?.let { find -> { find(album.key) } }
                     )
                 }
             )

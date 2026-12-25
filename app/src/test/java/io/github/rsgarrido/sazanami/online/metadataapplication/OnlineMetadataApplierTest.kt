@@ -9,6 +9,7 @@ import io.github.rsgarrido.sazanami.data.EmbeddedMetadataReview
 import io.github.rsgarrido.sazanami.data.EmbeddedMetadataReviewer
 import io.github.rsgarrido.sazanami.data.LyricsAudioFixtures
 import io.github.rsgarrido.sazanami.data.MetadataFileWriteLocks
+import io.github.rsgarrido.sazanami.data.MetadataWriteTimings
 import io.github.rsgarrido.sazanami.data.PlaybackFileUsage
 import io.github.rsgarrido.sazanami.data.ReviewedEmbeddedMetadata
 import io.github.rsgarrido.sazanami.data.ReviewedMetadataField
@@ -100,6 +101,7 @@ class OnlineMetadataApplierTest {
 
         /** What was published: the settled songs, and whether one is left for recovery. */
         val published = CopyOnWriteArrayList<Pair<List<Song>, Boolean>>()
+        val timed = CopyOnWriteArrayList<MetadataWriteTimings>()
         val discovery = OnlineMetadataSearchController(env.manager, source, scope, Dispatchers.IO)
         val applier = OnlineMetadataApplier(
             manager = env.manager,
@@ -111,7 +113,8 @@ class OnlineMetadataApplierTest {
             scope = scope,
             asksForAccess = asksForAccess,
             allowsSynthetic = allowsSynthetic,
-            ioDispatcher = Dispatchers.IO
+            ioDispatcher = Dispatchers.IO,
+            onTimed = { timed += it }
         )
         val original: ByteArray = file.readBytes()
         val comparison: OnlineMetadataComparison
@@ -208,6 +211,7 @@ class OnlineMetadataApplierTest {
         }
         assertEquals(before.baseline.picturesDigest, after.baseline.picturesDigest)
         assertEquals(listOf(listOf(song) to false), published.toList())
+        assertEquals(listOf(1 to 1), timed.map { it.files to it.settled })
         assertEquals("No request is needed for it", requests, source.calls.size)
         assertTrue((applier.state.value as OnlineMetadataApplicationState.Ended).outcome == written)
         applier.dismissOutcome()

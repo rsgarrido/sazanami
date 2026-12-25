@@ -83,6 +83,33 @@ class LibrarySelectionActionPolicyTest {
     }
 
     @Test
+    fun `finding metadata online is offered for one or several songs only where it is available`() {
+        for (songs in listOf(listOf(song(1L)), listOf(song(1L), song(2L)))) {
+            fun target(onFind: ((List<Song>) -> Unit)?) = songSelectionActionSheetTarget(
+                selectedSongs = songs,
+                singleSongTarget = null,
+                favoriteMembershipKeys = emptySet(),
+                rateSongLabel = "Rate song",
+                onAddToAnotherQueue = {},
+                onPlayInNewQueue = { _, _ -> },
+                onApplyFavoriteBatch = {},
+                onClearSelection = { throw AssertionError("The songs stay selected until the search is open") },
+                resolveString = ::resolveTestString,
+                resolvePlural = ::resolveTestPlural,
+                onFindMetadata = onFind
+            )
+            assertTrue(target(null)?.actions.orEmpty().none { it.id == LibraryActionId.FIND_METADATA_ONLINE })
+
+            val opened = mutableListOf<List<Song>>()
+            val find = target { opened += it }?.actions.orEmpty().single { it.id == LibraryActionId.FIND_METADATA_ONLINE }
+            assertEquals("Find metadata online", find.label)
+            assertTrue("Selecting songs opens no search", opened.isEmpty())
+            find.onClick()
+            assertEquals("Exactly the selected songs", listOf(songs), opened)
+        }
+    }
+
+    @Test
     fun `favorites action removes only when every selected song is favorite`() {
         val songs = listOf(song(1L), song(2L))
         val mixedTarget = songSelectionActionSheetTarget(
@@ -218,6 +245,7 @@ class LibrarySelectionActionPolicyTest {
         R.string.playlist_add_favorites -> "Add to favorites"
         R.string.playlist_remove_favorites -> "Remove from favorites"
         R.string.library_selection_summary_subtitle -> "Actions apply to the current selection"
+        R.string.online_metadata_find -> "Find metadata online"
         else -> error("Unexpected resource: $id")
     }
 

@@ -11,6 +11,7 @@ import io.github.rsgarrido.sazanami.online.catalog.OnlineCatalogResult
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingFixtures
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzRecordingSearchQuery
 import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseFixtures
+import io.github.rsgarrido.sazanami.online.musicbrainz.MusicBrainzReleaseSearchQuery
 import io.github.rsgarrido.sazanami.online.onlineClientTest
 import io.github.rsgarrido.sazanami.ui.settings.OnlineFeatureSettingsCatalog
 import org.junit.Assert.assertEquals
@@ -63,6 +64,7 @@ class OnlineMetadataFeatureAvailabilityTest {
         val others = OnlineFeature.entries.toSet() - OnlineFeature.METADATA
         val steps = listOf<suspend OnlineOperationScope.() -> Any>(
             { source.findRecordings(this, MusicBrainzRecordingSearchQuery("a", "b"), 0) },
+            { source.findReleases(this, MusicBrainzReleaseSearchQuery("a", "b"), 0) },
             { source.releasesOf(this, recording, 0) },
             { source.tracksOf(this, release) }
         )
